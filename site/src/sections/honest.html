@@ -1,0 +1,33 @@
+<section data-section="honest" id="honest" aria-labelledby="honest-title">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="honest-title">A failed scanner never counts as a pass</h2>
+      <p>A download stops, a lockfile is damaged, a process runs out of memory. If one scanner does not finish, Wardori says so and the job fails, even when nothing was found.</p>
+    </div>
+
+    <div class="switch" role="group" aria-label="Try it" hidden>
+      <button type="button" data-state="fail" aria-pressed="true">One scanner stops</button>
+      <button type="button" data-state="pass" aria-pressed="false">All scanners finish</button>
+    </div>
+
+    <div class="run" data-state="fail">
+      <ul class="lanes">
+        <li><b>Trivy</b><span class="lane"><i></i></span><em>finished</em></li>
+        <li><b>OSV-Scanner</b><span class="lane"><i></i></span><em>finished</em></li>
+        <li><b>Opengrep</b><span class="lane"><i></i></span><em>finished</em></li>
+        <li class="weak"><b>Gitleaks</b><span class="lane"><i></i><s></s></span><em><span class="if-fail">stopped</span><span class="if-pass">finished</span></em></li>
+      </ul>
+      <div class="result" role="status">
+        <p class="code"><span class="exit">exit code</span> <strong class="if-fail">2</strong><strong class="if-pass">0</strong></p>
+        <p class="if-fail">No findings reported, but the scan is incomplete. Do not read this as a pass.</p>
+        <p class="if-pass">No open findings.</p>
+      </div>
+    </div>
+
+    <dl>
+      <div><dt><b>0</b> passes</dt><dd>Every scanner finished and nothing breaks your policy.</dd></div>
+      <div><dt><b>1</b> policy violated</dt><dd>There are findings your policy does not accept.</dd></div>
+      <div><dt><b>2</b> no verdict</dt><dd>A scanner failed. With <code>--strict</code>, smaller gaps such as a missing lockfile end here too; without it they are warnings.</dd></div>
+    </dl>
+  </div>
+</section>

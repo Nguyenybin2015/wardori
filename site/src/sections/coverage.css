@@ -1,0 +1,31 @@
+[data-section="coverage"] { padding-block: 120px 130px; overflow: clip; }
+[data-section="coverage"] .head { margin-bottom: 56px; }
+[data-section="coverage"] .head h2 { max-width: 14em; }
+[data-section="coverage"] .rows li { position: relative; border-top: 2px solid var(--ink); }
+[data-section="coverage"] .rows li:last-child { border-bottom: 2px solid var(--ink); }
+/* The stone plane that covers the active row, cut at the angle of the ward line. */
+[data-section="coverage"] .rows li::before { content: ""; position: absolute; inset: -2px 0; background: var(--night); clip-path: polygon(0 0, 100% 0, calc(100% - 60px) 100%, 0 100%); transform: translateX(-101%); }
+[data-section="coverage"] .rows .wrap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 370px); gap: 32px; align-items: center; padding-block: 16px 20px; }
+[data-section="coverage"] h3 { font-size: clamp(44px, 9.4vw, 136px); line-height: 1; font-weight: 650; letter-spacing: -.05em; white-space: nowrap; margin-left: -.05em; }
+[data-section="coverage"] .rows p { font-size: 17px; line-height: 1.4; }
+[data-section="coverage"] .rows strong { display: block; font-size: 21px; line-height: 1.25; font-weight: 650; letter-spacing: -.01em; }
+[data-section="coverage"] .rows span { display: block; margin-top: 4px; }
+[data-section="coverage"] .rows .is-on::before { transform: none; }
+[data-section="coverage"] .rows .is-on { color: var(--chalk); }
+[data-section="coverage"] .rows .is-on h3 { color: var(--lichen); }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-section="coverage"] .rows li, [data-section="coverage"] h3 { transition: color .25s; }
+  [data-section="coverage"] .rows li::before { transition: transform .5s cubic-bezier(.2, .8, .2, 1); }
+}
+@media (max-width: 999px) {
+  [data-section="coverage"] { padding-block: 88px 96px; }
+  [data-section="coverage"] .head { margin-bottom: 36px; }
+  [data-section="coverage"] .rows li::before { clip-path: polygon(0 0, 100% 0, calc(100% - var(--gutter) + 4px) 100%, 0 100%); }
+  [data-section="coverage"] .rows .wrap { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 14px 20px; }
+  [data-section="coverage"] h3 { font-size: clamp(44px, 13.4vw, 112px); }
+}
+@media (min-width: 1000px) and (max-width: 1279px) {
+  [data-section="coverage"] .rows .wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 290px); }
+  [data-section="coverage"] h3 { font-size: 8.6vw; }
+}

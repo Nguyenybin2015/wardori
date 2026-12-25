@@ -12,3 +12,8 @@
 .vscode/
 .DS_Store
 /dist/
+/site/node_modules/
+/site/dist/
+/site/docs/
+/site/film/out/
+/site/film/shots/

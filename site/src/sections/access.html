@@ -1,0 +1,37 @@
+<section data-section="access" id="access" class="on-light" aria-labelledby="access-title">
+  <div class="wrap head">
+    <h2 id="access-title">Each team sees only its own projects</h2>
+    <p>The dashboard runs on your server. People sign in with OpenID Connect and their groups can come along from the identity provider. A grant then gives a person or a group one role on some projects, in some environments. People without an organisation role see nothing else.</p>
+  </div>
+
+  <div class="wrap diagram">
+    <div class="who">
+      <p class="hint" id="access-hint" hidden>Choose one to see what it opens.</p>
+      <ul>
+        <li><button type="button" data-who="backend" aria-pressed="false" aria-describedby="access-backend"><b>backend</b> <span>group</span></button>
+          <p id="access-backend">Member on every project in development, viewer on payments-api everywhere.</p></li>
+        <li><button type="button" data-who="developer" aria-pressed="false" aria-describedby="access-developer"><b>developer@example.com</b> <span>person</span></button>
+          <p id="access-developer">Developer on edge-proxy in staging.</p></li>
+        <li><button type="button" data-who="security" aria-pressed="false" aria-describedby="access-security"><b>security</b> <span>group</span></button>
+          <p id="access-security">Member on storefront in production.</p></li>
+        <li><button type="button" data-who="key" aria-pressed="false" aria-describedby="access-key"><b>scan key</b> <span>for CI</span></button>
+          <p id="access-key">Sends results for legacy-billing in production. Any other project or environment is refused.</p></li>
+      </ul>
+    </div>
+    <table>
+      <caption>Example: four projects in three environments</caption>
+      <thead><tr><td></td><th scope="col">development</th><th scope="col">staging</th><th scope="col">production</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">payments-api</th><td><b data-who="backend">Member</b></td><td><b data-who="backend">Viewer</b></td><td><b data-who="backend">Viewer</b></td></tr>
+        <tr><th scope="row">storefront</th><td><b data-who="backend">Member</b></td><td><i>No access</i></td><td><b data-who="security">Member</b></td></tr>
+        <tr><th scope="row">edge-proxy</th><td><b data-who="backend">Member</b></td><td><b data-who="developer">Developer</b></td><td><i>No access</i></td></tr>
+        <tr><th scope="row">legacy-billing</th><td><b data-who="backend">Member</b></td><td><i>No access</i></td><td><b data-who="key">Scan key</b></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <figure class="wrap shot">
+    <div class="stage"><img src="./overview.png" width="2160" height="1350" loading="lazy" decoding="async" alt="The Wardori overview page: 101 open issues in 8 projects by severity, a 30 day trend, issues by type, and the projects at highest risk with their environment."></div>
+    <figcaption><strong>One view of what you are allowed to see.</strong> Projects without a grant do not appear, not even in the totals. The screenshot shows sample data. <a href="./docs/sign-in/">How access works</a></figcaption>
+  </figure>
+</section>

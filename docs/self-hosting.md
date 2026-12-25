@@ -1,0 +1,216 @@
+# Self-hosting
+
+The Wardori server is a dashboard, an API and a background scanner in one container, with PostgreSQL beside it.
+It keeps the findings of all projects, rescans repositories every day, and gives each team access to its own
+projects. Nothing is sent to us: there is no account, no licence key and no telemetry.
+
+## Requirements
+
+- Linux with Docker Engine and the Compose plugin (`docker compose version`), git and OpenSSL
+- 10 GB of free disk space: about 1 GB for the image, 2 GB for vulnerability data, the rest for your findings and
+  cloned repositories
+- 4 GB of memory is a good start. The server needs little when idle; scans of large repositories need the most.
+- Outgoing https to GitHub, container registries, osv.dev, first.org and cisa.gov
+- For a team: a host name and a reverse proxy with TLS
+
+## Quick start
+
+Get the source:
+
+```bash
+git clone https://github.com/Nguyenybin2015/wardori
+cd wardori
+```
+
+Create the settings, with random secrets. Run this block **once**:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+sed -i.bak "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|; s|^WARDORI_SECRET_KEY=.*|WARDORI_SECRET_KEY=$(openssl rand -base64 32)|" .env && rm .env.bak
+```
+
+Build and start. The first build takes a few minutes, because it downloads the scanners:
+
+```bash
+docker compose up -d --build --wait
+```
+
+Create the first administrator (12 characters or more; the password is visible while you type):
+
+```bash
+docker compose exec wardori wardori user create you@example.com --org default
+```
+
+Open <http://localhost:8686> and sign in.
+
+Keep a copy of `.env` in a safe place. The database password is set at the first start only, and the secret key
+decrypts the single sign-on secret.
+
+## Add projects
+
+**From the dashboard.** Choose **Projects > Add project** and paste the `https://...` address of a repository. The
+server clones it, scans it, and scans it again every day, so that new CVEs show up in code that did not change.
+
+For private repositories, put a read-only token into `.env` and run `docker compose up -d`. The person who adds the
+project needs the organisation-wide member role:
+
+```bash
+WARDORI_GIT_TOKEN=your_read_only_token
+WARDORI_GIT_TOKEN_HOST=github.com
+```
+
+**From your machine or CI.** Create a key under **Settings > API tokens**, or for a single project on its page, then:
+
+```bash
+export WARDORI_URL=http://localhost:8686
+export WARDORI_TOKEN=wdr_paste_your_key
+wardori scan . --push
+```
+
+A key for one project can only send results to that project and environment. It is shown once. See
+[CI](ci.md) for pipelines.
+
+**On every push to GitHub.** Set `WARDORI_GITHUB_WEBHOOK_SECRET` in `.env` to a random value, run
+`docker compose up -d`, and add a webhook to the repository: address `https://wardori.example.com/api/webhooks/github`,
+content type `application/json`, the same secret, only the push event.
+
+## Domain and TLS
+
+Port 8686 listens on the machine itself only. Do not open it to the network; put a reverse proxy with TLS in front.
+
+With Caddy, which gets the certificate by itself (`/etc/caddy/Caddyfile`):
+
+```
+wardori.example.com {
+    reverse_proxy 127.0.0.1:8686
+}
+```
+
+With nginx, inside a `server` block that already has your certificate:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8686;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 300s;
+    client_max_body_size 64m;   # reports of large projects; nginx allows 1 MB by default
+}
+```
+
+Then tell Wardori its address, and which proxy to believe, so that login limits see the real visitors. This prints
+the address of the proxy as the container sees it:
+
+```bash
+docker network inspect wardori_default -f '{{(index .IPAM.Config 0).Gateway}}/32'
+```
+
+```bash
+WARDORI_PUBLIC_URL=https://wardori.example.com
+WARDORI_TRUSTED_PROXIES=172.18.0.1/32
+```
+
+Put both into `.env`, with your own values, and run `docker compose up -d`. An https address also turns on Secure
+cookies. Next: [single sign-on and access by project](sign-in.md).
+
+## Backup
+
+Two things matter: the database and `.env`. The `cache` volume only holds downloads.
+
+```bash
+umask 077   # the files hold password hashes and secrets
+docker compose exec -T db pg_dump -U wardori --clean --if-exists wardori | gzip > "wardori-$(date +%F).sql.gz"
+gzip -t "wardori-$(date +%F).sql.gz" && cp .env "wardori-$(date +%F).env"
+```
+
+The copy of `.env` holds secrets: store it encrypted. A cron entry for a daily backup at 03:15:
+
+```
+15 3 * * * umask 077; cd /opt/wardori && docker compose exec -T db pg_dump -U wardori --clean --if-exists wardori | gzip > /var/backups/wardori-$(date +\%F).sql.gz
+```
+
+## Restore
+
+On a new machine, get the source, put the saved `.env` in place and start only the database first. This **replaces**
+what the database holds now:
+
+```bash
+docker compose stop wardori
+docker compose up -d --wait db
+gunzip -c wardori-2026-12-25.sql.gz | docker compose exec -T db psql -q -v ON_ERROR_STOP=1 --single-transaction -U wardori wardori > /dev/null
+docker compose up -d --build --wait
+```
+
+Try it once on another machine before you need it.
+
+## Upgrade
+
+Make a backup, then:
+
+```bash
+git pull
+docker compose up -d --build --wait
+```
+
+The server updates its database when it starts. An older version may not run on a newer database, so to go back,
+restore the backup as well. What changed is in the [changelog](../CHANGELOG.md). To stay on releases instead of
+the main branch, use `git fetch --tags && git checkout v0.1.0` with the version you want.
+
+Upgrades bring newer scanners too. Vulnerability data is refreshed by the scans themselves.
+
+## Monitor
+
+`GET /healthz` answers 200 with `{"status":"ok"}`, or 503 when the database cannot be reached. It needs no sign-in.
+
+```bash
+docker compose ps                     # state and health
+docker compose logs -f wardori        # logs, one JSON object per line
+docker system df                      # disk space
+```
+
+Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
+
+## Without Docker
+
+The `wardori` program contains the server. You need PostgreSQL 17 with an empty database, and git:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
+export WARDORI_DATABASE_URL='postgres://wardori:PASSWORD@127.0.0.1:5432/wardori?sslmode=disable'
+export WARDORI_SECRET_KEY="$(openssl rand -base64 32)"   # create once, then keep
+wardori user create you@example.com
+wardori serve
+```
+
+Run it as a user of its own that can read nothing else: it clones and reads code you may not trust. The container
+does this for you, so prefer it when you can. All variables: [configuration](configuration.md).
+
+## Harden
+
+- Leave port 8686 on 127.0.0.1 and reach it through the proxy only.
+- Give people the organisation role `none` and grant access by project: [sign-in and access](sign-in.md).
+- Give `WARDORI_GIT_TOKEN` read access to the repositories you scan, and nothing else.
+- Leave `WARDORI_ALLOW_PRIVATE_GIT` off unless your git server is internal. It lets members make the server connect
+  to addresses in your network.
+- Organisations on one server share the webhook secret, the Slack channel and the login limits. Run separate servers
+  for groups that must not affect each other.
+
+## Remove
+
+```bash
+docker compose down          # stop, keep the data
+docker compose down -v       # stop and DELETE all findings, users and settings
+```
+
+## Problems
+
+| What you see | What to do |
+|---|---|
+| `set POSTGRES_PASSWORD in .env` | The settings are missing: do the second step of the quick start. |
+| `password authentication failed` | `.env` changed after the first start. Put the old `POSTGRES_PASSWORD` back. |
+| Port 8686 is in use | In `docker-compose.yml` change `127.0.0.1:8686:8686`, for example to `127.0.0.1:8690:8686`, and set `WARDORI_PUBLIC_URL`. |
+| Sign-in works, then the page asks again | `WARDORI_PUBLIC_URL` starts with https but you opened http. Secure cookies need https. |
+| 413 when sending results | The proxy limits the size of requests. Raise it, as in the nginx example. |
+| Everybody hits the login limit together | Set `WARDORI_TRUSTED_PROXIES`. The log names the address to add. |
+| `no space left on device` | `docker system df` shows what uses it. The build cache can go: `docker builder prune`. |

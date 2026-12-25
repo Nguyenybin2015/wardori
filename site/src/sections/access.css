@@ -1,0 +1,48 @@
+[data-section=access] { padding-block: clamp(80px, 11vw, 160px); overflow: clip; }
+[data-section=access] .head { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px 6vw; align-items: end; }
+[data-section=access] .head p, [data-section=access] .who p, [data-section=access] figcaption { color: var(--ink-2); }
+[data-section=access] .diagram { display: grid; grid-template-columns: minmax(270px, 1fr) 2.1fr; gap: 40px 5vw; margin-top: clamp(48px, 7vw, 100px); }
+/* Grants fly behind the text they pass. */
+[data-section=access] .who, [data-section=access] tbody th { position: relative; z-index: 1; }
+[data-section=access] .who { display: flex; flex-direction: column; padding-bottom: 32px; }
+[data-section=access] .who ul { flex: 1; display: grid; gap: 22px; align-content: space-between; }
+[data-section=access] .hint { margin-bottom: 16px; font-size: 15px; }
+[data-section=access] .who li p { margin-top: 4px; font-size: 15px; line-height: 1.45; padding-left: 26px; }
+[data-section=access] button { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; font-size: 19px; }
+[data-section=access] button b { font-weight: 650; letter-spacing: -.01em; }
+[data-section=access] button::before { content: ''; width: 18px; height: 22px; background: var(--face); clip-path: polygon(14% 25%, 62% 0, 90% 18%, 100% 100%, 0 100%); }
+[data-section=access] button span { color: var(--ink-2); font-size: 15px; }
+[data-section=access] button:hover b, [data-section=access] button[aria-pressed=true] b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+[data-section=access] [data-who=backend] { --face: linear-gradient(102deg, #2f6e7e 50%, #286170 50%); }
+[data-section=access] [data-who=developer] { --face: linear-gradient(102deg, #1f5260 50%, #194551 50%); }
+[data-section=access] [data-who=security] { --face: linear-gradient(102deg, #12343d 50%, #0b2027 50%); }
+[data-section=access] [data-who=key] { --face: linear-gradient(102deg, #d3e66a 50%, #c4d85a 50%); }
+[data-section=access] table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 6px; margin: -6px; }
+[data-section=access] caption { caption-side: bottom; text-align: right; color: var(--ink-2); font-size: 14px; padding: 8px 6px 0; }
+[data-section=access] th { font-weight: 500; font-size: 15px; text-align: left; padding: 0 8px 6px 0; }
+[data-section=access] thead td { width: 20%; }
+[data-section=access] tbody th { vertical-align: middle; font-weight: 600; padding: 0; }
+[data-section=access] tbody td { height: clamp(72px, 8vw, 112px); padding: 0; background: #d8e2dd; transition: opacity .25s; }
+[data-section=access] tbody td b { display: flex; align-items: flex-end; height: 100%; min-height: inherit; padding: 12px 14px; background: var(--face); color: var(--chalk); font-weight: 600; font-size: 17px; line-height: 1.1; }
+[data-section=access] tbody td [data-who=key] { color: var(--ink); }
+[data-section=access] tbody td i { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-section=access] table.asked td:not(.open) b { opacity: .16 !important; }
+[data-section=access] .shot { margin-top: clamp(80px, 12vw, 170px); }
+[data-section=access] .stage { perspective: 1500px; }
+[data-section=access] .stage img { width: 100%; height: auto; outline: 1px solid transparent; }
+[data-section=access] figcaption { margin-top: 24px; max-width: 62ch; }
+[data-section=access] figcaption strong { color: var(--ink); font-weight: 650; }
+@media (max-width: 860px) {
+  [data-section=access] .head, [data-section=access] .diagram { grid-template-columns: 1fr; }
+  [data-section=access] .who ul { grid-template-columns: 1fr 1fr; gap: 20px 24px; }
+}
+@media (max-width: 560px) {
+  [data-section=access] .who ul { grid-template-columns: 1fr; gap: 14px; }
+  [data-section=access] table { border-spacing: 4px; margin: -4px; width: calc(100% + 8px); }
+  [data-section=access] thead td { width: 24%; }
+  [data-section=access] th { font-size: 12px; letter-spacing: -.02em; padding-right: 0; }
+  [data-section=access] tbody td { height: 62px; }
+  [data-section=access] tbody td b { padding: 8px; font-size: 13px; }
+  /* The whole page would be unreadable at this width, so show its upper left part. */
+  [data-section=access] .stage img { aspect-ratio: 4 / 5; object-fit: cover; object-position: 0 0; }
+}

@@ -1,0 +1,36 @@
+@font-face { font-family: 'Instrument Sans'; src: url('/instrument-sans.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+:root {
+  color-scheme: dark;
+  --night: #0b2027;      /* page ground at night */
+  --stone: #12343d;      /* bluestone, brand */
+  --stone-lit: #1f5260;
+  --stone-high: #4b8593;
+  --lichen: #d3e66a;     /* the ward line; on light grounds only as a field, never as text */
+  --chalk: #eaf0ec;
+  --mist: #a9bfc1;       /* secondary text on night */
+  --ink: #12292f;        /* text on chalk and lichen */
+  --ink-2: #41585e;
+  --critical: #e0245e; --high: #f0692a; --medium: #e3b02b; --low: #3a9bd1;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --gutter: max(5vw, 20px);
+  --wide: 1240px;
+  --h1: clamp(42px, 7.2vw, 108px);
+  --h2: clamp(32px, 5vw, 72px);
+}
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 80px; }
+body { margin: 0; background: var(--night); color: var(--chalk); font: 400 17px/1.55 'Instrument Sans', system-ui, sans-serif; overflow-x: clip; -webkit-text-size-adjust: 100%; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; } ul, ol { padding: 0; list-style: none; }
+h1, h2 { font-weight: 650; letter-spacing: -.035em; line-height: 1; text-wrap: balance; }
+h1 { font-size: var(--h1); } h2 { font-size: var(--h2); }
+h3 { font-size: 21px; line-height: 1.25; letter-spacing: -.01em; }
+p { max-width: 62ch; }
+a { color: inherit; text-underline-offset: 3px; }
+img, video, svg { display: block; max-width: 100%; }
+code, pre { font-family: var(--mono); font-size: .9em; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--lichen); outline-offset: 3px; }
+.on-light { background: var(--chalk); color: var(--ink); } .on-light :focus-visible, .on-lichen :focus-visible { outline-color: var(--ink); }
+.on-lichen { background: var(--lichen); color: var(--ink); }
+.wrap { width: min(100% - 2 * var(--gutter), var(--wide)); margin-inline: auto; }
+.skip { position: absolute; left: 12px; top: -80px; z-index: 100; background: var(--lichen); color: var(--ink); padding: 12px 16px; } .skip:focus { top: 12px; }

@@ -1,0 +1,18 @@
+/* Solid by default, so it reads over night, chalk and lichen. Only the top of the hero shows through it. */
+[data-section="nav"] { position: fixed; inset: 0 0 auto; z-index: 50; background: var(--night); transition: transform .3s cubic-bezier(.2, .7, .2, 1), background-color .2s; }
+[data-section="nav"].at-top { background: transparent; }
+[data-section="nav"].away:not(:focus-within) { transform: translateY(-100%); }
+[data-section="nav"] nav { display: flex; align-items: center; justify-content: space-between; gap: 20px; height: 64px; width: min(100% - 2 * var(--gutter), var(--wide)); margin-inline: auto; }
+[data-section="nav"] .logo { display: flex; align-items: center; height: 44px; flex: none; }
+[data-section="nav"] .logo svg { height: 30px; width: auto; }
+[data-section="nav"] ul { display: flex; gap: clamp(18px, 2.6vw, 36px); }
+[data-section="nav"] li a { display: flex; align-items: center; height: 44px; font-size: 16px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+[data-section="nav"] li a:hover { text-decoration: underline; text-decoration-color: var(--lichen); text-decoration-thickness: 2px; text-underline-offset: 7px; }
+@media (max-width: 560px) {
+  [data-section="nav"] .roomy { display: none; }
+  [data-section="nav"] ul { gap: 16px; }
+  [data-section="nav"] .logo svg { height: 26px; }
+  [data-section="nav"] li a { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) { [data-section="nav"] { transition: none; } }
+@media (max-width: 380px) { [data-section="nav"] .extra { display: none; } }

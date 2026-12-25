@@ -1,0 +1,18 @@
+<section data-section="film" id="film" aria-labelledby="film-title">
+  <div class="wrap head">
+    <h2 id="film-title">From one command to one ranked list</h2>
+    <p>Watch a scan run in the terminal, then the findings open in the dashboard. The video is silent and shows sample data.</p>
+  </div>
+  <figure>
+    <div class="frame">
+      <video vite-ignore width="1920" height="1080" poster="./demo-poster.jpg" preload="metadata" muted playsinline loop controls aria-label="Wardori demo, silent, with sample data">
+        <source vite-ignore src="./demo.mp4" type="video/mp4">
+        <track vite-ignore kind="captions" srclang="en" label="English" src="./demo.vtt">
+      </video>
+    </div>
+    <div class="bar" hidden>
+      <button type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="play" d="M3 1L15 8L3 15Z"/><path class="pause" d="M2 1H6V15H2ZM10 1H14V15H10Z"/></svg><span>Play</span></button>
+      <span class="track" aria-hidden="true"><span></span></span>
+    </div>
+  </figure>
+</section>

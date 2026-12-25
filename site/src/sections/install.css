@@ -1,0 +1,26 @@
+[data-section=install] { padding-block: clamp(80px, 11vw, 160px) clamp(72px, 9vw, 130px); overflow: clip; }
+[data-section=install] h2 { font-size: clamp(50px, 15.6vw, 236px); letter-spacing: -.055em; line-height: .92; margin-left: -.04em; }
+[data-section=install] .rise { display: block; overflow: clip; overflow-clip-margin: .03em; padding-bottom: .14em; margin-bottom: -.14em; }
+[data-section=install] .rise > span { display: block; }
+[data-section=install] .line { position: relative; display: flex; align-items: stretch; margin-top: clamp(36px, 5vw, 72px); background: var(--night); color: var(--chalk); }
+[data-section=install] pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-section=install] .line pre { flex: 1; padding: clamp(20px, 2.3vw, 32px); font-size: clamp(16px, 1.45vw, 19.5px); line-height: 1.55; }
+[data-section=install] .line :focus-visible { outline-color: var(--ink); }
+[data-section=install] .copy { flex: none; min-width: 128px; min-height: 56px; border: 0; background: var(--stone-lit); color: var(--chalk); font-weight: 600; }
+[data-section=install] .copy:hover { background: #2a6575; }
+[data-section=install] .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-section=install] .facts { margin-top: 18px; }
+[data-section=install] .then { margin-top: clamp(56px, 8vw, 112px); font-size: clamp(20px, 1.9vw, 26px); font-weight: 600; letter-spacing: -.015em; }
+[data-section=install] .scan { font-size: clamp(36px, 12.4vw, 188px); font-weight: 600; letter-spacing: -.06em; line-height: 1.1; white-space: nowrap; }
+[data-section=install] .under { width: max(100%, 760px); max-width: none; margin-left: min(0px, 100% - 760px); margin-top: clamp(8px, 1.5vw, 20px); overflow: visible; }
+[data-section=install] .under path { fill: none; stroke: var(--ink); stroke-width: 16; stroke-miterlimit: 6; }
+[data-section=install] .more { display: grid; grid-template-columns: 1fr 1fr; gap: 48px 7vw; margin-top: clamp(40px, 5vw, 72px); }
+[data-section=install] .more p { margin-top: 8px; max-width: 48ch; }
+[data-section=install] .more pre { margin-block: 14px; font-size: 17px; }
+[data-section=install] .more a { font-weight: 600; }
+@media (max-width: 720px) {
+  [data-section=install] .line { flex-direction: column; }
+  [data-section=install] .more { grid-template-columns: 1fr; }
+}
+/* Keeps the host name on one line on the narrowest phones. */
+@media (max-width: 385px) { [data-section=install] .line pre { font-size: 14.8px; } }

@@ -1,0 +1,14 @@
+[data-section=footer] { position: relative; overflow: clip; min-height: clamp(560px, 56vw, 860px); padding-top: clamp(72px, 9vw, 130px); }
+[data-section=footer] .text { position: relative; z-index: 1; width: 42%; }
+[data-section=footer] .name { font-size: clamp(44px, 6vw, 88px); font-weight: 650; letter-spacing: -.045em; line-height: 1; }
+[data-section=footer] .about { margin-top: 16px; max-width: 30ch; color: var(--mist); font-size: clamp(18px, 1.5vw, 21px); }
+[data-section=footer] ul { margin-top: clamp(36px, 5vw, 72px); }
+[data-section=footer] li a { display: inline-block; padding-block: 8px; font-size: clamp(19px, 1.7vw, 24px); font-weight: 600; letter-spacing: -.01em; text-decoration-color: var(--stone-high); }
+[data-section=footer] li a:hover { text-decoration-color: var(--lichen); }
+/* Taller than its band, so the ground cuts it off. */
+[data-section=footer] .stone { --w: clamp(340px, 43vw, 690px); position: absolute; bottom: calc(var(--w) * -.12); right: max(3vw, (100vw - 1400px) / 2); width: var(--w); max-width: none; }
+@media (max-width: 720px) {
+  [data-section=footer] { padding-bottom: 104vw; }
+  [data-section=footer] .text { width: auto; }
+  [data-section=footer] .stone { --w: 88vw; right: -7vw; }
+}

@@ -1,0 +1,49 @@
+[data-section="hero"] { position: relative; min-height: max(100svh, 640px); overflow: clip; background: var(--night); isolation: isolate; }
+[data-section="hero"] .scene { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+[data-section="hero"] .layer { position: absolute; inset: 0 -3%; width: 106%; height: 100%; max-width: none; overflow: visible; }
+[data-section="hero"] .front { inset: 0; width: 100%; }
+[data-section="hero"] .stone { --side: min(104svh, 66vw); position: absolute; width: var(--side); height: var(--side); right: 0; bottom: -6%; max-width: none; overflow: visible; }
+[data-section="hero"] canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+[data-section="hero"] :is(.cut, .lit) { fill: none; stroke: #fff; stroke-width: 190; stroke-linejoin: miter; stroke-miterlimit: 8; stroke-dasharray: 1000; }
+
+/* Uncut before the first paint. If the script never runs, the line appears by itself. */
+@media (prefers-reduced-motion: no-preference) {
+  .js [data-section="hero"] .cut { animation: hero-cut-fallback 0s 3s both; }
+}
+@keyframes hero-cut-fallback { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
+
+[data-section="hero"] .copy { padding-top: clamp(104px, 15svh, 170px); padding-bottom: 120px; }
+[data-section="hero"] h1 { font-size: clamp(39px, min(5.3vw, 9.4svh), 92px); }
+[data-section="hero"] h1 span { display: block; white-space: nowrap; }
+[data-section="hero"] .lead { margin-top: 26px; max-width: min(38ch, 36vw); font-size: clamp(17px, 1.3vw, 20px); line-height: 1.5; color: #c9d8d6; }
+[data-section="hero"] .install { display: flex; align-items: stretch; width: min(100%, 510px, 37vw); margin-top: 30px; background: #06151a; }
+[data-section="hero"] .install code { flex: 1; padding: 13px 16px; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+[data-section="hero"] .install code span { white-space: nowrap; }
+[data-section="hero"] .copy-button { flex: none; width: 92px; border: 0; background: var(--lichen); color: var(--ink); font-weight: 650; }
+[data-section="hero"] .copy-button:hover { background: #e2f284; }
+[data-section="hero"] .copy-button:active { background: #bfd257; }
+[data-section="hero"] .more { display: flex; flex-wrap: wrap; gap: 6px 24px; width: min(100%, 37vw); margin-top: 18px; font-size: 16px; }
+[data-section="hero"] .more a { font-weight: 600; text-decoration-color: var(--lichen); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+[data-section="hero"] .more span { color: #c9d8d6; }
+[data-section="hero"] .status { min-height: 1.5em; margin-top: 6px; font-size: 15px; }
+
+@media (max-width: 899px) {
+  [data-section="hero"] { min-height: max(100svh, 1000px); }
+  [data-section="hero"] .copy { padding-top: 96px; padding-bottom: 0; }
+  [data-section="hero"] h1 { font-size: clamp(36px, 8.4vw, 66px); }
+  [data-section="hero"] .lead { max-width: 52ch; }
+  [data-section="hero"] .install { width: min(100%, 510px); }
+  [data-section="hero"] .more { width: auto; }
+  [data-section="hero"] .stone { --side: clamp(470px, 50svh, 640px); right: -5vw; bottom: -4%; }
+}
+@media (max-width: 560px) {
+  [data-section="hero"] { min-height: max(100svh, 920px); }
+  [data-section="hero"] .copy { padding-top: 84px; }
+  [data-section="hero"] .lead { margin-top: 16px; font-size: 16px; line-height: 1.45; }
+  [data-section="hero"] .install { margin-top: 18px; }
+  [data-section="hero"] .install code { padding: 10px 12px; font-size: 12.5px; word-break: break-all; }
+  [data-section="hero"] .copy-button { width: 72px; }
+  [data-section="hero"] .more { margin-top: 12px; font-size: 15px; }
+  [data-section="hero"] .stone { right: -70px; }
+}
+@media (max-width: 380px) { [data-section="hero"] { min-height: max(100svh, 990px); } }

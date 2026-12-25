@@ -38,7 +38,7 @@ yourself, run `make install` (needs Go 1.27 and Node 22). Then:
     wardori init                # starter .wardori.yml policy
 
 `scan` exits with 0 when clean, 1 when the policy is violated, and 2 when a
-scanner failed: an incomplete scan is never reported as clean. What could not be
+scanner failed, so a failure never passes for a clean result. What could not be
 checked, such as a `package.json` without a lockfile, is a `WARNING` in every
 report; `--strict` makes it exit with 2.
 
@@ -58,19 +58,20 @@ Open http://localhost:8686, create an API token under Settings, then:
     WARDORI_URL=http://localhost:8686 WARDORI_TOKEN=wdr_... wardori scan . --push
 
 Projects with a repository URL are cloned and rescanned daily, so new CVEs in
-unchanged code are found. Put a TLS proxy in front before exposing the server.
+unchanged code are found. Put a TLS proxy in front before exposing the server. The [self-hosting guide](docs/self-hosting.md) covers TLS, backups and
+upgrades.
 
 ## Access control
 
 Single sign-on with any OpenID Connect provider, groups synced from it, and roles
 granted per project and environment. Scan keys can be limited to one project and
-environment. See [docs/access.md](docs/access.md).
+environment. See [Sign-in and access](docs/sign-in.md).
 
 ![Access](docs/screenshots/access.png)
 
 ## CI
 
-- GitHub: use this repository as an action, see [installation, part 7](docs/install.md#7-ci).
+- GitHub: use this repository as an action, see [Run in CI](docs/ci.md).
 - GitLab: include `deploy/gitlab-ci.yml`.
 - `wardori comment --report r.json --pr 12` keeps one comment up to date.
   Self-hosted forges may need `WARDORI_FORGE=github|gitlab`.
@@ -87,7 +88,8 @@ environment. See [docs/access.md](docs/access.md).
 - Gitleaks skips a few well-known library file names, such as `bootstrap.js`.
 - Findings whose severity is unknown fail a build only with `fail_on: unknown`.
 - `fix` may raise the `go` version in `go.mod` when an upgrade needs it.
-- Minified JavaScript is skipped by code analysis.
+- Minified JavaScript is skipped by code analysis. A JavaScript file that is damaged from the first line on is
+  skipped by Opengrep without a message.
 - Transitive dependencies of a plain `requirements.txt` are not resolved.
 - `# trivy:ignore` comments in infrastructure files still hide findings.
 - SSO is OpenID Connect only: no SAML, no SCIM, no custom roles.
@@ -113,9 +115,12 @@ cloned repositories and pull requests.
 
 ## Documentation
 
-- [Installation, step by step](docs/install.md) ([Tiếng Việt](docs/install.vi.md))
+- [Install the command line](docs/install.md) ([Tiếng Việt](docs/install.vi.md))
+- [Self-hosting](docs/self-hosting.md)
+- [Sign-in and access](docs/sign-in.md)
+- [Run in CI](docs/ci.md)
 - [Configuration](docs/configuration.md)
-- [Access control and SSO](docs/access.md)
+- [Access rules in detail](docs/access.md)
 - [Architecture and API](docs/architecture.md)
 - [Contributing](CONTRIBUTING.md), [security policy](SECURITY.md), [changelog](CHANGELOG.md)
 - [Third-party software](THIRD_PARTY.md); `wardori licenses` prints all licence texts

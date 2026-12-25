@@ -17,6 +17,9 @@ texts, and those of the scanners, in
 [THIRD_PARTY_NOTICES.txt](internal/notices/THIRD_PARTY_NOTICES.txt). `wardori licenses`
 prints the same text, so every copy of the program carries it.
 
+The website in `site/` uses GSAP under its
+[standard licence](https://gsap.com/standard-license); it is not part of the program.
+
 The Docker image contains some of these programs, so whoever distributes it must
 follow their licence terms, including the LGPL for Opengrep.
 

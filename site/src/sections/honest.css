@@ -1,0 +1,41 @@
+[data-section=honest] { padding-block: clamp(80px, 9vw, 128px); overflow: clip; }
+[data-section=honest] .head { display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px 6vw; align-items: end; }
+[data-section=honest] h2 { font-size: clamp(32px, 4.4vw, 64px); }
+[data-section=honest] .head p, [data-section=honest] dd { color: var(--mist); }
+
+[data-section=honest] .switch { display: flex; margin-top: clamp(24px, 3vw, 40px); }
+[data-section=honest] .switch[hidden] { display: none; }
+[data-section=honest] .switch button { min-height: 44px; padding: 0 20px; border: 2px solid var(--stone-high); background: none; font-size: 16px; font-weight: 600; }
+[data-section=honest] .switch button + button { border-left: 0; }
+[data-section=honest] .switch button[aria-pressed=true] { background: var(--chalk); border-color: var(--chalk); color: var(--ink); }
+
+[data-section=honest] .run { --h: clamp(56px, 8.4svh, 82px); display: grid; grid-template-columns: 1.9fr 1fr; margin-top: 24px; }
+[data-section=honest] .lanes li { display: grid; grid-template-columns: 128px 1fr 84px; align-items: center; gap: 16px; height: var(--h); font-size: 18px; }
+[data-section=honest] .lanes b { font-weight: 600; }
+[data-section=honest] .lanes em { font-style: normal; font-size: 16px; color: var(--mist); }
+/* The lane is a dim track; the bright line runs along it into the result. */
+[data-section=honest] .lane { position: relative; height: 18px; background: var(--stone); }
+[data-section=honest] .lane i { position: absolute; inset: 0; background: var(--lichen); transform-origin: 0 50%; }
+[data-section=honest] [data-state=fail] .weak .lane i { right: 46%; }
+[data-section=honest] .lane s { position: absolute; left: 60%; top: 0; width: 17%; height: 18px; background: var(--high); transform: translateY(17px) rotate(24deg); }
+[data-section=honest] [data-state=fail] .weak em { color: #ff9a66; font-weight: 600; }
+[data-section=honest] [data-state=pass] .lane s, [data-section=honest] [data-state=fail] .if-pass, [data-section=honest] [data-state=pass] .if-fail { display: none; }
+
+[data-section=honest] .result { display: flex; flex-direction: column; justify-content: space-between; padding: 22px 26px 24px; background: var(--high); color: #1d0d04; }
+[data-section=honest] [data-state=pass] .result { background: var(--lichen); color: var(--ink); }
+[data-section=honest] .code { display: flex; align-items: flex-start; justify-content: space-between; font-size: 17px; font-weight: 600; }
+[data-section=honest] .code strong { font-size: clamp(130px, calc(var(--h) * 2.7), 220px); line-height: .74; letter-spacing: -.05em; font-weight: 700; }
+[data-section=honest] .result > p:not(.code) { font-size: 18px; line-height: 1.35; font-weight: 600; text-wrap: balance; }
+
+[data-section=honest] dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px 5vw; margin-top: clamp(28px, 4vw, 52px); font-size: 16px; }
+[data-section=honest] dt { font-size: 19px; font-weight: 600; margin-bottom: 4px; }
+[data-section=honest] dt b { color: var(--lichen); margin-right: 4px; }
+
+@media (max-width: 860px) {
+  [data-section=honest] .head, [data-section=honest] .run, [data-section=honest] dl { grid-template-columns: 1fr; }
+  [data-section=honest] .run { --h: 54px; }
+  [data-section=honest] .lanes li { grid-template-columns: 104px 1fr 70px; gap: 12px; font-size: 16px; }
+  [data-section=honest] .lanes em { font-size: 15px; }
+  [data-section=honest] .result { margin-top: 16px; gap: 18px; }
+  [data-section=honest] .switch button { flex: 1; padding: 0 10px; }
+}

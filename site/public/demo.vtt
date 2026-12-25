@@ -1,0 +1,43 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.200
+A faceted standing stone at night. A lichen-green line cuts a W into it, and the name Wardori appears: finds vulnerabilities in what you ship and ranks what to fix first.
+
+00:00:03.200 --> 00:00:07.100
+The line leaves the stone and becomes a terminal cursor. It types the install command, then the prompt says: Ready. Run: wardori scan .
+
+00:00:07.100 --> 00:00:09.700
+The command wardori scan . runs on a small sample project named shop.
+
+00:00:09.700 --> 00:00:12.000
+The report lists 27 dependency findings and one critical command injection in server.js, line 7.
+
+00:00:12.000 --> 00:00:14.000
+The summary: 28 findings, 3 critical, 10 high, 12 medium, 3 low. 27 are fixable by an upgrade.
+
+00:00:14.000 --> 00:00:17.100
+The dashboard overview with sample data: issues over time, by type, and the projects at highest risk.
+
+00:00:17.100 --> 00:00:19.200
+Close on the severity bar: 101 open issues, 7 critical, 20 high, 38 medium, 36 low.
+
+00:00:19.200 --> 00:00:23.300
+The pointer opens Issues. The list is ranked by score. The line stops on the third row, the HTTP/2 rapid reset, score 966.
+
+00:00:23.300 --> 00:00:28.200
+CVE-2023-44487 opens. Its score adds up: CVSS 7.5, 525. Known exploited, 150. EPSS 94%, 141. Fix available, 50. Your code calls it, 100. Total 966 of 1,000.
+
+00:00:28.200 --> 00:00:30.500
+The fix is highlighted: go get golang.org/x/net@v0.17.0
+
+00:00:30.500 --> 00:00:36.200
+The pointer clicks Ignore, and the dialog is filled in with a reason and the end date 31 January 2027. The issue is marked as ignored.
+
+00:00:36.200 --> 00:00:40.800
+In Settings, Access lists who has which role where: the backend group in development, the security group on storefront in production.
+
+00:00:40.800 --> 00:00:45.700
+In the terminal, wardori fix . plans seven automatic npm upgrades and names two that need a manual change. Caption: add --pr for a pull request.
+
+00:00:45.700 --> 00:00:50.000
+The line cuts the W into the stone again. Wardori, github.com/Nguyenybin2015/wardori, with the install command below.

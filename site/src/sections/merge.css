@@ -1,0 +1,55 @@
+[data-section="merge"] { position: relative; background: var(--night); overflow: clip; }
+[data-section="merge"] .stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 540px); column-gap: 72px; align-items: center; min-height: 100svh; padding-block: 92px 40px; }
+[data-section="merge"] .copy { position: relative; z-index: 4; align-self: start; padding-top: 12px; }
+[data-section="merge"] .copy p { margin-top: 22px; max-width: 38ch; font-size: 19px; color: var(--mist); }
+[data-section="merge"] .ward { position: absolute; left: 0; bottom: 6svh; height: min(50svh, 40vw, 100svh - 400px); width: auto; aspect-ratio: 41.7 / 33.5; }
+[data-section="merge"] .ward .lit { fill: var(--lichen); }
+[data-section="merge"] .ward .dim { fill: #b3c74e; }
+[data-section="merge"] .result { position: relative; grid-column: 2; }
+[data-section="merge"] .tally { margin-bottom: 14px; font-size: 21px; color: var(--mist); }
+[data-section="merge"] .tally strong { color: var(--lichen); font-weight: 650; }
+[data-section="merge"] .list { display: grid; gap: 3px; }
+
+/* A finding is a folded slip: the lit face carries the text, the narrow face is in shade. */
+[data-section="merge"] .list li { box-shadow: 0 3px 0 var(--night); }
+[data-section="merge"] .paper { display: grid; padding: 13px 22px 14px 44px; color: var(--ink); background: linear-gradient(97deg, #a9bfc1 0 22px, var(--chalk) 22.5px); }
+[data-section="merge"] .paper b { font-weight: 650; font-size: 19px; line-height: 27px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-section="merge"] .id { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; line-height: 23px; color: var(--ink-2); white-space: nowrap; }
+[data-section="merge"] .id code { color: var(--ink); }
+[data-section="merge"] .slip { position: absolute; left: 0; top: 0; z-index: 2; }
+[data-section="merge"] .slip.far { z-index: 1; color: var(--mist); background: linear-gradient(97deg, var(--stone) 0 22px, var(--stone-lit) 22.5px); }
+[data-section="merge"] .slip.far .id, [data-section="merge"] .slip.far code { color: var(--mist); }
+[data-section="merge"] .slip.star { z-index: 3; }
+[data-section="merge"] .star + .star { z-index: 2; }
+[data-section="merge"] .say { position: absolute; left: 0; top: 0; z-index: 1; padding: 7px 14px 8px; background: var(--lichen); color: var(--ink); font-size: 19px; font-weight: 650; line-height: 1.25; white-space: nowrap; }
+
+@media (max-width: 999px) {
+  [data-section="merge"] .stage { grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: 28px; }
+  [data-section="merge"] .copy p { margin-top: 14px; font-size: 17px; }
+  [data-section="merge"] .result { grid-column: 1; align-self: start; }
+  [data-section="merge"] .ward { left: 50%; translate: -50% 0; bottom: 9svh; height: auto; width: min(86%, 56svh); }
+}
+@media (max-width: 599px) {
+  [data-section="merge"] .stage { padding-block: 80px 20px; row-gap: 18px; }
+  [data-section="merge"] .tally { margin-bottom: 8px; font-size: 18px; }
+  [data-section="merge"] .paper { padding: 9px 14px 10px 32px; background-image: linear-gradient(97deg, #a9bfc1 0 14px, var(--chalk) 14.5px); }
+  [data-section="merge"] .slip.far { background-image: linear-gradient(97deg, var(--stone) 0 14px, var(--stone-lit) 14.5px); }
+  [data-section="merge"] .paper b { font-size: 16px; line-height: 22px; }
+  [data-section="merge"] .id { font-size: 13px; line-height: 19px; }
+  [data-section="merge"] .say { font-size: 16px; }
+}
+/* Phones with the browser bars showing. */
+@media (max-width: 599px) and (max-height: 760px) {
+  [data-section="merge"] .stage { padding-block: 66px 10px; row-gap: 12px; }
+  [data-section="merge"] .copy { padding-top: 0; }
+  [data-section="merge"] .copy p { margin-top: 8px; font-size: 15px; line-height: 1.4; }
+  [data-section="merge"] .tally { margin-bottom: 4px; font-size: 16px; }
+  [data-section="merge"] .paper { padding-block: 6px 7px; }
+  [data-section="merge"] .paper b { font-size: 15px; line-height: 20px; }
+  [data-section="merge"] .id { line-height: 17px; }
+}
+@media (min-width: 1000px) and (max-width: 1279px) {
+  [data-section="merge"] .stage { grid-template-columns: minmax(0, 1fr) 420px; column-gap: 48px; }
+  [data-section="merge"] h2 { font-size: 46px; }
+  [data-section="merge"] .copy p { font-size: 17px; }
+}

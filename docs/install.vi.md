@@ -1,6 +1,6 @@
 # Cài đặt Wardori
 
-[English](install.md)
+Bản tiếng Anh: [dòng lệnh](install.md), [tự host](self-hosting.md) (đầy đủ hơn về sao lưu, khôi phục, nâng cấp)
 
 Mỗi khối lệnh copy và chạy nguyên khối. Hỗ trợ Linux và macOS (Windows: dùng WSL2).
 

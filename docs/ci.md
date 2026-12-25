@@ -1,0 +1,62 @@
+# Run in CI
+
+## GitHub Actions
+
+Replace `COMMIT_SHA` below with the full commit hash of a [release](https://github.com/Nguyenybin2015/wardori/releases),
+not `main`: the action receives your token. In the repository to scan, create
+`.github/workflows/wardori.yml`:
+
+```yaml
+name: wardori
+on: [push, pull_request]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Nguyenybin2015/wardori@COMMIT_SHA
+        with:
+          comment: "true"
+          url: ${{ vars.WARDORI_URL }}
+          token: ${{ secrets.WARDORI_TOKEN }}
+```
+
+On a pull request `.wardori.yml` is read from the base branch, so a change cannot relax its own check. Leave out
+`url` and `token` if you have no dashboard. Otherwise the CI machine must reach it over https.
+
+The action also writes a SARIF file; its path is the output `sarif`.
+
+## GitLab
+
+Copy [`deploy/gitlab-ci.yml`](../deploy/gitlab-ci.yml) into your project, include it, and set the CI variable
+`WARDORI_IMAGE` to the image you built from the `Dockerfile`. Merge requests use the policy of the default branch.
+
+## Any other system
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
+~/.local/bin/wardori scan . --strict -o sarif=wardori.sarif
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every scanner finished and nothing breaks the policy |
+| 1 | There are findings the policy does not accept |
+| 2 | A scanner failed; with `--strict` also when something could not be checked |
+
+To fail only on new findings, keep a report of the main branch (`-o json=base.json`) and pass it with
+`--baseline base.json`. For changes from people you do not trust, add `--untrusted --policy-ref <base commit>`:
+the change can then neither relax its own policy nor make the scan contact hosts it names.
+
+## Send results to the dashboard
+
+Create a key for one project on its page in the dashboard, store it as a secret, and add `--push`:
+
+```bash
+export WARDORI_URL=https://wardori.example.com
+export WARDORI_TOKEN=wdr_paste_your_key
+wardori scan . --project "acme/shop" --env production --push
+```

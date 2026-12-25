@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Wardori demo film</title>
+<!-- 1920x1080, 30 fps. Everything hangs on one paused GSAP timeline: window.film = { duration, seek(t) }. Open with #t=12.5 to see a moment. -->
+<style>
+@font-face { font-family: 'Instrument Sans'; src: url('../public/instrument-sans.woff2') format('woff2'); font-weight: 400 700; }
+:root { --night: #0b2027; --stone: #12343d; --lichen: #d3e66a; --chalk: #eaf0ec; --mist: #a9bfc1; --ink: #12292f; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--night); color: var(--chalk); font-family: 'Instrument Sans', sans-serif; }
+#hills, #world, #line, #ptr { position: absolute; left: 0; top: 0; }
+#world { transform-origin: 0 0; width: 0; height: 0; }
+#world > * { position: absolute; }
+#line { width: 1920px; height: 1080px; overflow: visible; pointer-events: none; }
+#onlight { mix-blend-mode: multiply; }
+.dash { width: 1440px; height: 900px; background: #f1f4f2; }
+.dash img { position: absolute; inset: 0; width: 1440px; height: 900px; }
+.dash i { position: absolute; background-size: 1440px 900px; }
+.why { background: #12343d; }
+#num { position: absolute; background: #12343d; color: var(--lichen); font-size: 44px; line-height: 1; font-weight: 650; letter-spacing: -.03em; }
+.term { width: 1560px; padding: 44px 56px; background: var(--stone); clip-path: polygon(0 0, 1490px 0, 100% 74px, 100% 100%, 0 100%); font: 30px/42px 'DejaVu Sans Mono', monospace; white-space: pre; }
+.term div { height: 42px; } .term b { font-weight: 700; color: #fff; } .term u { text-decoration: none; }
+.d { color: #9db6b9; } .g { color: #9ed9a0; } .hi { color: #ff8f9f; font-weight: 700; } .me { color: #ecc558; } .lo { color: #7cc0ea; }
+.cr { background: #d11f55; color: #fff; font-weight: 700; } .p { color: #8fb0b5; }
+.name { font-weight: 650; letter-spacing: -.045em; line-height: 1; color: var(--chalk); white-space: nowrap; }
+.sub { font-size: 54px; line-height: 1.2; letter-spacing: -.02em; color: var(--mist); white-space: nowrap; }
+.ground { height: 900px; background: #081b22; clip-path: polygon(0 22px, 44% 0, 58% 16px, 100% 4px, 100% 100%, 0 100%); }
+.clip { overflow: hidden; }
+#band { position: absolute; left: 0; bottom: 0; width: 1920px; height: 190px; background: #07181e; clip-path: polygon(0 18px, 1380px 0, 1920px 26px, 1920px 100%, 0 100%); }
+.cap { position: absolute; left: 84px; bottom: 46px; font-size: 60px; line-height: 1.15; font-weight: 600; letter-spacing: -.025em; white-space: nowrap; opacity: 0; }
+#sample { position: absolute; right: 84px; bottom: 58px; font-size: 32px; color: var(--mist); opacity: 0; }
+</style>
+<svg id="hills" width="5200" height="1080" viewBox="0 0 5200 1080"></svg>
+<div id="world">
+  <div id="groundA" class="ground" style="width:4000px"></div><div id="groundB" class="ground" style="width:3800px"></div>
+  <svg id="stoneA" class="stone"></svg>
+  <div id="titleA" class="clip"><div class="name" style="font-size:230px;padding:10px 20px 40px 0">Wardori</div></div>
+  <div id="subA" class="sub">Finds vulnerabilities in what you ship<br>and ranks what to fix first</div>
+  <div id="term1" class="term"></div>
+  <div id="dash" class="dash"></div>
+  <div id="term2" class="term"></div>
+  <svg id="stoneB" class="stone"></svg>
+  <div id="titleB" class="clip"><div class="name" style="font-size:210px;padding:10px 20px 40px 0">Wardori</div></div>
+  <div id="repoB" class="sub" style="font-size:52px;color:var(--chalk)">github.com/Nguyenybin2015/wardori</div>
+  <div id="instB" style="font:31px/1.4 'DejaVu Sans Mono',monospace;white-space:pre;color:var(--chalk)">curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh</div>
+</div>
+<svg id="line" viewBox="0 0 1920 1080"><polygon id="ondark" fill="#d3e66a"/></svg>
+<svg id="line" class="l2" style="mix-blend-mode:multiply" viewBox="0 0 1920 1080"><polygon id="onlight" fill="#d3e66a"/></svg>
+<div id="band"></div><div id="caps"></div><div id="sample">Sample data</div>
+<svg id="ptr" width="64" height="64" viewBox="0 0 64 64" style="overflow:visible"><circle id="ring" r="10" fill="none" stroke="#0b2027" stroke-width="5" opacity="0"/><path id="arrow" d="M0 0L0 46L11 36L19 54L29 50L21 32L36 31Z" fill="#0b2027" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>
+<script src="../node_modules/gsap/dist/gsap.min.js"></script>
+<script src="shots/rects.js"></script>
+<script src="film.js"></script>
+</html>
