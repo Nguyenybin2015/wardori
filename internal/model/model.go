@@ -104,6 +104,12 @@ type ScannerRun struct {
 	Duration int64  `json:"durationMs"`
 }
 
+// IsEnrichment reports whether this run is a ranking/enrichment helper whose
+// failure degrades priority scoring but hides no findings.
+func (s ScannerRun) IsEnrichment() bool {
+	return len(s.Kinds) == 0 && (s.Name == "intel" || s.Name == "reach")
+}
+
 type Report struct {
 	SchemaVersion int          `json:"schemaVersion"` // 1
 	ToolVersion   string       `json:"toolVersion"`

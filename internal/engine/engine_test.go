@@ -68,10 +68,15 @@ func TestMergeKeepsSeparateCVEs(t *testing.T) {
 			t.Fatalf("%+v", out)
 		}
 		ignore := &policy.Policy{Ignore: []policy.IgnoreRule{{ID: "CVE-1", Reason: "r"}}}
+		seen := map[string]bool{}
 		for _, f := range ignore.Apply(out, nil, time.Now()) {
+			seen[f.RuleID] = true
 			if f.Ignored != (f.RuleID == "CVE-1") {
 				t.Errorf("%s ignored = %v, aliases %v", f.RuleID, f.Ignored, f.Aliases)
 			}
+		}
+		if !seen["CVE-1"] || !seen["CVE-2"] {
+			t.Errorf("expected both CVE-1 and CVE-2, got %+v", seen)
 		}
 	}
 }

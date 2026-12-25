@@ -145,26 +145,39 @@ func codeSeverity(level, rated, confidence string) model.Severity {
 // opengrepErrors separates an engine or rule failure from source files that
 // could only be analysed in part.
 func (j *job) opengrepErrors(r *opengrepReport, out output) error {
-	var files, fatal []string
+	var files, fatal, warnings []string
 	for _, e := range r.Errors {
 		if e.Path != "" && e.RuleID == "" || e.Level != "error" {
 			if e.Path != "" {
 				files = append(files, j.rel(e.Path))
+			} else if msg := strings.TrimSpace(e.Message); msg != "" {
+				warnings = append(warnings, j.errorText(msg))
 			}
 			continue
 		}
 		fatal = append(fatal, e.Message)
 	}
 	files = uniq(files)
+	warnings = uniq(warnings)
 	const unparsable = 3 // exit status
 	switch {
 	case len(fatal) > 0:
 		return j.fail(output{stderr: strings.Join(fatal, "\n")}, "engine error")
 	case out.code > 1 && out.code != unparsable:
 		return j.failExit(out)
+	case out.code == unparsable && len(files) == 0:
+		return j.failExit(out)
 	case len(files) > 0 && len(files) >= len(r.Paths.Scanned) && len(files) > 3:
 		return errors.New("no source file could be fully analysed")
 	}
 	j.noteUnparsed(files)
+	if len(warnings) > 0 {
+		msg := truncate(strings.Join(warnings[:min(3, len(warnings))], "; "), maxErrorText)
+		if j.note != "" {
+			j.note += "; " + msg
+		} else {
+			j.note = msg
+		}
+	}
 	return nil
 }

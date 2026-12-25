@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Nguyenybin2015/wardori/internal/model"
+	"github.com/Nguyenybin2015/wardori/internal/policy"
 )
 
 // Empty --config and --ignorefile stop trivy from loading files by default name.
@@ -120,8 +121,8 @@ func (j *job) trivySkips(patterns []string) []string {
 		}
 		if dir, ok := dirGlob(p); ok {
 			args = append(args, "--skip-dirs="+dir)
-		} else {
-			args = append(args, "--skip-files="+strings.TrimPrefix(p, "./"))
+		} else if norm := policy.NormalizeGlob(p); norm != "" && norm != "**" && norm != "." {
+			args = append(args, "--skip-files="+norm)
 		}
 	}
 	return args
@@ -290,8 +291,8 @@ func dependencyPaths(pkgs []trivyPackage) map[string][]string {
 // the scanned repo, so a server must not follow them.
 var noNetwork = []string{
 	"GIT_ALLOW_PROTOCOL=none", "GIT_TERMINAL_PROMPT=0",
-	"HTTP_PROXY=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1", "NO_PROXY=",
-	"http_proxy=http://127.0.0.1:1", "https_proxy=http://127.0.0.1:1", "no_proxy=",
+	"HTTP_PROXY=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1", "ALL_PROXY=http://127.0.0.1:1", "NO_PROXY=",
+	"http_proxy=http://127.0.0.1:1", "https_proxy=http://127.0.0.1:1", "all_proxy=http://127.0.0.1:1", "no_proxy=",
 }
 
 var trivyParseError = regexp.MustCompile(`(?m)ERROR.*(?:Error parsing file|Failed to parse file).*?file_path="([^"]*)"`)

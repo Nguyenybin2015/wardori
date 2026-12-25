@@ -137,6 +137,16 @@ func summarize(r *model.Report) summary {
 			}
 		case "skipped":
 			s.Skipped = append(s.Skipped, run)
+		case "error":
+			// Only enrichment helpers (intel, reach) degrade ranking without hiding findings.
+			if run.IsEnrichment() {
+				if run.Error == "" {
+					run.Error = "failed"
+				}
+				s.Partial = append(s.Partial, run)
+			} else {
+				s.Failed = append(s.Failed, run)
+			}
 		default: // an unknown status is not a success
 			s.Failed = append(s.Failed, run)
 		}

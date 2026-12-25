@@ -76,6 +76,16 @@ func displayVersion(ecosystem, v string) string {
 // CompareVersions orders versions of any ecosystem well enough to pick an
 // upgrade: numeric parts numerically, pre-releases before their release.
 func CompareVersions(a, b string) int {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == "" && b == "" {
+		return 0
+	}
+	if a == "" {
+		return -1
+	}
+	if b == "" {
+		return 1
+	}
 	ea, a := epoch(a)
 	eb, b := epoch(b)
 	if c := cmp.Compare(ea, eb); c != 0 {

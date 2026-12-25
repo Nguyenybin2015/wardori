@@ -15,14 +15,26 @@ var (
 	bearer      = regexp.MustCompile(`(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{12,}`)
 
 	secretName = `[\w.\[\]"'-]*(?:passw(?:or)?d|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|credential|auth)[\w.-]*["'\]]*`
+	// Multi-line Python triple-quoted strings and C# verbatim strings (with "" escapes),
+	// also matching truncated literals that lost their closing delimiter.
+	tripleExpr     = `"""(?:[^\\]|\\.)*?(?:"""|\\?\z)|'''(?:[^\\]|\\.)*?(?:'''|\\?\z)|(?:@\$|\$@|@)"(?:""|[^"])*(?:"|\z)`
+	tripleLiteral  = regexp.MustCompile(`(?s)` + tripleExpr)
+	assignedTriple = regexp.MustCompile(`(?is)(` + secretName + `\s*(?::\s*[\w<>\[\], |]+=|=>|:=|[:=]=*)\s*(?:[a-z]{0,2}|\$+)?)` + `(` + tripleExpr + `)`)
 	// name = "value", "name": "value", name := `value`, name == 'value'
 	assignedLiteral = regexp.MustCompile(`(?i)(` + secretName + `\s*(?::\s*[\w<>\[\], |]+=|=>|:=|[:=]=*)\s*[a-z@$]{0,2})("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|` + "`[^`]*`" + `)`)
 	// NAME=value as in .env files, YAML and Dockerfiles
 	assignedBare = regexp.MustCompile(`(?i)(` + secretName + `\s*[:=]\s*)([^\s"'` + "`" + `,;(){}\[\]$]{6,})(\s|$)`)
+	// Dockerfile ENV KEY value (space-separated): multiline triple/verbatim, quoted, or continuation lines.
+	dockerfileEnvTriple = regexp.MustCompile(`(?ims)(^\s*ENV\s+` + secretName + `[ \t]+)(?:[a-z]{0,2}|\$+)?(` + tripleExpr + `)`)
+	dockerfileEnvQuoted = regexp.MustCompile(`(?ims)(^\s*ENV\s+` + secretName + `[ \t]+)(?:"(?:[^"\\]|\\[\s\S])*(?:"|\\?\z)|'(?:[^'\\]|\\[\s\S])*(?:'|\\?\z)|` + "`[^`]*(?:`|\\z)" + `)`)
+	dockerfileEnv       = regexp.MustCompile(`(?im)(^\s*ENV\s+` + secretName + `[ \t]+)(?:\\[ \t]*\r?\n[ \t]*)*\S(?:[^\r\n\\]|\\[^\r\n])*(?:\\[ \t]*\r?\n(?:[^\r\n\\]|\\[^\r\n])*)*\\?`)
 
 	literal = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|` + "`[^`]*`")
 	opaque  = regexp.MustCompile(`^[A-Za-z0-9+/_=.-]{20,}$`)
 )
+
+// Redact masks everything in s that looks like a credential.
+func Redact(s string) string { return redact(s) }
 
 // redact masks everything in s that looks like a credential.
 func redact(s string) string {
@@ -30,8 +42,12 @@ func redact(s string) string {
 	s = knownSecret.ReplaceAllString(s, mask)
 	s = urlUserinfo.ReplaceAllString(s, "${1}"+mask+"@")
 	s = bearer.ReplaceAllString(s, "${1} "+mask)
+	s = assignedTriple.ReplaceAllString(s, `${1}"`+mask+`"`)
+	s = dockerfileEnvTriple.ReplaceAllString(s, `${1}"`+mask+`"`)
+	s = dockerfileEnvQuoted.ReplaceAllString(s, `${1}"`+mask+`"`)
 	s = assignedLiteral.ReplaceAllString(s, `${1}"`+mask+`"`)
 	s = assignedBare.ReplaceAllString(s, "${1}"+mask+"${3}")
+	s = dockerfileEnv.ReplaceAllString(s, "${1}"+mask)
 	return literal.ReplaceAllStringFunc(s, func(lit string) string {
 		if v := lit[1 : len(lit)-1]; opaque.MatchString(v) && random(v) {
 			return `"` + mask + `"`
@@ -42,6 +58,7 @@ func redact(s string) string {
 
 // redactLiterals masks every string literal, for rules about hard-coded secrets.
 func redactLiterals(s string) string {
+	s = tripleLiteral.ReplaceAllString(s, `"`+mask+`"`)
 	return redact(literal.ReplaceAllString(s, `"`+mask+`"`))
 }
 

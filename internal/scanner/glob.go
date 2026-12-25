@@ -22,11 +22,9 @@ func (g globs) match(file string) bool {
 
 // dirGlob returns the directory part of a pattern that covers a whole directory.
 func dirGlob(p string) (string, bool) {
-	p = strings.TrimPrefix(p, "./")
-	for _, suffix := range []string{"/**", "/"} {
-		if d, ok := strings.CutSuffix(p, suffix); ok && d != "" && d != "**" {
-			return d, true
-		}
+	p = policy.NormalizeGlob(p)
+	if d, ok := strings.CutSuffix(p, "/**"); ok && d != "" && d != "**" {
+		return d, true
 	}
 	return "", false
 }
@@ -44,10 +42,7 @@ func dirGlobs(patterns ...[]string) []string {
 
 // globExpr writes a policy glob as an unanchored regular expression.
 func globExpr(glob string) string {
-	glob = strings.TrimPrefix(glob, "./")
-	if strings.HasSuffix(glob, "/") {
-		glob += "**"
-	}
+	glob = policy.NormalizeGlob(glob)
 	var b strings.Builder
 	for i := 0; i < len(glob); {
 		switch {

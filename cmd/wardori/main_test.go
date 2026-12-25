@@ -144,8 +144,15 @@ func TestPolicyAt(t *testing.T) {
 }
 
 func TestPartialScanners(t *testing.T) {
-	r := &model.Report{Scanners: []model.ScannerRun{{Name: "a", Status: "ok"}, {Name: "b", Status: "ok", Error: "gap"}, {Name: "c", Status: "error", Error: "x"}}}
-	if got := partialScanners(r); len(got) != 1 || got[0] != "b: gap" {
-		t.Error(got)
+	r := &model.Report{Scanners: []model.ScannerRun{
+		{Name: "a", Status: "ok"},
+		{Name: "b", Status: "ok", Error: "gap"},
+		{Name: "c", Status: "error", Error: "x", Kinds: []model.Kind{model.KindSCA}},
+		{Name: "intel", Status: "error", Error: "timeout"},
+	}}
+	want := []string{"b: gap", "intel: timeout"}
+	got := partialScanners(r)
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

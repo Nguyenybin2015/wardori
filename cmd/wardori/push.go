@@ -80,7 +80,10 @@ func (p *pusher) post(ctx context.Context, body []byte) (res *pushResult, wait t
 	}
 	req.Header.Set("Authorization", "Bearer "+p.token)
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 6 * time.Minute}
+	client := &http.Client{
+		Timeout:       6 * time.Minute,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, 0, err

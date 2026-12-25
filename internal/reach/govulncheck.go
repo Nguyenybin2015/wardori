@@ -10,11 +10,13 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Nguyenybin2015/wardori/internal/model"
+	"github.com/Nguyenybin2015/wardori/internal/scanner"
 )
 
 const govulncheckTimeout = 10 * time.Minute
@@ -79,14 +81,53 @@ func (r *vulnResult) apply(f *model.Finding, trustAbsence bool) {
 	}
 }
 
+var govulncheckAllowedEnv = []string{
+	"PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+	"TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+	"GOROOT", "GOPATH", "GOMODCACHE", "GOCACHE", "GOENV", "GOPROXY", "GOPRIVATE",
+	"GONOPROXY", "GONOSUMDB", "GOSUMDB", "GOINSECURE",
+}
+
+func govulncheckEnv(all []string) []string {
+	var env []string
+	for _, kv := range all {
+		name, _, _ := strings.Cut(kv, "=")
+		if slices.Contains(govulncheckAllowedEnv, strings.ToUpper(name)) {
+			env = append(env, kv)
+		}
+	}
+	return append(env,
+		"GOFLAGS=-buildvcs=false",
+		"CGO_ENABLED=0",
+		"GOTOOLCHAIN=local",
+		"GOWORK=off",
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_ALLOW_PROTOCOL=none",
+	)
+}
+
+var (
+	ansiRE    = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
+	controlRE = regexp.MustCompile(`[\x00-\x08\x0b-\x1f\x7f]`)
+)
+
+func cleanGovulncheckStderr(raw, dir string) string {
+	s := controlRE.ReplaceAllString(ansiRE.ReplaceAllString(raw, ""), " ")
+	if dir != "" {
+		s = strings.ReplaceAll(s, dir, "<target>")
+	}
+	return scanner.Redact(strings.TrimSpace(s))
+}
+
 func govulncheck(ctx context.Context, bin, dir string) (*vulnResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, govulncheckTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "-json", "./...")
 	cmd.Dir = dir // the go command finds the module through the working directory
-	// Without VCS stamping the go command does not run git, whose config an
-	// untrusted repo controls.
-	cmd.Env = append(os.Environ(), "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -buildvcs=false"))
+	// Keep only an allowlisted environment, disable cgo/toolchain/workspace
+	// expansion, and skip VCS stamping so git is never invoked on untrusted repos.
+	cmd.Env = govulncheckEnv(os.Environ())
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &tail{max: 2000}
 	cmd.Stderr = stderr
@@ -102,7 +143,7 @@ func govulncheck(ctx context.Context, bin, dir string) (*vulnResult, error) {
 		cancel()
 	}
 	if err := cmd.Wait(); err != nil && parseErr == nil {
-		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(stderr.data)))
+		return nil, fmt.Errorf("%w: %s", err, cleanGovulncheckStderr(string(stderr.data), dir))
 	}
 	return res, parseErr
 }
