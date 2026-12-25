@@ -24,6 +24,18 @@ const PAGES = [
   { file: 'configuration.md', title: 'Wardori configuration and .wardori.yml policy',
     description: 'Every environment variable of the server and command line, and the policy file: what fails a build, ignore rules with an end date, licence rules.',
     path: 'configuration/', name: 'Configuration', group: 'Use it' },
+  { file: 'ai-agents.md', title: 'Use Wardori from an AI coding agent',
+    description: 'Let Claude Code, Cursor, Codex or Gemini CLI install Wardori, run a security scan and read the ranked JSON report. No account or API key needed.',
+    path: 'ai-agents/', name: 'AI coding agents', group: 'Use it' },
+  { file: 'vs-snyk.md', title: 'Wardori vs Snyk: self-hosted open source vs hosted platform',
+    description: 'Wardori compared with Snyk on hosting, accounts, pricing model, scan scope, dashboard and reachability, with sources checked 2026-12-26 and Wardori limits stated.',
+    path: 'vs-snyk/', name: 'Wardori vs Snyk', group: 'Compare' },
+  { file: 'vs-aikido.md', title: 'Wardori vs Aikido: self-hosted scanner vs code-to-cloud platform',
+    description: 'Wardori compared with Aikido on hosting, accounts, pricing model, scan scope, dashboard and reachability, with sources checked 2026-12-26 and Wardori limits stated.',
+    path: 'vs-aikido/', name: 'Wardori vs Aikido', group: 'Compare' },
+  { file: 'vs-defectdojo.md', title: 'Wardori vs DefectDojo: scanner vs vulnerability management',
+    description: 'Wardori scans and ranks findings itself; DefectDojo imports results from 500+ tools and manages triage. Compared on hosting, pricing, scope and limits, checked 2026-12-26.',
+    path: 'vs-defectdojo/', name: 'Wardori vs DefectDojo', group: 'Compare' },
   { file: 'install.vi.md', title: 'Cài đặt Wardori: quét bảo mật mã nguồn mở, tự host',
     description: 'Hướng dẫn tiếng Việt: cài Wardori bằng một dòng lệnh, chạy dashboard bằng Docker, đăng nhập SSO, phân quyền theo dự án và quét tự động trong CI.',
     path: 'vi/', name: 'Cài đặt (tiếng Việt)', group: 'Other languages', lang: 'vi' },
@@ -100,6 +112,6 @@ export function buildDocs() {
     mkdirSync(new URL(`docs/${page.path}`, here), { recursive: true });
     writeFileSync(new URL(`docs/${page.path}index.html`, here), html);
   });
-  writeIndexes(PAGES.map((p) => ({ ...p, path: `docs/${p.path}` })), new URL('public/', here));
+  writeIndexes(PAGES.map((p) => ({ ...p, path: `docs/${p.path}` })), new URL('public/', here), new URL('../docs/', here));
   return PAGES.map((p) => new URL(`docs/${p.path}index.html`, here).pathname);
 }

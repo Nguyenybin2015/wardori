@@ -3,9 +3,14 @@
   <img src="docs/brand/logo-light.svg" alt="Wardori" width="320">
 </picture>
 
+[![Release](https://img.shields.io/github/v/release/Nguyenybin2015/wardori)](https://github.com/Nguyenybin2015/wardori/releases)
+[![CI](https://github.com/Nguyenybin2015/wardori/actions/workflows/ci.yml/badge.svg)](https://github.com/Nguyenybin2015/wardori/actions/workflows/ci.yml)
+[![Licence: Apache-2.0](https://img.shields.io/github/license/Nguyenybin2015/wardori)](LICENSE)
+
 Self-hosted application security. Wardori runs proven open source scanners,
 merges their results into one list without duplicates, ranks it by real-world
-risk, and tracks it in a dashboard.
+risk, and tracks it in a dashboard. No account, no API key: the command line
+works on its own, and the dashboard runs on your server.
 
 [Website and demo](https://nguyenybin2015.github.io/wardori/) | [Documentation](https://nguyenybin2015.github.io/wardori/docs/) | [Self-hosting](https://nguyenybin2015.github.io/wardori/docs/self-hosting/)
 
@@ -34,6 +39,8 @@ This installs a prebuilt `wardori` and the pinned scanners, all SHA-256 verified
 yourself, run `make install` (needs Go 1.27 and Node 22). Then:
 
     wardori scan .
+    wardori scan . -o html=report.html   # report for the browser, no server needed
+    wardori scan . --only secret         # leaked passwords and keys only, fast
     wardori container alpine:latest
     wardori sbom . -o sbom.json
     wardori fix .               # show the plan; --apply edits, --pr opens a pull request
@@ -47,6 +54,23 @@ report; `--strict` makes it exit with 2.
 Other useful flags: `-o sarif=out.sarif`, `--baseline old.json` (fail only on new
 findings), `--only sca,code,iac,secret,license`, `--deep` (Go call graph, needs
 govulncheck), `--with checkov`, `--offline` (after `wardori tools update-db .`).
+
+## How it compares
+
+Checked against each vendor's own pages on 2026-12-26; details, sources and
+Wardori's own limits are on the comparison pages.
+
+| | Wardori | [Snyk](docs/vs-snyk.md) | [DefectDojo](docs/vs-defectdojo.md) |
+|---|---|---|---|
+| What it is | Scanner + self-hosted dashboard, Apache-2.0 | Hosted commercial scanning platform | Vulnerability management for results from 500+ tools; it does not scan itself |
+| Hosting | Your machine or server | Vendor cloud (Broker bridges private networks on Enterprise) | Self-hosted Community Edition; Pro cloud or on-premises |
+| Account / API key | None for the CLI | Required | Accounts in your instance |
+| Price | Free | Free with test limits; Team $25/developer/month (5–10 developers); Enterprise credits | Community free; Pro $100/month + $0.15 per finding |
+
+Also: [Wardori vs Aikido](docs/vs-aikido.md), a hosted code-to-cloud
+platform. Wardori has no IDE plugin, no DAST or cloud posture scanning and
+no private vulnerability research feed; if you need those, the comparison
+pages say which tool to pick instead.
 
 ## Server
 
@@ -77,6 +101,22 @@ environment. See [Sign-in and access](docs/sign-in.md).
 - GitLab: include `deploy/gitlab-ci.yml`.
 - `wardori comment --report r.json --pr 12` keeps one comment up to date.
   Self-hosted forges may need `WARDORI_FORGE=github|gitlab`.
+- pre-commit: this repository ships two hooks in `.pre-commit-hooks.yaml` —
+  `wardori-secrets` on every commit and `wardori-scan` before push. Wardori
+  must be installed first (`wardori tools install` included):
+
+      # .pre-commit-config.yaml
+      repos:
+        - repo: https://github.com/Nguyenybin2015/wardori
+          rev: main  # pin a release tag once the hooks are in one
+          hooks:
+            - id: wardori-secrets
+            - id: wardori-scan
+
+- AI coding agents: [`skills/wardori-security-scan/SKILL.md`](skills/wardori-security-scan/SKILL.md)
+  teaches Claude Code, Cursor, Codex, Gemini CLI and similar agents to
+  install Wardori, scan and read the ranked JSON report. See
+  [Use Wardori from an AI coding agent](docs/ai-agents.md).
 
 ## Limits
 
@@ -121,6 +161,9 @@ cloned repositories and pull requests.
 - [Self-hosting](docs/self-hosting.md)
 - [Sign-in and access](docs/sign-in.md)
 - [Run in CI](docs/ci.md)
+- [Use Wardori from an AI coding agent](docs/ai-agents.md)
+- Comparisons: [vs Snyk](docs/vs-snyk.md), [vs Aikido](docs/vs-aikido.md),
+  [vs DefectDojo](docs/vs-defectdojo.md)
 - [Configuration](docs/configuration.md)
 - [Access rules in detail](docs/access.md)
 - [Architecture and API](docs/architecture.md)
