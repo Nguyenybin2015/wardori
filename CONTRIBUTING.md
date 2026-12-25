@@ -45,3 +45,8 @@ To work on the dashboard with invented data, run `npm run mock` and `npm run dev
 
 Keep them small, with one purpose, and use [Conventional Commits](https://www.conventionalcommits.org) for titles,
 for example `fix(scanner): report unreadable files`. CI must pass.
+
+## Releases
+
+Tagging `vX.Y.Z` builds the release archives and the container image. A few steps after the tag are manual;
+they are listed in the [release checklist](docs/release-checklist.md).

@@ -1,0 +1,11 @@
+# Build the Wardori image from this source tree instead of pulling the
+# prebuilt one. Copy this file to docker-compose.override.yml, then run:
+#
+#   docker compose up --build -d --wait
+#
+# The locally built image is tagged with the name in docker-compose.yml, so
+# the rest of the setup is unchanged. Delete the override file to go back
+# to the prebuilt image.
+services:
+  wardori:
+    build: .
