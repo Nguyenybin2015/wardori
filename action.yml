@@ -1,0 +1,64 @@
+name: Wardori
+description: Scan dependencies, code, infrastructure and secrets
+branding: {icon: shield, color: green}
+inputs:
+  path: {description: Directory to scan, default: "."}
+  fail-on: {description: "Lowest severity that fails the job (default: fail_on in .wardori.yml, or high)", default: ""}
+  strict: {description: "Fail when anything could not be checked, such as a manifest without a lockfile", default: "false"}
+  comment: {description: Comment on pull requests (needs pull-requests write), default: "false"}
+  project: {description: "Project name on the server (default: owner/repository)", default: ""}
+  environment: {description: "Environment such as production", default: ""}
+  url: {description: Wardori server to push results to, default: ""}
+  token: {description: Wardori API token, default: ""}
+  github-token: {description: Token used for the comment, default: "${{ github.token }}"}
+outputs:
+  sarif: {description: SARIF report path, value: "${{ steps.scan.outputs.sarif }}"}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with: {go-version-file: "${{ github.action_path }}/go.mod", cache: false}
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.local/share/wardori
+          ~/.cache/trivy
+        key: wardori-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/internal/tools/manifest.json', github.action_path)) }}
+    - shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH" && go build -o "$RUNNER_TEMP/wardori" ./cmd/wardori
+        "$RUNNER_TEMP/wardori" tools install
+    - id: scan
+      shell: bash
+      env:
+        SCAN_PATH: ${{ inputs.path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        COMMENT: ${{ inputs.comment }}
+        WARDORI_ENV: ${{ inputs.environment }}
+        PROJECT: ${{ inputs.project }}
+        WARDORI_URL: ${{ inputs.url }}
+        WARDORI_TOKEN: ${{ inputs.token }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        STRICT: ${{ inputs.strict }}
+        REPO: ${{ github.server_url }}/${{ github.repository }}
+      run: |
+        ws="$RUNNER_TEMP/wardori"; out="$RUNNER_TEMP/wardori-report"
+        echo "sarif=$out.sarif" >> "$GITHUB_OUTPUT"
+        args=(-o "json=$out.json" -o "sarif=$out.sarif" -o "markdown=$out.md")
+        [ -n "$FAIL_ON" ] && args+=(--fail-on "$FAIL_ON")
+        [ "$STRICT" = true ] && args+=(--strict)
+        [ -n "$WARDORI_URL" ] && args+=(--push)
+        # A pull request must not relax its own check, so its policy comes from the base branch.
+        if [ -n "$BASE_SHA" ]; then
+          git -C "$SCAN_PATH" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git -C "$SCAN_PATH" fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"
+          args+=(--policy-ref "$BASE_SHA" --untrusted)
+        fi
+        [ -n "$PROJECT" ] && args+=(--project "$PROJECT")
+        code=0; "$ws" scan "${args[@]}" -- "$SCAN_PATH" || code=$?
+        [ -f "$out.md" ] && cat "$out.md" >> "$GITHUB_STEP_SUMMARY"
+        if [ "$COMMENT" = true ] && [ -n "$PR" ] && [ -f "$out.json" ]; then
+          "$ws" comment --report "$out.json" --pr "$PR" --repo "$REPO" || echo "::warning::could not comment on the pull request"
+        fi
+        exit "$code"

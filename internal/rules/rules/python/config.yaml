@@ -1,0 +1,338 @@
+rules:
+  - id: wdr-py-unsafe-yaml-load
+    languages: [python]
+    severity: ERROR
+    message: "yaml.load with this loader can construct any Python object. A crafted document runs code when it is parsed."
+    metadata:
+      title: "YAML loaded with an unsafe loader"
+      cwe: ["CWE-502"]
+      owasp: "A08:2025 - Software or Data Integrity Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use yaml.safe_load, or pass Loader=yaml.SafeLoader."
+      references:
+        - https://cwe.mitre.org/data/definitions/502.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+    pattern-either:
+      - pattern: yaml.unsafe_load(...)
+      - pattern: yaml.load(..., Loader=yaml.Loader, ...)
+      - pattern: yaml.load(..., Loader=yaml.UnsafeLoader, ...)
+      - pattern: yaml.load($DATA, yaml.Loader)
+      - pattern: yaml.load($DATA, yaml.UnsafeLoader)
+      - pattern: yaml.load($DATA)
+
+
+  - id: wdr-py-weak-hash
+    languages: [python]
+    severity: INFO
+    message: "MD5 and SHA-1 have practical collision attacks and must not protect signatures, tokens or integrity checks."
+    metadata:
+      title: "Broken hash algorithm"
+      cwe: ["CWE-328"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: MEDIUM
+      severity: low
+      remediation: "Use hashlib.sha256. When the digest is only a cache key, state it with usedforsecurity=False."
+      references:
+        - https://cwe.mitre.org/data/definitions/328.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.md5(...)
+          - pattern: hashlib.sha1(...)
+          - pattern: hashlib.new("=~/^(md4|md5|sha1)$/i", ...)
+          - pattern: cryptography.hazmat.primitives.hashes.MD5()
+          - pattern: cryptography.hazmat.primitives.hashes.SHA1()
+      - pattern-not: hashlib.$FN(..., usedforsecurity=False, ...)
+
+
+  - id: wdr-py-fast-password-hash
+    languages: [python]
+    severity: ERROR
+    message: "A password is hashed with a general purpose hash. These run billions of times per second on a GPU, so a leaked table is cracked quickly."
+    metadata:
+      title: "Password stored with a fast hash"
+      cwe: ["CWE-916"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use argon2-cffi, bcrypt, hashlib.scrypt or your framework's password hasher."
+      references:
+        - https://cwe.mitre.org/data/definitions/916.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.$ALG($PASSWORD, ...)
+          - pattern: hashlib.$ALG($PASSWORD.encode(...), ...)
+          - pattern: hashlib.$ALG(($SALT + $PASSWORD).encode(...), ...)
+      - metavariable-regex: {metavariable: $ALG, regex: '^(md5|sha1|sha224|sha256|sha384|sha512|sha3_256|sha3_512|blake2b)$'}
+      - metavariable-regex: {metavariable: $PASSWORD, regex: '(?i)^([\w.]*\.)?(user_?|plain_?|new_?|raw_?)?(password|passwd|pwd|passphrase)$'}
+
+
+  - id: wdr-py-weak-cipher
+    languages: [python]
+    severity: ERROR
+    message: "The cipher is broken (DES, RC4, RC2, Blowfish) or uses ECB mode, which shows patterns of the plaintext. Attackers may recover the data."
+    metadata:
+      title: "Weak cipher or ECB mode"
+      cwe: ["CWE-327"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use an authenticated cipher such as cryptography's AESGCM or Fernet, with a new nonce for every message."
+      references:
+        - https://cwe.mitre.org/data/definitions/327.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    pattern-either:
+      - pattern: Crypto.Cipher.DES.new(...)
+      - pattern: Crypto.Cipher.DES3.new(...)
+      - pattern: Crypto.Cipher.ARC4.new(...)
+      - pattern: Crypto.Cipher.ARC2.new(...)
+      - pattern: Crypto.Cipher.Blowfish.new(...)
+      - pattern: Crypto.Cipher.AES.new($KEY, Crypto.Cipher.AES.MODE_ECB, ...)
+      - pattern: Cryptodome.Cipher.AES.new($KEY, Cryptodome.Cipher.AES.MODE_ECB, ...)
+      - pattern: cryptography.hazmat.primitives.ciphers.modes.ECB(...)
+      - pattern: cryptography.hazmat.primitives.ciphers.algorithms.ARC4(...)
+      - pattern: cryptography.hazmat.primitives.ciphers.algorithms.TripleDES(...)
+
+
+  - id: wdr-py-insecure-random-secret
+    languages: [python]
+    severity: ERROR
+    message: "A security value is produced with the random module, whose output can be predicted from earlier values. An attacker can guess tokens or passwords."
+    metadata:
+      title: "Secret made with the random module"
+      cwe: ["CWE-338"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use the secrets module, for example secrets.token_urlsafe(32) or secrets.choice(alphabet)."
+      references:
+        - https://cwe.mitre.org/data/definitions/338.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: $NAME = <... random.$FN(...) ...>
+          - pattern: $OBJ.$NAME = <... random.$FN(...) ...>
+      - pattern-not: $NAME = <... random.SystemRandom(...) ...>
+      - metavariable-regex: {metavariable: $FN, regex: '^(random|randint|randrange|choice|choices|sample|getrandbits|randbytes|uniform)$'}
+      - metavariable-regex: {metavariable: $NAME, regex: '(?i)^\w*(token|secret|password|passwd|session_?id|otp|nonce|csrf|api_?key|salt)$'}
+
+
+  - id: wdr-py-tls-verification-disabled
+    languages: [python]
+    severity: ERROR
+    message: "Certificate validation is switched off. Anyone on the network path can impersonate the server and read or change the traffic."
+    metadata:
+      title: "TLS certificate check disabled"
+      cwe: ["CWE-295"]
+      owasp: "A07:2025 - Authentication Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Remove the setting. For a private authority pass its bundle, for example verify='/etc/ssl/internal-ca.pem'."
+      references:
+        - https://cwe.mitre.org/data/definitions/295.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+    pattern-either:
+      - patterns:
+          - pattern: $LIB.$FN(..., verify=False, ...)
+          - metavariable-regex: {metavariable: $LIB, regex: '^(requests|httpx)$'}
+      - patterns:
+          - pattern: $SESSION.verify = False
+          - pattern-inside: |
+              $SESSION = requests.Session()
+              ...
+      - pattern: ssl._create_unverified_context(...)
+      - pattern: ssl._create_default_https_context = ssl._create_unverified_context
+      - pattern: $CTX.verify_mode = ssl.CERT_NONE
+      - pattern: aiohttp.TCPConnector(..., ssl=False, ...)
+      - pattern: aiohttp.TCPConnector(..., verify_ssl=False, ...)
+      - pattern: urllib3.PoolManager(..., cert_reqs="CERT_NONE", ...)
+
+
+  - id: wdr-py-jwt-without-verification
+    languages: [python]
+    severity: ERROR
+    message: "A JWT is decoded without checking its signature, or the none algorithm is accepted. Anyone can forge a token with any identity."
+    metadata:
+      title: "JWT accepted without verification"
+      cwe: ["CWE-347"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: critical
+      remediation: "Call jwt.decode(token, key, algorithms=['RS256']) and leave signature verification on."
+      references:
+        - https://cwe.mitre.org/data/definitions/347.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html
+    pattern-either:
+      - pattern: "jwt.decode(..., options={..., \"verify_signature\": False, ...}, ...)"
+      - pattern: jwt.decode(..., verify=False, ...)
+      - pattern: "jwt.decode(..., algorithms=[..., \"=~/^none$/i\", ...], ...)"
+      - pattern: jose.jwt.get_unverified_claims(...)
+
+
+  - id: wdr-py-insecure-cookie
+    languages: [python]
+    severity: WARNING
+    message: "A session or token cookie is set without the Secure and HttpOnly flags. Injected script can read it, and it can travel over plain HTTP."
+    metadata:
+      title: "Session cookie without Secure and HttpOnly"
+      cwe: ["CWE-614"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: MEDIUM
+      severity: medium
+      remediation: "Call set_cookie(name, value, secure=True, httponly=True, samesite='Lax')."
+      references:
+        - https://cwe.mitre.org/data/definitions/614.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    patterns:
+      - pattern: $RESP.set_cookie($NAME, ...)
+      - metavariable-regex: {metavariable: $NAME, regex: '(?i).*(sess|token|jwt|auth|\bsid\b)'}
+      - pattern-not: $RESP.set_cookie($NAME, ..., secure=$S, ..., httponly=$H, ...)
+      - pattern-not: $RESP.set_cookie($NAME, ..., httponly=$H, ..., secure=$S, ...)
+      - pattern-not: $RESP.set_cookie($NAME, ..., **$OPTS)
+
+
+  - id: wdr-py-cookie-flag-disabled
+    languages: [python]
+    severity: WARNING
+    message: "The session cookie is configured without the Secure or HttpOnly flag. Script or a network attacker can then read the session identifier."
+    metadata:
+      title: "Session cookie protection disabled in settings"
+      cwe: ["CWE-614"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: medium
+      remediation: "Set SESSION_COOKIE_SECURE and SESSION_COOKIE_HTTPONLY to True in production settings."
+      references:
+        - https://cwe.mitre.org/data/definitions/614.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $SETTING = False
+              - pattern: $APP.config["$SETTING"] = False
+              - pattern: $APP.config.update(..., $SETTING=False, ...)
+          - metavariable-regex: {metavariable: $SETTING, regex: '^(SESSION_COOKIE_SECURE|SESSION_COOKIE_HTTPONLY|CSRF_COOKIE_SECURE)$'}
+      - pattern: $RESP.set_cookie("=~/(?i)(sess|token|jwt|auth)/", ..., httponly=False, ...)
+      - pattern: $RESP.set_cookie("=~/(?i)(sess|token|jwt|auth)/", ..., secure=False, ...)
+
+
+  - id: wdr-py-cors-any-origin-credentials
+    languages: [python]
+    severity: ERROR
+    message: "Every origin is accepted together with credentials. Any website a logged-in user visits can read private responses from this API."
+    metadata:
+      title: "CORS allows every origin with credentials"
+      cwe: ["CWE-942"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: high
+      remediation: "List the trusted origins explicitly, for example allow_origins=['https://app.example.com']."
+      references:
+        - https://cwe.mitre.org/data/definitions/942.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html
+    pattern-either:
+      - pattern: "$APP.add_middleware(..., allow_origins=[..., \"*\", ...], ..., allow_credentials=True, ...)"
+      - pattern: "$APP.add_middleware(..., allow_credentials=True, ..., allow_origins=[..., \"*\", ...], ...)"
+      - pattern: $APP.add_middleware(..., allow_origin_regex=".*", ..., allow_credentials=True, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: flask_cors.CORS(..., supports_credentials=True, ...)
+              - pattern: flask_cors.cross_origin(..., supports_credentials=True, ...)
+          - pattern-either:
+              - pattern: $FN(..., origins="*", ...)
+              - pattern: "$FN(..., origins=[..., \"*\", ...], ...)"
+              - pattern: "$FN(..., resources={..., $R: {..., \"origins\": \"*\", ...}, ...}, ...)"
+      - patterns:
+          - pattern: $ALL = True
+          - metavariable-regex: {metavariable: $ALL, regex: '^(CORS_ALLOW_ALL_ORIGINS|CORS_ORIGIN_ALLOW_ALL)$'}
+          - pattern-either:
+              - pattern-inside: |
+                  CORS_ALLOW_CREDENTIALS = True
+                  ...
+              - pattern-inside: |
+                  $ALL = True
+                  ...
+                  CORS_ALLOW_CREDENTIALS = True
+
+
+  - id: wdr-py-debug-enabled
+    languages: [python]
+    severity: ERROR
+    message: "The application starts in debug mode. The Werkzeug debugger allows code execution in the browser, and Django debug pages show settings and source code."
+    metadata:
+      title: "Debug mode enabled"
+      cwe: ["CWE-489"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: high
+      remediation: "Remove debug=True and set DEBUG to False by default. Turn debugging on only through a development environment variable."
+      references:
+        - https://cwe.mitre.org/data/definitions/489.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html
+    pattern-either:
+      - patterns:
+          - pattern: $APP.run(..., debug=True, ...)
+          - pattern-inside: |
+              $APP = flask.Flask(...)
+              ...
+      - pattern: $APP.config["DEBUG"] = True
+      - patterns:
+          - pattern: DEBUG = True
+          - pattern-inside: |
+              ...
+              INSTALLED_APPS = ...
+              ...
+
+
+  - id: wdr-py-hardcoded-secret-key
+    languages: [python]
+    severity: ERROR
+    message: "The key that signs sessions or tokens is a string in the source code. Everybody who can read the repository can forge a session."
+    metadata:
+      title: "Framework secret key in source code"
+      cwe: ["CWE-798"]
+      owasp: "A07:2025 - Authentication Failures"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Load the key from the environment or a secret manager, and replace the exposed key."
+      references:
+        - https://cwe.mitre.org/data/definitions/798.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: $APP.secret_key = "$KEY"
+          - pattern: $APP.config["SECRET_KEY"] = "$KEY"
+          - pattern: jwt.encode($CLAIMS, "$KEY", ...)
+          - pattern: SECRET_KEY = "$KEY"
+      - metavariable-regex: {metavariable: $KEY, regex: '^.{4,}'}
+
+
+  - id: wdr-py-archive-extractall
+    languages: [python]
+    severity: ERROR
+    message: "tarfile extracts entries with absolute paths, .. sequences and links on Python versions before 3.14. A crafted archive overwrites files outside the target directory."
+    metadata:
+      title: "Tar archive extracted without a filter"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Call extractall(path, filter='data'), and check the size and number of entries first."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: $TAR.extractall(...)
+          - pattern: $TAR.extract(...)
+      - pattern-either:
+          - pattern-inside: |
+              with tarfile.open(...) as $TAR:
+                  ...
+          - pattern-inside: |
+              $TAR = tarfile.open(...)
+              ...
+      - pattern-not: $TAR.$FN(..., filter=$F, ...)
+      - pattern-not: $TAR.$FN(..., members=$M, ...)

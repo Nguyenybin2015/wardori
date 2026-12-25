@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{.CSP}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>{{clean .Report.Project}} security report</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<header>
+  <p class="brand">Wardori {{clean .Report.ToolVersion}}</p>
+  <h1>{{with clean .Report.Project}}{{.}}{{else}}Security report{{end}}</h1>
+  <p class="meta">{{clean .Report.Target}}{{with .Revision}} · {{.}}{{end}}{{with .Finished}} · {{.}}{{end}}{{with .Duration}} · took {{.}}{{end}}</p>
+</header>
+<main>
+{{if .Incomplete}}<section class="alert" role="alert">
+  <h2>This scan is incomplete</h2>
+  <p>Findings may be missing from this report.</p>
+  <ul>{{range .Summary.Failed}}
+    <li><strong>{{clean .Name}}</strong> failed: {{scannerError .}}{{with kindList .Kinds}} <span class="muted">(not checked: {{.}})</span>{{end}}</li>{{end}}{{if .Summary.NoneRan}}
+    <li>No scanner completed.</li>{{end}}
+  </ul>
+</section>{{end}}
+{{if or .Summary.Partial .Report.Notes}}<section class="alert partial">
+  <h2>Not everything was checked</h2>
+  <ul>{{range .Summary.Partial}}
+    <li><strong>{{clean .Name}}</strong>: {{clean .Error}}</li>{{end}}{{range .Report.Notes}}
+    <li>{{clean .}}</li>{{end}}
+  </ul>
+</section>{{end}}
+<section class="counts" aria-label="Open findings by severity">{{range .Counts}}
+  <div class="count {{.Severity}}{{if not .N}} zero{{end}}"><b>{{.N}}</b><span>{{.Severity}}</span></div>{{end}}
+</section>
+<p class="meta">{{len .Summary.Active}} open · {{.Summary.KEV}} known exploited · {{.Summary.Fixable}} fixable by an upgrade · {{len .Summary.Ignored}} ignored · {{len .Report.Packages}} packages checked</p>
+{{if .Rows}}
+<form id="filters" hidden>
+  <input id="q" type="search" placeholder="Filter by id, package, file or text" aria-label="Filter findings">
+  <select id="severity" aria-label="Severity"><option value="">All severities</option>{{range .Counts}}<option>{{.Severity}}</option>{{end}}</select>
+  <select id="kind" aria-label="Kind"><option value="">All kinds</option>{{range .Kinds}}<option value="{{.}}">{{kindTitle .}}</option>{{end}}</select>
+  <label><input id="fixable" type="checkbox"> Fixable</label>
+  <label><input id="kev" type="checkbox"> Known exploited</label>
+  <label><input id="ignored" type="checkbox"> Show ignored</label>
+  <output id="shown"></output>
+</form>
+<div id="findings">{{range .Rows}}
+<details class="finding{{if .Ignored}} ignored{{end}}" data-severity="{{.Severity}}" data-kind="{{.Kind}}"{{if .Fix}} data-fixable{{end}}{{if .KEV}} data-kev{{end}}{{if .Ignored}} data-ignored{{end}}>
+  <summary>
+    <span class="score" title="Priority score, 0 to 1000">{{.Score}}</span>
+    <span class="severity {{.Severity}}">{{.Severity}}</span>
+    <span class="what"><strong>{{.Title}}</strong>
+      <span class="sub"><code>{{.ID}}</code>{{with .Package}} <code>{{.}}</code>{{end}}{{with .Fix}} <span class="fix">fixed in {{.}}</span>{{end}}{{with .Location}} <span class="loc">{{.}}</span>{{end}}</span>
+    </span>
+    <span class="flags">{{if .Ignored}}<span class="flag">ignored</span>{{end}}{{if .KEV}}<span class="flag kev">known exploited</span>{{end}}{{with .EPSS}}<span class="flag">{{.}}</span>{{end}}{{with .Reach}}<span class="flag">{{.}}</span>{{end}}{{if .Dev}}<span class="flag">dev</span>{{end}}</span>
+  </summary>
+  <div class="body">
+    {{if .Ignored}}<p><strong>Ignored:</strong> {{.IgnoreReason}}</p>{{end}}
+    {{with .Description}}<p class="text">{{.}}</p>{{end}}
+    {{with .Remediation}}<p class="text"><strong>How to fix:</strong> {{.}}</p>{{end}}
+    {{with .Snippet}}<pre>{{.}}</pre>{{end}}
+    <dl>
+      <dt>Kind</dt><dd>{{.KindTitle}}</dd>
+      {{with .Via}}<dt>Introduced through</dt><dd>{{.}}</dd>{{end}}
+      {{with .CVSS}}<dt>CVSS</dt><dd>{{.}}</dd>{{end}}
+      {{with .CWE}}<dt>Weakness</dt><dd>{{.}}</dd>{{end}}
+      {{with .Aliases}}<dt>Also known as</dt><dd>{{.}}</dd>{{end}}
+      {{with .Licenses}}<dt>Licence</dt><dd>{{.}}</dd>{{end}}
+      {{with .Sources}}<dt>Reported by</dt><dd>{{.}}</dd>{{end}}
+      {{with .Fingerprint}}<dt>Fingerprint</dt><dd><code>{{.}}</code></dd>{{end}}
+      {{if .Links}}<dt>Links</dt><dd>{{range .Links}}<a href="{{.}}" rel="noopener noreferrer nofollow" target="_blank">{{.}}</a><br>{{end}}</dd>{{end}}
+    </dl>
+  </div>
+</details>{{end}}
+</div>
+<p id="empty" hidden>No finding matches these filters.</p>
+{{else if .Incomplete}}<p>No findings were reported, but the scan is incomplete. Do not read this as a pass.</p>
+{{else}}<p>No findings.</p>{{end}}
+<h2>Scanners</h2>
+<div class="scroll"><table>
+  <thead><tr><th>Scanner</th><th>Version</th><th>Status</th><th>Checked</th><th>Note</th></tr></thead>
+  <tbody>{{range .Report.Scanners}}
+    <tr><td>{{clean .Name}}</td><td>{{clean .Version}}</td><td class="status-{{clean .Status}}">{{clean .Status}}</td><td>{{kindList .Kinds}}</td><td>{{clean .Error}}</td></tr>{{end}}
+  </tbody>
+</table></div>
+</main>
+<script>{{.JS}}</script>
+</body>
+</html>

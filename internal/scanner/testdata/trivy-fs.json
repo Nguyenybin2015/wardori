@@ -1,0 +1,496 @@
+{
+ "SchemaVersion": 2,
+ "Trivy": {
+  "Version": "0.77.0"
+ },
+ "ReportID": "01a2ab8c-1ed8-7619-bde1-b4c49f25f3ed",
+ "CreatedAt": "2026-12-25T11:53:36.600401762+07:00",
+ "ArtifactName": "/scan/target",
+ "ArtifactType": "filesystem",
+ "Results": [
+  {
+   "Target": "gosvc/go.mod",
+   "Class": "lang-pkgs",
+   "Type": "gomod",
+   "Packages": [
+    {
+     "ID": "example.com/gosvc",
+     "Name": "example.com/gosvc",
+     "Identifier": {
+      "PURL": "pkg:golang/example.com/gosvc",
+      "UID": "afaa4a63a106b1a4"
+     },
+     "Relationship": "root",
+     "DependsOn": [
+      "github.com/gin-gonic/gin@v1.6.0",
+      "golang.org/x/text@v0.3.5",
+      "golang.org/x/crypto@v0.1.0"
+     ],
+     "AnalyzedBy": "gomod"
+    },
+    {
+     "ID": "github.com/gin-gonic/gin@v1.6.0",
+     "Name": "github.com/gin-gonic/gin",
+     "Identifier": {
+      "PURL": "pkg:golang/github.com/gin-gonic/gin@v1.6.0",
+      "UID": "c5ea1db65b02bf82"
+     },
+     "Version": "v1.6.0",
+     "Relationship": "direct",
+     "AnalyzedBy": "gomod"
+    },
+    {
+     "ID": "golang.org/x/text@v0.3.5",
+     "Name": "golang.org/x/text",
+     "Identifier": {
+      "PURL": "pkg:golang/golang.org/x/text@v0.3.5",
+      "UID": "e0a45f9c5ce2bab6"
+     },
+     "Version": "v0.3.5",
+     "Relationship": "direct",
+     "AnalyzedBy": "gomod"
+    },
+    {
+     "ID": "golang.org/x/crypto@v0.1.0",
+     "Name": "golang.org/x/crypto",
+     "Identifier": {
+      "PURL": "pkg:golang/golang.org/x/crypto@v0.1.0",
+      "UID": "61312fc85da00b0e"
+     },
+     "Version": "v0.1.0",
+     "Licenses": [
+      "BSD-3-Clause"
+     ],
+     "Indirect": true,
+     "Relationship": "indirect",
+     "AnalyzedBy": "gomod"
+    }
+   ],
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2020-28483",
+     "VendorIDs": [
+      "GHSA-h395-qcrw-5vmq"
+     ],
+     "PkgID": "github.com/gin-gonic/gin@v1.6.0",
+     "PkgName": "github.com/gin-gonic/gin",
+     "PkgIdentifier": {
+      "PURL": "pkg:golang/github.com/gin-gonic/gin@v1.6.0",
+      "UID": "c5ea1db65b02bf82"
+     },
+     "InstalledVersion": "v1.6.0",
+     "FixedVersion": "1.7.7",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2020-28483",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory Go",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Ago"
+     },
+     "Fingerprint": "sha256:6a530d36923266a0e0ded3e3df18bfede402d0ad71ec647344034abb0cef325f",
+     "Title": "gin: HTTP response splitting",
+     "Description": "This affects all versions of package github.com/gin-gonic/gin. When gin is exposed directly to the internet, a client's IP can be spoofed by setting the X-Forwarded-For header.",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-444"
+     ],
+     "VendorSeverity": {
+      "ghsa": 3,
+      "nvd": 2,
+      "redhat": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:L/A:N",
+       "V3Score": 7.1
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:M/Au:N/C:P/I:P/A:N",
+       "V2Score": 5.8
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:L/A:N",
+       "V3Score": 7.1
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2020-28483",
+      "https://github.com/gin-gonic/gin",
+      "https://github.com/gin-gonic/gin/commit/03e5e05ae089bc989f1ca41841f05504d29e3fd9"
+     ],
+     "PublishedDate": "2021-01-20T18:15:12.517Z",
+     "LastModifiedDate": "2026-06-17T03:10:31.587Z"
+    }
+   ]
+  },
+  {
+   "Target": "py/requirements.txt",
+   "Class": "lang-pkgs",
+   "Type": "pip",
+   "Packages": [
+    {
+     "Name": "Django",
+     "Identifier": {
+      "PURL": "pkg:pypi/django@2.2.0",
+      "UID": "669d7a7dce73047f"
+     },
+     "Version": "2.2.0",
+     "Locations": [
+      {
+       "StartLine": 1,
+       "EndLine": 1
+      }
+     ],
+     "AnalyzedBy": "pip"
+    },
+    {
+     "Name": "PyYAML",
+     "Identifier": {
+      "PURL": "pkg:pypi/pyyaml@5.1",
+      "UID": "3def2dcbf2409a40"
+     },
+     "Version": "5.1",
+     "Locations": [
+      {
+       "StartLine": 2,
+       "EndLine": 2
+      }
+     ],
+     "AnalyzedBy": "pip"
+    }
+   ],
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2019-14234",
+     "VendorIDs": [
+      "GHSA-6r97-cj55-9hrq"
+     ],
+     "PkgName": "Django",
+     "PkgIdentifier": {
+      "PURL": "pkg:pypi/django@2.2.0",
+      "UID": "669d7a7dce73047f"
+     },
+     "InstalledVersion": "2.2.0",
+     "FixedVersion": "1.11.23, 2.1.11, 2.2.4",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2019-14234",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory pip",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Apip"
+     },
+     "Fingerprint": "sha256:7beaccb7ca73b5f5347328d72a7d84dac2b6eea597bf9567a15ca836c4b27479",
+     "Title": "Django: SQL injection possibility in key and index lookups for JSONField/HStoreField",
+     "Description": "An issue was discovered in Django 1.11.x before 1.11.23, 2.1.x before 2.1.11, and 2.2.x before 2.2.4. Due to an error in shallow key transformation, key and index lookups for django.contrib.postgres.f",
+     "Severity": "CRITICAL",
+     "CweIDs": [
+      "CWE-89"
+     ],
+     "VendorSeverity": {
+      "ghsa": 4,
+      "nvd": 4,
+      "redhat": 2,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V40Vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+       "V3Score": 9.8,
+       "V40Score": 9.3
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+       "V3Vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V2Score": 7.5,
+       "V3Score": 9.8
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+       "V3Score": 5.3
+      }
+     },
+     "References": [
+      "http://lists.opensuse.org/opensuse-security-announce/2019-08/msg00025.html",
+      "https://access.redhat.com/security/cve/CVE-2019-14234",
+      "https://docs.djangoproject.com/en/dev/releases/security"
+     ],
+     "PublishedDate": "2019-08-09T13:15:11.777Z",
+     "LastModifiedDate": "2026-06-17T02:18:00.427Z"
+    }
+   ]
+  },
+  {
+   "Target": "web/package-lock.json",
+   "Class": "lang-pkgs",
+   "Type": "npm",
+   "Packages": [
+    {
+     "ID": "express@4.17.1",
+     "Name": "express",
+     "Identifier": {
+      "PURL": "pkg:npm/express@4.17.1",
+      "UID": "bcb02c798de163e1"
+     },
+     "Version": "4.17.1",
+     "Licenses": [
+      "MIT"
+     ],
+     "Relationship": "direct",
+     "DependsOn": [
+      "qs@6.7.0"
+     ],
+     "Locations": [
+      {
+       "StartLine": 4,
+       "EndLine": 4
+      }
+     ],
+     "AnalyzedBy": "npm"
+    },
+    {
+     "ID": "lodash@4.17.15",
+     "Name": "lodash",
+     "Identifier": {
+      "PURL": "pkg:npm/lodash@4.17.15",
+      "UID": "ba12d0eb550b0c25"
+     },
+     "Version": "4.17.15",
+     "Licenses": [
+      "MIT"
+     ],
+     "Relationship": "direct",
+     "Locations": [
+      {
+       "StartLine": 3,
+       "EndLine": 3
+      }
+     ],
+     "AnalyzedBy": "npm"
+    },
+    {
+     "ID": "minimist@1.2.0",
+     "Name": "minimist",
+     "Identifier": {
+      "PURL": "pkg:npm/minimist@1.2.0",
+      "UID": "f29f2e81384d459e"
+     },
+     "Version": "1.2.0",
+     "Dev": true,
+     "Licenses": [
+      "MIT"
+     ],
+     "Relationship": "direct",
+     "Locations": [
+      {
+       "StartLine": 6,
+       "EndLine": 6
+      }
+     ],
+     "AnalyzedBy": "npm"
+    },
+    {
+     "ID": "qs@6.7.0",
+     "Name": "qs",
+     "Identifier": {
+      "PURL": "pkg:npm/qs@6.7.0",
+      "UID": "8ba537833e2550ee"
+     },
+     "Version": "6.7.0",
+     "Licenses": [
+      "BSD-3-Clause"
+     ],
+     "Indirect": true,
+     "Relationship": "indirect",
+     "Locations": [
+      {
+       "StartLine": 5,
+       "EndLine": 5
+      }
+     ],
+     "AnalyzedBy": "npm"
+    }
+   ],
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2020-28500",
+     "VendorIDs": [
+      "GHSA-29mw-wpgm-hmr9"
+     ],
+     "PkgID": "lodash@4.17.15",
+     "PkgName": "lodash",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/lodash@4.17.15",
+      "UID": "ba12d0eb550b0c25"
+     },
+     "InstalledVersion": "4.17.15",
+     "FixedVersion": "4.17.21",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2020-28500",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:fedb0881207d3ed023aed717cb40934103dab6e1dc72d1e9321de747e3fab2e3",
+     "Title": "nodejs-lodash: ReDoS via the toNumber, trim and trimEnd functions",
+     "Description": "Lodash versions prior to 4.17.21 are vulnerable to Regular Expression Denial of Service (ReDoS) via the toNumber, trim and trimEnd functions.",
+     "Severity": "MEDIUM",
+     "VendorSeverity": {
+      "ghsa": 2,
+      "nvd": 2,
+      "redhat": 2,
+      "ruby-advisory-db": 2,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V3Score": 5.3
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:N/C:N/I:N/A:P",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V2Score": 5,
+       "V3Score": 5.3
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V3Score": 5.3
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2020-28500",
+      "https://cert-portal.siemens.com/productcert/pdf/ssa-637483.pdf",
+      "https://github.com/advisories/GHSA-29mw-wpgm-hmr9"
+     ],
+     "PublishedDate": "2021-02-15T11:15:12.397Z",
+     "LastModifiedDate": "2026-10-08T22:16:59.333Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2021-44906",
+     "VendorIDs": [
+      "GHSA-xvch-5gv4-984h"
+     ],
+     "PkgID": "minimist@1.2.0",
+     "PkgName": "minimist",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/minimist@1.2.0",
+      "UID": "f29f2e81384d459e"
+     },
+     "InstalledVersion": "1.2.0",
+     "FixedVersion": "1.2.6, 0.2.4",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2021-44906",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:47f5f47edaef0e9070d6dc5d2688454e936f08ca4e3cd522544ea3bd0372a755",
+     "Title": "minimist: prototype pollution",
+     "Description": "Minimist <=1.2.5 is vulnerable to Prototype Pollution via file index.js, function setKey() (lines 69-95).",
+     "Severity": "CRITICAL",
+     "CweIDs": [
+      "CWE-1321"
+     ],
+     "VendorSeverity": {
+      "alma": 2,
+      "ghsa": 4,
+      "nvd": 4,
+      "oracle-oval": 2,
+      "redhat": 2,
+      "rocky": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 9.8
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V2Score": 7.5,
+       "V3Score": 9.8
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:N/I:L/A:N",
+       "V3Score": 3.1
+      }
+     },
+     "References": [
+      "https://access.redhat.com/errata/RHSA-2023:0321",
+      "https://access.redhat.com/security/cve/CVE-2021-44906",
+      "https://bugzilla.redhat.com/2066009"
+     ],
+     "PublishedDate": "2022-03-17T16:15:07.51Z",
+     "LastModifiedDate": "2026-10-08T21:17:42.2Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2020-7598",
+     "VendorIDs": [
+      "GHSA-vh95-rmgr-6w4m"
+     ],
+     "PkgID": "minimist@1.2.0",
+     "PkgName": "minimist",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/minimist@1.2.0",
+      "UID": "f29f2e81384d459e"
+     },
+     "InstalledVersion": "1.2.0",
+     "FixedVersion": "0.2.1, 1.2.3",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2020-7598",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:ead82c71a83c9780c05613fd3203f88f4f4678e2114dc36a7c1534d508d6d31d",
+     "Title": "nodejs-minimist: prototype pollution allows adding or modifying properties of Object.prototype using a constructor or __proto__ payload",
+     "Description": "minimist before 1.2.2 could be tricked into adding or modifying properties of Object.prototype using a \"constructor\" or \"__proto__\" payload.",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-1321"
+     ],
+     "VendorSeverity": {
+      "alma": 3,
+      "ghsa": 2,
+      "nvd": 2,
+      "oracle-oval": 3,
+      "redhat": 2,
+      "rocky": 3
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+       "V3Score": 5.6
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:M/Au:N/C:P/I:P/A:P",
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+       "V2Score": 6.8,
+       "V3Score": 5.6
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+       "V3Score": 5.6
+      }
+     },
+     "References": [
+      "http://lists.opensuse.org/opensuse-security-announce/2020-06/msg00024.html",
+      "https://access.redhat.com/security/cve/CVE-2020-7598",
+      "https://bugzilla.redhat.com/show_bug.cgi?id=1813344"
+     ],
+     "PublishedDate": "2020-03-11T23:15:11.917Z",
+     "LastModifiedDate": "2026-10-08T21:17:30.997Z"
+    }
+   ]
+  }
+ ]
+}

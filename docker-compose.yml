@@ -1,0 +1,39 @@
+# Fixed, so that moving the directory keeps the data volumes.
+name: wardori
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: wardori
+      POSTGRES_DB: wardori
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U wardori]
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+  wardori:
+    build: .
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      WARDORI_DATABASE_URL: postgres://wardori:${POSTGRES_PASSWORD}@db:5432/wardori?sslmode=disable
+      WARDORI_ADDR: 0.0.0.0:8686
+      WARDORI_PUBLIC_URL: ${WARDORI_PUBLIC_URL:-http://localhost:8686}
+      WARDORI_GIT_TOKEN: ${WARDORI_GIT_TOKEN:-}
+      WARDORI_GIT_TOKEN_HOST: ${WARDORI_GIT_TOKEN_HOST:-github.com}
+      WARDORI_ALLOW_PRIVATE_GIT: ${WARDORI_ALLOW_PRIVATE_GIT:-}
+      WARDORI_GIT_TOKEN_ORG: ${WARDORI_GIT_TOKEN_ORG:-default}
+      WARDORI_SECRET_KEY: ${WARDORI_SECRET_KEY:-}
+      WARDORI_ALLOW_PRIVATE_SSO: ${WARDORI_ALLOW_PRIVATE_SSO:-}
+      WARDORI_TRUSTED_PROXIES: ${WARDORI_TRUSTED_PROXIES:-}
+      WARDORI_GITHUB_WEBHOOK_SECRET: ${WARDORI_GITHUB_WEBHOOK_SECRET:-}
+      WARDORI_SLACK_WEBHOOK: ${WARDORI_SLACK_WEBHOOK:-}
+    ports: ["127.0.0.1:8686:8686"]
+    volumes: [cache:/home/wardori/.cache]
+    # no-new-privileges breaks Docker from snap (AppArmor); the image has no setuid files instead.
+    cap_drop: [ALL]
+    restart: unless-stopped
+volumes: {db: {}, cache: {}}

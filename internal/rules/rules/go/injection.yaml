@@ -1,0 +1,487 @@
+# Data flow rules for net/http, Gin and Echo handlers.
+rules:
+  - id: wdr-go-sql-injection
+    languages: [go]
+    severity: ERROR
+    message: "Request data is built into the text of a SQL statement. An attacker can change the statement to read, modify or delete any data the database user can reach."
+    metadata:
+      title: "SQL injection in a Go query"
+      cwe: ["CWE-89"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Pass values as arguments, for example db.QueryContext(ctx, \"SELECT name FROM users WHERE id = $1\", id). Choose table and column names from a fixed map."
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: &request-data
+      - patterns:
+          - pattern-either:
+              - pattern: '($R : *http.Request).$FIELD'
+              - pattern: '($R : *http.Request).$FIELD(...)'
+              # Named in full: a handler method called Get would otherwise
+              # shadow url.Values.Get in the intra-file analysis.
+              - pattern: '($R : *http.Request).$FIELD.Get(...)'
+              - pattern: '($R : *http.Request).$FIELD.Query().Get(...)'
+          - metavariable-regex: {metavariable: $FIELD, regex: '^(URL|Form|PostForm|MultipartForm|Header|Body|RequestURI|FormValue|PostFormValue|PathValue|Cookie|Cookies|UserAgent|Referer|FormFile)$'}
+      - patterns:
+          - pattern-either:
+              - pattern: '($C : *gin.Context).$GET(...)'
+              - pattern: '($C : echo.Context).$GET(...)'
+              - pattern: '($C : *echo.Context).$GET(...)'
+              - pattern: '($C : *fiber.Ctx).$GET(...)'
+          - metavariable-regex: {metavariable: $GET, regex: '^(Query|DefaultQuery|Param|Params|PostForm|DefaultPostForm|GetHeader|GetRawData|Cookie|QueryParam|FormValue|Get|Body)$'}
+      - by-side-effect: true
+        patterns:
+          - pattern: '($C : *gin.Context).$BIND(&$VAR)'
+          - metavariable-regex: {metavariable: $BIND, regex: '^(ShouldBind|ShouldBindJSON|ShouldBindQuery|ShouldBindUri|Bind|BindJSON|BindQuery)$'}
+          - focus-metavariable: $VAR
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+    pattern-propagators: &decode-body
+      - pattern: json.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: json.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+    pattern-sanitizers:
+      - &numeric
+        patterns:
+          - pattern: $PKG.$FN(...)
+          - metavariable-regex: {metavariable: $PKG, regex: '^(strconv|uuid)$'}
+          - metavariable-regex: {metavariable: $FN, regex: '^(Atoi|ParseInt|ParseUint|ParseFloat|ParseBool|Parse|MustParse)$'}
+      - &allow-list-guard
+        patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if slices.Contains($ALLOWED, $X) { ... }
+              - pattern-inside: |
+                  if $ALLOWED[$X] { ... }
+              - pattern-inside: |
+                  if !slices.Contains($ALLOWED, $X) {
+                      ...
+                      return ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if !$ALLOWED[$X] {
+                      ...
+                      return ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if _, $OK := $ALLOWED[$X]; !$OK {
+                      ...
+                      return ...
+                  }
+                  ...
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $DB.$FN($SQL, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(Query|QueryRow|Exec|Prepare|Queryx|QueryRowx|MustExec|Raw|NamedExec|NamedQuery)$'}
+                  - metavariable-regex: {metavariable: $DB, regex: '(?i).*(db|tx|conn|pool|database|sql)$'}
+              - patterns:
+                  - pattern: $DB.$FN($CTX, $SQL, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(QueryContext|QueryRowContext|ExecContext|PrepareContext|QueryxContext|Query|QueryRow|Exec)$'}
+                  - metavariable-regex: {metavariable: $CTX, regex: '(?i).*(ctx|context)'}
+                  - metavariable-regex: {metavariable: $DB, regex: '(?i).*(db|tx|conn|pool|database|sql)$'}
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB.Get($DEST, $SQL, ...)
+                      - pattern: $DB.Select($DEST, $SQL, ...)
+                  - metavariable-regex: {metavariable: $DEST, regex: '^&'}
+          - focus-metavariable: $SQL
+      # Plain strings given to these GORM methods are raw SQL.
+      - patterns:
+          - pattern-either:
+              - pattern: '($DB : *gorm.DB).Where($SQL, ...)'
+              - pattern: '($DB : *gorm.DB).Order($SQL)'
+              - pattern: '($DB : *gorm.DB).Having($SQL, ...)'
+          - focus-metavariable: $SQL
+
+
+  - id: wdr-go-command-injection
+    languages: [go]
+    severity: ERROR
+    message: "Request data selects the program that is started or becomes a shell command line. An attacker can run any program with the rights of the server."
+    metadata:
+      title: "OS command injection through os/exec"
+      cwe: ["CWE-78"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Call exec.CommandContext with a constant program name and pass values as separate arguments, never through sh -c."
+      references:
+        - https://cwe.mitre.org/data/definitions/78.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-propagators: *decode-body
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      # A record found by a request value is not itself request data.
+      - &lookup
+        exact: true
+        patterns:
+          - pattern: $REPO.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^((Find|Load|Lookup|Fetch|Select|List)\w*|Get\w*By\w*|Query(Row)?(Context)?)$'}
+          - metavariable-regex: {metavariable: $REPO, regex: '^(?!.*\.URL$|c$)'}
+      - pattern: shellescape.Quote(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec.Command($CMD, ...)
+              - pattern: exec.CommandContext($CTX, $CMD, ...)
+              - pattern: exec.Command("=~/^(/(usr/)?bin/)?(sh|bash|zsh|cmd|powershell)(\.exe)?$/", $FLAG, $CMD, ...)
+              - pattern: exec.CommandContext($CTX, "=~/^(/(usr/)?bin/)?(sh|bash|zsh|cmd|powershell)(\.exe)?$/", $FLAG, $CMD, ...)
+              - pattern: syscall.Exec($CMD, ...)
+          - focus-metavariable: $CMD
+
+
+  - id: wdr-go-path-traversal
+    languages: [go]
+    severity: ERROR
+    message: "Request data selects the path of a file operation. Sequences such as ../ let an attacker read or overwrite files outside the intended directory; filepath.Join does not prevent this."
+    metadata:
+      title: "Path traversal in a file operation"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Open files through os.OpenRoot, or check the name with filepath.IsLocal before joining it to the base directory."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-propagators: *decode-body
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - pattern: filepath.Base(...)
+      - pattern: path.Base(...)
+      - pattern: securejoin.SecureJoin(...)
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if !filepath.IsLocal($X) {
+                      ...
+                      return ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if <... !strings.HasPrefix($X, ...) ...> {
+                      ...
+                      return ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if filepath.IsLocal($X) { ... }
+              - pattern-inside: |
+                  if strings.HasPrefix($X, ...) { ... }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: os.$FN($PATH, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(Open|OpenFile|Create|ReadFile|WriteFile|Remove|RemoveAll|ReadDir|Mkdir|MkdirAll)$'}
+              - pattern: ioutil.ReadFile($PATH)
+              - pattern: ioutil.WriteFile($PATH, ...)
+              - pattern: '($C : *gin.Context).File($PATH)'
+              - patterns:
+                  - pattern: http.ServeFile($W, $REQ, $PATH)
+                  # ServeFile itself refuses .. in r.URL.Path.
+                  - metavariable-regex: {metavariable: $PATH, regex: '^(?!\w+\.URL\.Path$)'}
+          - focus-metavariable: $PATH
+
+
+  - id: wdr-go-ssrf
+    languages: [go]
+    severity: ERROR
+    message: "Request data controls the destination of an outgoing HTTP request. An attacker can make the server call internal services or a cloud metadata endpoint and read the reply."
+    metadata:
+      title: "Server-side request forgery"
+      cwe: ["CWE-918"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Select the destination from an allow list of hosts, or keep scheme and host constant and only insert escaped path or query values. Refuse private addresses in the Control function of net.Dialer."
+      references:
+        - https://cwe.mitre.org/data/definitions/918.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-propagators: *decode-body
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - &constant-host
+        patterns:
+          - pattern: $URL
+          - metavariable-regex: {metavariable: $URL, regex: '^((fmt\.Sprintf\()?["`]https?://[^/%"`]+/|[\w.]*([bB]ase|[eE]ndpoint|[uU]pstream|[bB]ackend|[aA]pi)\w*\s*\+|fmt\.Sprintf\("%s/[^"]*",\s*[\w.]*([bB]ase|[eE]ndpoint|[uU]pstream|[bB]ackend|[aA]pi)\w*,)'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Get($URL)
+              - pattern: http.Head($URL)
+              - pattern: http.Post($URL, ...)
+              - pattern: http.PostForm($URL, ...)
+              - pattern: http.NewRequest($METHOD, $URL, ...)
+              - pattern: http.NewRequestWithContext($CTX, $METHOD, $URL, ...)
+              - pattern: "($CLIENT : *http.Client).Get($URL)"
+              - pattern: "($CLIENT : *http.Client).Post($URL, ...)"
+              - pattern: net.Dial($NET, $URL)
+          - focus-metavariable: $URL
+
+
+  - id: wdr-go-xss-response
+    languages: [go]
+    severity: ERROR
+    message: "Request data is written to the response as HTML without escaping. net/http then guesses text/html, so a crafted link runs script in the victim's browser."
+    metadata:
+      title: "Reflected cross-site scripting in an HTTP response"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Render with html/template, or escape the value with html.EscapeString. For plain text set the Content-Type header to text/plain."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-propagators: *decode-body
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - pattern: html.EscapeString(...)
+      - pattern: template.HTMLEscapeString(...)
+      - pattern: url.QueryEscape(...)
+      - pattern: url.PathEscape(...)
+      - pattern: json.Marshal(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "fmt.Fprintf(($W : http.ResponseWriter), $FMT, ..., $VALUE, ...)"
+              - pattern: "fmt.Fprint(($W : http.ResponseWriter), ..., $VALUE, ...)"
+              - pattern: "fmt.Fprintln(($W : http.ResponseWriter), ..., $VALUE, ...)"
+              - pattern: "io.WriteString(($W : http.ResponseWriter), $VALUE)"
+              - pattern: "($W : http.ResponseWriter).Write($VALUE)"
+          - pattern-not-inside: |
+              $RW.Header().Set("Content-Type", "=~/^(text\/plain|application\/|image\/)/")
+              ...
+          - pattern-not: "fmt.Fprintf($RW, \"=~/%[dqx]/\", ...)"
+          - focus-metavariable: $VALUE
+
+
+  - id: wdr-go-template-unescaped-html
+    languages: [go]
+    severity: ERROR
+    message: "Request data is converted to a trusted html/template type, which turns off escaping. An attacker can run script in the victim's browser."
+    metadata:
+      title: "Template escaping bypassed for request data"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Pass the plain string to the template and let html/template escape it. Clean rich text with an HTML sanitizer such as bluemonday first."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-propagators: *decode-body
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - pattern: html.EscapeString(...)
+      - pattern: template.HTMLEscapeString(...)
+      - pattern: $POLICY.Sanitize(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: template.HTML($VALUE)
+              - pattern: template.JS($VALUE)
+              - pattern: template.URL($VALUE)
+              - pattern: template.HTMLAttr($VALUE)
+              - pattern: template.CSS($VALUE)
+          - focus-metavariable: $VALUE
+
+
+  - id: wdr-go-template-injection
+    languages: [go]
+    severity: ERROR
+    message: "Request data is parsed as template source. An attacker can read every field and call every method of the template data, and can write unescaped HTML."
+    metadata:
+      title: "Server-side template injection"
+      cwe: ["CWE-1336"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Keep the template text constant and pass request values in the data argument of Execute."
+      references:
+        - https://cwe.mitre.org/data/definitions/1336.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-propagators: *decode-body
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+    pattern-sinks:
+      - patterns:
+          - pattern: template.New(...).Parse($TPL)
+          - focus-metavariable: $TPL
+
+
+  - id: wdr-go-open-redirect
+    languages: [go]
+    severity: WARNING
+    message: "Request data decides where the browser is redirected. Attackers use the trusted domain in phishing links and to steal OAuth codes."
+    metadata:
+      title: "Open redirect"
+      cwe: ["CWE-601"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: medium
+      remediation: "Redirect only to paths from an allow list, or prefix the value with a constant path and escape it with url.PathEscape."
+      references:
+        - https://cwe.mitre.org/data/definitions/601.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-propagators: *decode-body
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - *constant-host
+      - pattern: url.QueryEscape(...)
+      - pattern: url.PathEscape(...)
+      - patterns:
+          - pattern: $URL
+          - metavariable-regex: {metavariable: $URL, regex: '^((fmt\.Sprintf\()?["`]/[^/\\%"`]|"https://"\s*\+\s*\w+\.Host\s*\+)'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Redirect($W, $REQ, $URL, ...)
+              - pattern: '($C : *gin.Context).Redirect($CODE, $URL)'
+              - pattern: '($C : echo.Context).Redirect($CODE, $URL)'
+          - focus-metavariable: $URL
+
+
+  - id: wdr-go-zip-slip
+    languages: [go]
+    severity: ERROR
+    message: "The name of an archive entry is used as a write path. An entry called ../../etc/cron.d/x overwrites files outside the target directory."
+    metadata:
+      title: "Archive entry extracted without path check"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Skip entries for which filepath.IsLocal(name) is false, or write through os.OpenRoot."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - pattern: '($F : *zip.File).Name'
+      - pattern: '($H : *tar.Header).Name'
+      - patterns:
+          - pattern: $F.Name
+          - pattern-inside: |
+              for $I, $F := range $Z.File { ... }
+      - patterns:
+          - pattern: $H.Name
+          - pattern-inside: |
+              $T := tar.NewReader(...)
+              ...
+          - pattern-inside: |
+              $H, $ERR := $T.Next()
+              ...
+    pattern-sanitizers:
+      - pattern: filepath.Base(...)
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if !filepath.IsLocal($X) { ... }
+                  ...
+              - pattern-inside: |
+                  if <... !strings.HasPrefix($X, ...) ...> { ... }
+                  ...
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.Create($PATH)
+              - pattern: os.OpenFile($PATH, ...)
+              - pattern: os.WriteFile($PATH, ...)
+              - pattern: os.MkdirAll($PATH, ...)
+          - focus-metavariable: $PATH

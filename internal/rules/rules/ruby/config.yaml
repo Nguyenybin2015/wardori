@@ -1,0 +1,167 @@
+rules:
+  - id: wdr-rb-mass-assignment
+    languages: [ruby]
+    severity: ERROR
+    message: "permit! accepts every parameter. A client can set fields such as admin or user_id that the form does not show."
+    metadata:
+      title: "All request parameters permitted"
+      cwe: ["CWE-915"]
+      owasp: "A08:2025 - Software or Data Integrity Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "List the accepted fields, for example params.require(:user).permit(:name, :email)."
+      references:
+        - https://cwe.mitre.org/data/definitions/915.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html
+    pattern-either:
+      - pattern: params.permit!
+      - pattern: params. ... .permit!
+
+
+  - id: wdr-rb-weak-hash
+    languages: [ruby]
+    severity: INFO
+    message: "MD5 and SHA-1 have practical collision attacks and must not protect signatures, tokens or integrity checks."
+    metadata:
+      title: "Broken hash algorithm"
+      cwe: ["CWE-328"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: MEDIUM
+      severity: low
+      remediation: "Use Digest::SHA256, or OpenSSL::HMAC with SHA256 when a secret is involved. Suppress this finding for plain cache keys."
+      references:
+        - https://cwe.mitre.org/data/definitions/328.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    pattern-either:
+      - pattern: Digest::MD5.$FN(...)
+      - pattern: Digest::SHA1.$FN(...)
+      - pattern: OpenSSL::Digest::MD5.new(...)
+      - pattern: OpenSSL::Digest::SHA1.new(...)
+      - pattern: OpenSSL::Digest.new("=~/^(md5|sha1)$/i")
+
+
+  - id: wdr-rb-weak-cipher
+    languages: [ruby]
+    severity: ERROR
+    message: "The cipher is broken (DES, RC4, RC2, Blowfish) or uses ECB mode, which shows patterns of the plaintext. Attackers may recover the data."
+    metadata:
+      title: "Weak cipher or ECB mode"
+      cwe: ["CWE-327"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use OpenSSL::Cipher.new('aes-256-gcm') with random_iv for every message, or ActiveSupport::MessageEncryptor."
+      references:
+        - https://cwe.mitre.org/data/definitions/327.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: OpenSSL::Cipher.new($ALG)
+          - pattern: OpenSSL::Cipher::Cipher.new($ALG)
+      - metavariable-regex: {metavariable: $ALG, regex: '(?i)^.?(des|rc4|rc2|bf|.*-ecb)'}
+
+
+  - id: wdr-rb-insecure-random-secret
+    languages: [ruby]
+    severity: ERROR
+    message: "A security value is produced with rand, whose output can be predicted from earlier values. An attacker can guess tokens or passwords."
+    metadata:
+      title: "Secret made with rand"
+      cwe: ["CWE-338"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use SecureRandom.hex(32) or SecureRandom.random_number."
+      references:
+        - https://cwe.mitre.org/data/definitions/338.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: $NAME = <... rand(...) ...>
+          - pattern: $NAME = <... Random.rand(...) ...>
+          - pattern: $NAME = <... Random.new.$FN(...) ...>
+      - metavariable-regex: {metavariable: $NAME, regex: '(?i)^[@\w.]*(token|secret|password|passwd|session_?id|otp|nonce|csrf|api_?key|salt)$'}
+
+
+  - id: wdr-rb-tls-verification-disabled
+    languages: [ruby]
+    severity: ERROR
+    message: "Certificate validation is switched off. Anyone on the network path can impersonate the server and read or change the traffic."
+    metadata:
+      title: "TLS certificate check disabled"
+      cwe: ["CWE-295"]
+      owasp: "A07:2025 - Authentication Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Remove the setting. For a private authority set ca_file to its certificate."
+      references:
+        - https://cwe.mitre.org/data/definitions/295.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+    pattern-either:
+      - pattern: $HTTP.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      - pattern: "$F(..., verify_mode: OpenSSL::SSL::VERIFY_NONE, ...)"
+      - pattern: "$F(..., ssl_verify_mode: OpenSSL::SSL::VERIFY_NONE, ...)"
+      - pattern: "HTTParty.$F(..., verify: false, ...)"
+      - pattern: "Faraday.new(..., ssl: {..., verify: false, ...}, ...)"
+      - pattern: "$F(..., verify_ssl: false, ...)"
+
+
+  - id: wdr-rb-jwt-unverified
+    languages: [ruby]
+    severity: ERROR
+    message: "JWT.decode is called with verification off, or a token is signed with the none algorithm. Anyone can forge a token with any identity."
+    metadata:
+      title: "JWT accepted without verification"
+      cwe: ["CWE-347"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: critical
+      remediation: "Call JWT.decode(token, key, true, algorithm: 'RS256')."
+      references:
+        - https://cwe.mitre.org/data/definitions/347.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html
+    pattern-either:
+      - pattern: JWT.decode($TOKEN, $KEY, false, ...)
+      - pattern: JWT.encode($CLAIMS, $KEY, "none", ...)
+
+
+  - id: wdr-rb-insecure-cookie
+    languages: [ruby]
+    severity: WARNING
+    message: "A cookie is configured with secure or httponly set to false. Script or a network attacker can then read its value."
+    metadata:
+      title: "Cookie protection explicitly disabled"
+      cwe: ["CWE-614"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: medium
+      remediation: "Set secure and httponly to true, or turn on config.force_ssl in production."
+      references:
+        - https://cwe.mitre.org/data/definitions/614.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    pattern-either:
+      - pattern: "cookies[$NAME] = {..., secure: false, ...}"
+      - pattern: "cookies[$NAME] = {..., httponly: false, ...}"
+      - pattern: "$C.session_store(..., secure: false, ...)"
+      - pattern: "$C.session_store(..., httponly: false, ...)"
+
+
+  - id: wdr-rb-csrf-protection-disabled
+    languages: [ruby]
+    severity: WARNING
+    message: "The authenticity token check is skipped for every action. Another website can submit requests with the session of a logged-in user."
+    metadata:
+      title: "CSRF check switched off for a whole controller"
+      cwe: ["CWE-352"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: MEDIUM
+      severity: medium
+      remediation: "Limit the exception with only, for example skip_before_action :verify_authenticity_token, only: [:webhook], and authenticate those actions another way."
+      references:
+        - https://cwe.mitre.org/data/definitions/352.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html
+    patterns:
+      - pattern: skip_before_action :verify_authenticity_token, ...
+      - pattern-not: "skip_before_action :verify_authenticity_token, ..., only: $O, ..."
+      - pattern-not: "skip_before_action :verify_authenticity_token, ..., if: $O, ..."
+      - pattern-not: "skip_before_action :verify_authenticity_token, ..., except: $O, ..."

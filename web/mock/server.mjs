@@ -1,0 +1,229 @@
+// Dev-only stand-in for `wardori serve`. All data is invented; CVE ids and packages are real.
+//   node mock/server.mjs            API on 127.0.0.1:5199, plus the built dashboard with the production CSP
+// Sign in with admin@, member@, viewer@, developer@ or newcomer@example.com and any password but "wrong".
+// Single sign-on signs in as developer@example.com. MOCK_NO_KEY=1 acts as if WARDORI_SECRET_KEY were missing.
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as db from './data.mjs';
+
+const PORT = Number(process.env.PORT ?? 5199);
+const DIST = fileURLToPath(new URL('../../internal/server/dist/', import.meta.url));
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+const fail = (status, message) => {
+  throw new HttpError(status, message);
+};
+const now = () => new Date().toISOString();
+const page = (items, q) => {
+  const offset = Number(q.get('offset') ?? 0);
+  return { total: items.length, items: items.slice(offset, offset + Number(q.get('limit') ?? 50)) };
+};
+const find = (list, id) => list.find((x) => x.id === Number(id)) ?? fail(404, 'not found');
+const scopeOf = (b) => ({ project: b.project ?? null, environment: b.environment ?? null });
+const groupOut = (g) => ({ ...g, members: g.members.map((m) => ({ ...m, email: db.users.find((u) => u.id === m.id)?.email ?? '' })) });
+const grantOut = (g) => ({ ...g, subjectName: g.subjectType === 'user' ? find(db.users, g.subjectId).email : find(db.groups, g.subjectId).name });
+
+async function handle(req, url, body) {
+  const q = url.searchParams;
+  const path = url.pathname.slice(4);
+  const m = (re) => re.exec(path);
+  const is = (method, p) => req.method === method && path === p;
+  if (req.method !== 'GET' && req.headers['x-wardori'] !== '1') fail(403, 'missing X-Wardori header');
+  if (is('POST', '/login')) {
+    const u = db.users.find((x) => x.email === body.email);
+    if (!u || body.password === 'wrong') fail(401, 'Wrong email or password.');
+    return { cookie: `mock=${u.id}; Path=/; HttpOnly; SameSite=Lax`, json: u };
+  }
+  if (is('GET', '/auth-config')) return { json: { sso: db.sso.enabled && db.sso.configured ? { enabled: true, org: 'Acme', label: db.sso.label || null } : { enabled: false, org: null, label: null } } };
+  if (is('GET', '/sso/start')) return q.get('org') === 'Acme' ? { status: 302, location: q.get('return') || '/', cookie: 'mock=4; Path=/; HttpOnly; SameSite=Lax' } : { status: 303, location: '/login?sso_error=unavailable' };
+  const user = db.users.find((u) => String(u.id) === /(?:^|; )mock=(\d+)/.exec(req.headers.cookie ?? '')?.[1]) ?? fail(401, 'not signed in');
+  const need = (role, have = user.role) => db.atLeast(have, role) || fail(403, 'your role does not allow this');
+  const env = q.get('environment');
+  const audit = (action, target, detail = '') => db.audit.unshift({ at: now(), actor: user.email, action, target, detail });
+  if (is('POST', '/logout')) return { cookie: 'mock=; Path=/; Max-Age=0' };
+  if (is('GET', '/me')) return { json: db.me(user) };
+  if (is('GET', '/overview')) return { json: db.overview(user, env) };
+  if (is('GET', '/environments')) return { json: db.environments.map((name) => ({ name, projects: db.projects.filter((p) => p.environment === name).length })) };
+  if (is('GET', '/projects')) return { json: db.visible(user, env).map(db.withCounts) };
+  if (is('POST', '/me/password')) return body.current === 'wrong' ? fail(403, 'the current password is wrong') : { status: 204 };
+  if (is('POST', '/projects')) {
+    need('member', db.access(user, body.name, body.environment).role);
+    if (db.projects.some((p) => p.name === body.name && p.environment === body.environment)) fail(409, 'a project with this name already exists in this environment');
+    const p = { id: Math.max(...db.projects.map((x) => x.id)) + 1, targetType: 'directory', lastScanAt: null, lastScanStatus: '', ...body };
+    db.projects.push(p);
+    audit('project.create', p.name);
+    return { status: 201, json: db.withCounts({ ...p, role: 'member' }) };
+  }
+  let r;
+  if ((r = m(/^\/projects\/(\d+)(\/\w+)?$/))) {
+    const p = find(db.projects, r[1]);
+    const { role } = db.access(user, p.name, p.environment);
+    if (role === 'none') fail(404, 'not found');
+    if (!r[2] && req.method === 'GET') return { json: db.withCounts({ ...p, role }) };
+    if (!r[2] && req.method === 'PATCH') {
+      const next = { ...p, ...body };
+      need('member', role);
+      need('member', db.access(user, next.name, next.environment).role);
+      if (db.projects.some((x) => x !== p && x.name === next.name && x.environment === next.environment)) fail(409, 'a project with this name already exists in this environment');
+      Object.assign(p, body);
+      audit('project.update', p.name, p.environment);
+      return { json: db.withCounts({ ...p, role }) };
+    }
+    if (!r[2] && req.method === 'DELETE') {
+      need('member', role);
+      db.projects.splice(db.projects.indexOf(p), 1);
+      audit('project.delete', p.name);
+      return { status: 204 };
+    }
+    const scans = (db.scans[p.id] ??= []);
+    if (r[2] === '/scans') return { json: scans };
+    if (r[2] === '/packages') {
+      const s = (q.get('q') ?? '').toLowerCase();
+      return { json: page((db.packages[p.id] ?? []).filter((x) => x.name.toLowerCase().includes(s)), q) };
+    }
+    if (r[2] === '/scan' && req.method === 'POST') {
+      need('developer', role);
+      if (!p.repoUrl) fail(409, 'This project has no repository URL.');
+      const s = { id: Date.now(), status: 'queued', trigger: 'manual', branch: p.branch, commit: '', error: '', createdAt: now(), finishedAt: null, counts: {}, scanners: [] };
+      scans.unshift(s);
+      setTimeout(() => (s.status = 'running'), 3000);
+      setTimeout(() => Object.assign(s, { status: 'done', finishedAt: now(), commit: '5be0c7f21d', counts: db.withCounts(p).open, scanners: db.runs() }), 11000);
+      return { status: 202, json: { scanId: s.id } };
+    }
+  }
+  if (is('GET', '/findings')) {
+    const out = page(db.query(q, new Set(db.visible(user, env).map((p) => p.id))), q);
+    return { json: { ...out, items: out.items.map((f) => db.issueFor(user, f)) } };
+  }
+  if ((r = m(/^\/findings\/(\d+)$/))) {
+    const f = find(db.findings, r[1]);
+    if (!db.visible(user).some((p) => p.id === f.projectId)) fail(404, 'not found');
+    if (req.method === 'PATCH') {
+      if (!db.issueFor(user, f).canTriage) fail(403, 'your role does not allow this');
+      const ignore = body.status === 'ignored';
+      if (ignore && !body.reason?.trim()) fail(400, 'A reason is required.');
+      Object.assign(f, { status: body.status, ignored: ignore, ignoreReason: ignore ? body.reason : '', ignoreUntil: ignore ? body.until : null });
+      f.history.unshift({ at: now(), actor: user.email, action: ignore ? 'ignored' : 'reopened', note: body.reason ?? '' });
+      audit(ignore ? 'finding.ignore' : 'finding.reopen', `${f.ruleId} in ${f.projectName}`, body.reason);
+    }
+    return { json: db.issueFor(user, f) };
+  }
+  need('admin');
+  if (is('GET', '/tokens')) return { json: db.tokens };
+  if (is('POST', '/tokens')) {
+    const token = `wdr_${'mock'.repeat(10)}`;
+    const t = { id: Date.now(), name: body.name, prefix: token.slice(0, 10), createdAt: now(), lastUsedAt: null, ...scopeOf(body), expiresAt: body.expiresInDays ? new Date(Date.now() + body.expiresInDays * 86_400_000).toISOString() : null };
+    db.tokens.unshift(t);
+    audit('token.create', t.name);
+    return { status: 201, json: { ...t, token } };
+  }
+  if (is('GET', '/users')) return { json: db.users };
+  if (is('POST', '/users')) {
+    if (db.users.some((u) => u.email === body.email)) fail(409, 'This email already has an account.');
+    const u = { id: Date.now(), email: body.email, role: body.role, org: 'Acme', hasPassword: true, sso: false };
+    db.users.push(u);
+    audit('user.create', u.email, u.role);
+    return { status: 201, json: u };
+  }
+  if ((r = m(/^\/users\/(\d+)\/access$/))) {
+    const u = find(db.users, r[1]);
+    return { json: { orgRole: u.role, projects: db.visible(u).map((p) => ({ id: p.id, name: p.name, environment: p.environment, ...db.access(u, p.name, p.environment) })) } };
+  }
+  if ((r = m(/^\/users\/(\d+)$/)) && req.method === 'PATCH') {
+    const u = Object.assign(find(db.users, r[1]), { role: body.role });
+    audit('user.role', u.email, u.role);
+    return { json: u };
+  }
+  if (is('GET', '/groups')) return { json: db.groups.map(groupOut) };
+  if (is('POST', '/groups') || ((r = m(/^\/groups\/(\d+)$/)) && req.method === 'PUT')) {
+    const g = r ? find(db.groups, r[1]) : { id: Date.now(), members: [] };
+    if (db.groups.some((x) => x !== g && x.name === body.name)) fail(409, 'a group with this name already exists');
+    Object.assign(g, { name: body.name, externalName: body.externalName, members: [...g.members.filter((x) => x.via === 'sso'), ...body.memberIds.map((id) => ({ id, via: 'manual' }))] });
+    if (!r) db.groups.push(g);
+    audit(r ? 'group.update' : 'group.create', g.name);
+    return { status: r ? 200 : 201, json: groupOut(g) };
+  }
+  if (is('GET', '/grants')) return { json: db.grants.map(grantOut) };
+  if (is('POST', '/grants')) {
+    const g = { id: Date.now(), subjectType: body.subjectType, subjectId: body.subjectId, role: body.role, ...scopeOf(body), createdAt: now(), createdBy: user.email };
+    db.grants.push(g);
+    audit('grant.create', grantOut(g).subjectName, `${g.role} on ${g.project ?? 'all'} in ${g.environment ?? 'all'}`);
+    return { status: 201, json: grantOut(g) };
+  }
+  if (is('POST', '/environments')) {
+    if (db.environments.includes(body.name)) fail(409, 'this environment already exists');
+    db.environments.push(body.name);
+    return { status: 201, json: { name: body.name, projects: 0 } };
+  }
+  if ((r = m(/^\/environments\/([\w-]+)$/)) && req.method === 'DELETE') {
+    if ([...db.projects, ...db.grants, ...db.tokens].some((x) => x.environment === r[1])) fail(409, 'this environment is used by a project, a grant or an API token');
+    db.environments.splice(db.environments.indexOf(r[1]), 1);
+    return { status: 204 };
+  }
+  if (is('GET', '/sso')) return { json: db.sso };
+  if (is('PUT', '/sso')) {
+    const { clientSecret, ...rest } = body;
+    if (rest.issuer !== db.sso.issuer && !clientSecret) fail(400, 'a new issuer needs a new client secret');
+    if (rest.issuer === 'https://accounts.google.com' && !rest.allowedDomains.length) fail(400, 'allowedDomains is required for Google, which signs in anybody with a Google account');
+    if (rest.issuer.includes('invalid')) fail(400, 'the provider could not be read: HTTP 404 from /.well-known/openid-configuration');
+    return { json: Object.assign(db.sso, rest, { configured: true, secretSet: true }) };
+  }
+  if (is('DELETE', '/sso')) {
+    Object.assign(db.sso, { configured: false, enabled: false, issuer: '', clientId: '', secretSet: false, label: '', allowedDomains: [], groupsClaim: '', requireSso: false });
+    return { status: 204 };
+  }
+  if ((r = m(/^\/(tokens|users|groups|grants)\/(\d+)$/)) && req.method === 'DELETE') {
+    const list = db[r[1]];
+    const i = list.findIndex((x) => x.id === Number(r[2]));
+    if (i < 0) fail(404, 'not found');
+    const [gone] = list.splice(i, 1);
+    audit(`${r[1].slice(0, -1)}.delete`, gone.name ?? gone.email ?? '');
+    if (r[1] === 'groups') for (const g of db.grants.filter((x) => x.subjectType === 'group' && x.subjectId === gone.id)) db.grants.splice(db.grants.indexOf(g), 1);
+    return { status: 204 };
+  }
+  if (is('GET', '/audit')) return { json: page(db.audit, q) };
+  return fail(404, 'not found');
+}
+
+async function serveStatic(path) {
+  const rel = normalize(path).replace(/^[/.]+/, '');
+  for (const file of [rel, 'index.html']) {
+    try {
+      if (file) return { type: TYPES[extname(file)] ?? 'application/octet-stream', data: await readFile(join(DIST, file)) };
+    } catch {
+      /* not a file: fall back to the app */
+    }
+  }
+  return null;
+}
+
+createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  res.setHeader('Content-Security-Policy', CSP);
+  if (!url.pathname.startsWith('/api/')) {
+    const f = await serveStatic(url.pathname);
+    res.writeHead(f ? 200 : 404, { 'Content-Type': f?.type ?? 'text/plain' });
+    return res.end(f?.data ?? 'Run npm run build first.');
+  }
+  let raw = '';
+  for await (const chunk of req) raw += chunk;
+  let out;
+  try {
+    out = await handle(req, url, raw ? JSON.parse(raw) : {});
+  } catch (e) {
+    out = { status: e.status ?? 500, json: { error: e.message } };
+  }
+  if (out.location) res.setHeader('Location', out.location);
+  if (out.cookie) res.setHeader('Set-Cookie', out.cookie);
+  res.writeHead(out.status ?? (out.json === undefined ? 204 : 200), { 'Content-Type': 'application/json' });
+  res.end(out.json === undefined ? undefined : JSON.stringify(out.json));
+}).listen(PORT, '127.0.0.1', () => console.log(`mock on http://127.0.0.1:${PORT}`));

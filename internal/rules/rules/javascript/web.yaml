@@ -1,0 +1,238 @@
+# Browser, React and HTTP configuration rules.
+rules:
+  - id: wdr-js-dom-xss
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Data taken from the page URL or a cross-window message is written into the page as HTML. A crafted link runs script in the visitor's session."
+    metadata:
+      title: "DOM-based cross-site scripting"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Assign text with textContent, or clean the HTML with DOMPurify.sanitize before inserting it."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $LOC.$PART
+              - pattern: window.$LOC.$PART
+              - pattern: document.$LOC.$PART
+          - metavariable-regex: {metavariable: $LOC, regex: '^location$'}
+          - metavariable-regex: {metavariable: $PART, regex: '^(hash|search|href)$'}
+      - pattern: document.URL
+      - pattern: document.referrer
+      - pattern: window.name
+      - patterns:
+          - pattern: $PARAMS.get(...)
+          - pattern-either:
+              - pattern-inside: |
+                  const [$PARAMS] = useSearchParams(...);
+                  ...
+              - pattern-inside: |
+                  const [$PARAMS, $SETTER] = useSearchParams(...);
+                  ...
+              - pattern-inside: |
+                  const $PARAMS = useSearchParams(...);
+                  ...
+      - patterns:
+          - pattern: $EVENT.data
+          - pattern-inside: window.addEventListener("message", ($EVENT) => { ... }, ...)
+    pattern-sanitizers:
+      - &html-clean
+        patterns:
+          - pattern-either:
+              - pattern: $FN(...)
+              - pattern: $LIB.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(sanitize|sanitizeHtml|sanitizeHTML|escape|escapeHtml|escapeHTML|encodeURIComponent|parseInt|Number|renderToString|renderToStaticMarkup)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $EL.innerHTML = $HTML
+              - pattern: $EL.innerHTML += $HTML
+              - pattern: $EL.outerHTML = $HTML
+              - pattern: $EL.insertAdjacentHTML($POS, $HTML)
+              - pattern: document.write($HTML)
+              - pattern: document.writeln($HTML)
+              - pattern: $(...).html($HTML)
+              - pattern: $(...).append($HTML)
+              - pattern: "{__html: $HTML}"
+              - pattern: eval($HTML)
+          - focus-metavariable: $HTML
+
+
+  - id: wdr-js-react-unsanitized-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "A component property or an API response is rendered through dangerouslySetInnerHTML without cleaning, which switches off React's escaping. If any user can influence the value, their script runs for everybody who opens the page."
+    metadata:
+      title: "Unsanitized HTML in dangerouslySetInnerHTML"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: MEDIUM
+      severity: medium
+      remediation: "Render the value as a normal child, or pass it through DOMPurify.sanitize first."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - pattern: props.$X
+      - pattern: this.props.$X
+      - pattern: await $RESPONSE.json()
+      - pattern: await $RESPONSE.text()
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "function $C({..., $P, ...}) { ... }"
+              - pattern-inside: "function $C({..., $P, ...}: $T) { ... }"
+              - pattern-inside: "({..., $P, ...}: $T) => { ... }"
+              - pattern-inside: "({..., $P, ...}) => { ... }"
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - *html-clean
+      - pattern: JSON.stringify(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: "{__html: $HTML}"
+          - focus-metavariable: $HTML
+
+
+  - id: wdr-js-insecure-cookie
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "A session or token cookie is set without the HttpOnly and Secure flags. Injected script can read it, and it can travel over plain HTTP."
+    metadata:
+      title: "Session cookie without HttpOnly and Secure"
+      cwe: ["CWE-1004"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: MEDIUM
+      severity: medium
+      remediation: "Set the cookie with {httpOnly: true, secure: true, sameSite: 'lax'}."
+      references:
+        - https://cwe.mitre.org/data/definitions/1004.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: $RES.cookie($NAME, $VALUE)
+          - pattern: "$RES.cookie($NAME, $VALUE, {...})"
+      - metavariable-regex: {metavariable: $NAME, regex: '(?i).*(sess|token|jwt|auth|\bsid\b)'}
+      - metavariable-regex: {metavariable: $RES, regex: '^(res|response|reply)$'}
+      - pattern-not: "$RES.cookie($NAME, $VALUE, {..., httpOnly: $H, ..., secure: $S, ...})"
+      - pattern-not: "$RES.cookie($NAME, $VALUE, {..., secure: $S, ..., httpOnly: $H, ...})"
+      - pattern-not: "$RES.cookie($NAME, $VALUE, {..., ...$OPTS, ...})"
+
+
+  - id: wdr-js-cookie-flag-disabled
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "A cookie is configured with httpOnly or secure set to false. Script or a network attacker can then read the session identifier."
+    metadata:
+      title: "Cookie protection explicitly disabled"
+      cwe: ["CWE-614"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: medium
+      remediation: "Set httpOnly and secure to true. Use a separate development configuration when plain HTTP is needed locally."
+      references:
+        - https://cwe.mitre.org/data/definitions/614.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: "$RES.cookie($NAME, $VALUE, {..., httpOnly: false, ...})"
+              - pattern: "$RES.cookie($NAME, $VALUE, {..., secure: false, ...})"
+          - metavariable-regex: {metavariable: $NAME, regex: '(?i).*(sess|token|jwt|auth|\bsid\b)'}
+      - pattern: "session({..., cookie: {..., httpOnly: false, ...}, ...})"
+      - pattern: "session({..., cookie: {..., secure: false, ...}, ...})"
+
+
+  - id: wdr-js-cors-reflected-origin-credentials
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Every origin is accepted together with credentials. Any website a logged-in user visits can read private responses from this API."
+    metadata:
+      title: "CORS allows every origin with credentials"
+      cwe: ["CWE-942"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: high
+      remediation: "List the trusted origins explicitly, for example cors({origin: ['https://app.example.com'], credentials: true})."
+      references:
+        - https://cwe.mitre.org/data/definitions/942.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html
+    pattern-either:
+      - pattern: "cors({..., origin: true, ..., credentials: true, ...})"
+      - pattern: "cors({..., credentials: true, ..., origin: true, ...})"
+      - pattern: "cors({..., origin: ($O, $CB) => $CB(null, true), ..., credentials: true, ...})"
+      - pattern: "cors({..., origin: ($O, $CB) => { $CB(null, true); }, ..., credentials: true, ...})"
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.$SET("Access-Control-Allow-Origin", $REQ.headers.origin)
+              - pattern: $RES.$SET("Access-Control-Allow-Origin", $REQ.get("origin"))
+              - pattern: $RES.$SET("Access-Control-Allow-Origin", $REQ.header("Origin"))
+          - pattern-either:
+              - pattern-inside: |
+                  $RES.$SET("Access-Control-Allow-Origin", ...);
+                  ...
+                  $RES.$SET("Access-Control-Allow-Credentials", $TRUE);
+              - pattern-inside: |
+                  $RES.$SET("Access-Control-Allow-Credentials", $TRUE);
+                  ...
+                  $RES.$SET("Access-Control-Allow-Origin", ...);
+          - pattern-not-inside: "if (<... $LIST.includes(...) ...>) { ... }"
+          - pattern-not-inside: "if (<... $LIST.has(...) ...>) { ... }"
+
+
+  - id: wdr-js-express-error-stack-exposed
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "An error stack trace is returned in a response. It shows file paths, library versions and internal logic that help an attacker."
+    metadata:
+      title: "Stack trace sent to the client"
+      cwe: ["CWE-489"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: low
+      remediation: "Log the error on the server and return a generic message with a correlation id."
+      references:
+        - https://cwe.mitre.org/data/definitions/489.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html
+    pattern-either:
+      - pattern: $RES.send($ERR.stack)
+      - pattern: $RES.status(...).send($ERR.stack)
+      - pattern: "$RES.json({..., $K: $ERR.stack, ...})"
+      - pattern: "$RES.status(...).json({..., $K: $ERR.stack, ...})"
+
+
+  - id: wdr-js-xxe
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "libxml is told to expand entities. An XML document can then include local files or call internal services."
+    metadata:
+      title: "XML parser expands external entities"
+      cwe: ["CWE-611"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: high
+      remediation: "Leave noent and dtdload off, and reject documents that contain a DOCTYPE."
+      references:
+        - https://cwe.mitre.org/data/definitions/611.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html
+    pattern-either:
+      - pattern: "$LIB.$PARSE($XML, {..., noent: true, ...})"
+      - pattern: "$LIB.$PARSE($XML, {..., replaceEntities: true, ...})"

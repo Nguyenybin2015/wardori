@@ -1,0 +1,419 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Nguyenybin2015/wardori/internal/engine"
+	"github.com/Nguyenybin2015/wardori/internal/fix"
+	"github.com/Nguyenybin2015/wardori/internal/forge"
+	"github.com/Nguyenybin2015/wardori/internal/model"
+	"github.com/Nguyenybin2015/wardori/internal/notices"
+	"github.com/Nguyenybin2015/wardori/internal/report"
+	"github.com/Nguyenybin2015/wardori/internal/scanner"
+	"github.com/Nguyenybin2015/wardori/internal/tools"
+)
+
+func sbomCmd() *cobra.Command {
+	var format, out string
+	var image bool
+	c := &cobra.Command{
+		Use:   "sbom [directory|image]",
+		Short: "Write a CycloneDX or SPDX software bill of materials",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			if format != "cyclonedx-json" && format != "spdx-json" {
+				return fmt.Errorf("unknown SBOM format %q", format)
+			}
+			target, typ := ".", "directory"
+			if len(args) == 1 {
+				target = args[0]
+			}
+			if image {
+				typ = "image"
+			} else {
+				var err error
+				if target, err = resolveDir(target); err != nil {
+					return err
+				}
+			}
+			var buf bytes.Buffer
+			if err := scanner.SBOM(c.Context(), target, typ, format, &buf); err != nil {
+				return err
+			}
+			if out == "" {
+				_, err := buf.WriteTo(c.OutOrStdout())
+				return err
+			}
+			return os.WriteFile(out, buf.Bytes(), 0o644)
+		},
+	}
+	c.Flags().StringVarP(&format, "format", "f", "cyclonedx-json", "cyclonedx-json or spdx-json")
+	c.Flags().StringVarP(&out, "output", "o", "", "file to write (default: stdout)")
+	c.Flags().BoolVar(&image, "image", false, "the argument is a container image")
+	return c
+}
+
+func fixCmd() *cobra.Command {
+	var apply, pr, major bool
+	var from, base string
+	c := &cobra.Command{
+		Use:   "fix [directory]",
+		Short: "Plan, apply or open a pull request with dependency upgrades",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			ctx, out := c.Context(), c.OutOrStdout()
+			dir := "."
+			if len(args) == 1 {
+				dir = args[0]
+			}
+			dir, err := resolveDir(dir)
+			if err != nil {
+				return err
+			}
+			r, err := reportForFix(ctx, dir, from)
+			if err != nil {
+				return err
+			}
+			plan := fix.BuildPlan(r, major)
+			if failed := failedScanners(r); len(failed) > 0 {
+				return fmt.Errorf("no plan, because the scan is incomplete: %s", strings.Join(failed, "; "))
+			}
+			printPlan(c, plan)
+			for _, gap := range partialScanners(r) {
+				fmt.Fprintln(c.ErrOrStderr(), "warning:", gap)
+			}
+			if len(plan.Upgrades) == 0 || (!apply && !pr) {
+				return nil
+			}
+			if pr {
+				token := forgeToken()
+				if token == "" {
+					return errors.New("--pr needs GITHUB_TOKEN or GITLAB_TOKEN")
+				}
+				if base == "" {
+					if base = gitInfo(ctx, dir).branch; base == "" {
+						return errors.New("cannot tell the base branch, pass --base")
+					}
+				}
+				url, err := forge.OpenFixPR(ctx, dir, base, token, plan, prBody(plan))
+				// A URL with an error means the PR is open but some upgrades failed.
+				if url != "" {
+					fmt.Fprintln(out, "Pull request:", url)
+				}
+				return err
+			}
+			changed, err := fix.Apply(ctx, dir, plan)
+			for _, f := range changed {
+				fmt.Fprintln(out, "changed", f)
+			}
+			return err
+		},
+	}
+	c.Flags().BoolVar(&apply, "apply", false, "edit manifests and lockfiles in place")
+	c.Flags().BoolVar(&pr, "pr", false, "open a pull or merge request; the working copy is left alone")
+	c.Flags().BoolVar(&major, "allow-major", false, "include major version upgrades")
+	c.Flags().StringVar(&from, "from", "", "use this JSON report instead of scanning")
+	c.Flags().StringVar(&base, "base", "", "base branch for --pr (default: current branch)")
+	c.MarkFlagsMutuallyExclusive("apply", "pr")
+	return c
+}
+
+func reportForFix(ctx context.Context, dir, from string) (*model.Report, error) {
+	if from != "" {
+		return readReport(from)
+	}
+	cfg, err := scanConfig(dir, "directory", dir)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Kinds = map[model.Kind]bool{model.KindSCA: true}
+	describe(ctx, &cfg, scanFlags{})
+	r, err := engine.Scan(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func printPlan(c *cobra.Command, p fix.Plan) {
+	w := tabwriter.NewWriter(c.OutOrStdout(), 0, 4, 2, ' ', 0)
+	defer w.Flush()
+	if len(p.Upgrades)+len(p.Manual) == 0 {
+		fmt.Fprintln(w, "No dependency upgrades needed.")
+		return
+	}
+	row := func(u fix.Upgrade) {
+		fmt.Fprintf(w, "  %s\t%s\t%s -> %s\t%d issue(s)\t%s\n", u.Ecosystem, u.Name, u.From, u.To, len(u.Fixes), u.File)
+	}
+	if len(p.Upgrades) > 0 {
+		fmt.Fprintln(w, "Automatic:")
+		for _, u := range p.Upgrades {
+			row(u)
+		}
+	}
+	if len(p.Manual) > 0 {
+		fmt.Fprintln(w, "Needs a manual change:")
+		for _, u := range p.Manual {
+			row(u)
+		}
+	}
+}
+
+func prBody(p fix.Plan) string {
+	esc := strings.NewReplacer("|", "\\|", "\n", " ", "`", "", "@", "@\u200b", "<", "&lt;")
+	var b strings.Builder
+	b.WriteString("Upgrades vulnerable dependencies to the lowest version that fixes every issue found in the current one. The new version is not scanned here.\n\n| Package | From | To | Fixes |\n|---|---|---|---|\n")
+	for _, u := range p.Upgrades {
+		fmt.Fprintf(&b, "| `%s` | `%s` | `%s` | %s |\n", esc.Replace(u.Name), esc.Replace(u.From), esc.Replace(u.To), esc.Replace(strings.Join(u.Fixes, ", ")))
+	}
+	b.WriteString("\nRun your tests before merging: Wardori does not know how your code uses these packages.\n")
+	return b.String()
+}
+
+func forgeToken() string {
+	for _, k := range []string{"GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func diffCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "diff <base.json> <head.json>",
+		Short: "Show which findings were added and fixed between two JSON reports",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(c *cobra.Command, args []string) error {
+			base, err := readReport(args[0])
+			if err != nil {
+				return err
+			}
+			head, err := readReport(args[1])
+			if err != nil {
+				return err
+			}
+			added, fixed := engine.Diff(base, head)
+			h := *head
+			h.Findings = added
+			if err := report.Write(c.OutOrStdout(), "table", &h, report.Options{Known: openCount(head) - len(added)}); err != nil {
+				return err
+			}
+			fmt.Fprintf(c.OutOrStdout(), "\n%d new, %d fixed\n", len(added), len(fixed))
+			return nil
+		},
+	}
+}
+
+func openCount(r *model.Report) int {
+	n := 0
+	for _, f := range r.Findings {
+		if !f.Ignored {
+			n++
+		}
+	}
+	return n
+}
+
+func commentCmd() *cobra.Command {
+	var file, baseline, repo string
+	var pr int
+	c := &cobra.Command{
+		Use:   "comment",
+		Short: "Create or update the Wardori comment on a pull or merge request",
+		Args:  cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			r, err := readReport(file)
+			if err != nil {
+				return err
+			}
+			var opt report.Options
+			if baseline != "" {
+				base, err := readReport(baseline)
+				if err != nil {
+					return err
+				}
+				added, _ := engine.Diff(base, r)
+				opt.Known = openCount(r) - len(added)
+				r.Findings = added
+			}
+			if repo == "" {
+				repo = git(c.Context(), ".", "remote", "get-url", "origin")
+			}
+			parsed, err := forge.ParseRemote(repo)
+			if err != nil {
+				return err
+			}
+			client, err := forge.New(parsed, forgeToken())
+			if err != nil {
+				return err
+			}
+			var b strings.Builder
+			if err := report.Write(&b, "markdown", r, opt); err != nil {
+				return err
+			}
+			return client.UpsertComment(c.Context(), pr, "<!-- wardori:"+markerName(r.Project)+" -->", b.String())
+		},
+	}
+	c.Flags().StringVar(&file, "report", "", "JSON report")
+	c.Flags().StringVar(&baseline, "baseline", "", "JSON report of the base branch; only new findings are listed")
+	c.Flags().StringVar(&repo, "repo", "", "repository URL (default: origin remote)")
+	c.Flags().IntVar(&pr, "pr", 0, "pull or merge request number")
+	_ = c.MarkFlagRequired("report")
+	_ = c.MarkFlagRequired("pr")
+	return c
+}
+
+// markerName keeps the project name from closing the HTML comment.
+func markerName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '/' || r == '.' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			return r
+		}
+		return '_'
+	}, s)
+}
+
+const starterPolicy = `version: 1
+
+# Lowest severity that fails the build.
+fail_on: high
+# Set to true to fail only on findings that already have a fix.
+fail_on_fixable_only: false
+
+# Accepted risks. Every entry needs a reason; expired entries stop applying.
+ignore: []
+#  - id: CVE-2024-0000
+#    reason: Not exploitable, the parser is never given user input
+#    expires: 2027-03-31
+
+licenses:
+  deny: []   # e.g. [AGPL-3.0-only, SSPL-1.0]
+
+exclude: []  # e.g. ["test/fixtures/**"]
+scanners: [] # opt-in: checkov, grype
+`
+
+func initCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "init [directory]",
+		Short: "Write a starter .wardori.yml",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			dir := "."
+			if len(args) == 1 {
+				dir = args[0]
+			}
+			path := filepath.Join(dir, ".wardori.yml")
+			f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+			if err != nil {
+				return err
+			}
+			if _, err := f.WriteString(starterPolicy); err != nil {
+				f.Close()
+				return err
+			}
+			fmt.Fprintln(c.OutOrStdout(), "wrote", path)
+			return f.Close()
+		},
+	}
+}
+
+func toolsCmd() *cobra.Command {
+	c := &cobra.Command{Use: "tools", Short: "Manage the scanners Wardori runs"}
+	var all bool
+	install := &cobra.Command{
+		Use:   "install",
+		Short: "Download pinned, checksum-verified scanners",
+		Args:  cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			var wg sync.WaitGroup
+			ts := tools.All()
+			errs := make([]error, len(ts))
+			for i, t := range ts {
+				if t.Optional && !all {
+					continue
+				}
+				wg.Go(func() {
+					if errs[i] = tools.Install(c.Context(), t); errs[i] == nil {
+						fmt.Fprintf(c.OutOrStdout(), "ready  %s %s\n", t.Name, t.Version)
+					}
+				})
+			}
+			wg.Wait()
+			return errors.Join(errs...)
+		},
+	}
+	install.Flags().BoolVar(&all, "all", false, "include optional scanners (grype)")
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "Show scanners, versions, licences and where they were found",
+		Args:  cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			w := tabwriter.NewWriter(c.OutOrStdout(), 0, 4, 2, ' ', 0)
+			fmt.Fprintln(w, "NAME\tPINNED\tLICENCE\tSTATUS")
+			for _, t := range tools.All() {
+				path, pinned, err := tools.Find(t.Name)
+				status := path
+				if err != nil {
+					status = "not installed"
+				} else if !pinned {
+					status += " (from PATH, version not pinned)"
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", t.Name, t.Version, t.License, status)
+			}
+			for _, name := range []string{"checkov", "govulncheck"} {
+				status := "not installed (optional)"
+				if path, _, err := tools.Find(name); err == nil {
+					status = path
+				}
+				fmt.Fprintf(w, "%s\t-\t-\t%s\n", name, status)
+			}
+			return w.Flush()
+		},
+	}
+	update := &cobra.Command{
+		Use:   "update-db [directory]",
+		Short: "Download the OSV databases that --offline needs for a directory",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			dir := "."
+			if len(args) == 1 {
+				dir = args[0]
+			}
+			dir, err := filepath.Abs(dir)
+			if err != nil {
+				return err
+			}
+			if err := scanner.UpdateOSV(c.Context(), dir); err != nil {
+				return err
+			}
+			fmt.Fprintln(c.OutOrStdout(), "OSV databases are up to date for", dir)
+			return nil
+		},
+	}
+	c.AddCommand(install, list, update)
+	return c
+}
+
+func licensesCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "licenses",
+		Short: "Print the licences of third-party software in Wardori",
+		Args:  cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			_, err := fmt.Fprint(c.OutOrStdout(), notices.Text)
+			return err
+		},
+	}
+}

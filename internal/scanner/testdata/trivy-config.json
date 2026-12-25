@@ -1,0 +1,247 @@
+{
+ "SchemaVersion": 2,
+ "Trivy": {
+  "Version": "0.77.0"
+ },
+ "ReportID": "01a2ab8b-f46f-76d3-a6c3-c6e4e2eef547",
+ "CreatedAt": "2026-12-25T11:53:25.743449499+07:00",
+ "ArtifactName": "/scan/target",
+ "ArtifactType": "filesystem",
+ "Results": [
+  {
+   "Target": "Dockerfile",
+   "Class": "config",
+   "Type": "dockerfile",
+   "MisconfSummary": {
+    "Successes": 22,
+    "Failures": 5
+   },
+   "Misconfigurations": [
+    {
+     "Type": "Dockerfile Security Check",
+     "ID": "DS-0001",
+     "Title": "':latest' tag used",
+     "Description": "When using a 'FROM' statement you should use a specific tag to avoid uncontrolled behavior when the image is updated.",
+     "Message": "Specify a tag in the 'FROM' statement for image 'alpine'",
+     "Namespace": "builtin.dockerfile.DS001",
+     "Query": "data.builtin.dockerfile.DS001.deny",
+     "Resolution": "Add a tag to the image in the 'FROM' statement",
+     "Severity": "MEDIUM",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/ds-0001",
+     "References": [
+      "https://avd.aquasec.com/misconfig/ds-0001"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Provider": "Dockerfile",
+      "Service": "general",
+      "StartLine": 1,
+      "EndLine": 1,
+      "Code": {
+       "Lines": [
+        {
+         "Number": 1,
+         "Content": "FROM alpine:latest",
+         "IsCause": true,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": true,
+         "LastCause": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "Type": "Dockerfile Security Check",
+     "ID": "DS-0002",
+     "Title": "Image user should not be 'root'",
+     "Description": "Running containers with 'root' user can lead to a container escape situation. It is a best practice to run containers as non-root users, which can be done by adding a 'USER' statement to the Dockerfil",
+     "Message": "Specify at least 1 USER command in Dockerfile with non-root user as argument",
+     "Namespace": "builtin.dockerfile.DS002",
+     "Query": "data.builtin.dockerfile.DS002.deny",
+     "Resolution": "Add 'USER <non root user name>' line to the Dockerfile",
+     "Severity": "HIGH",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/ds-0002",
+     "References": [
+      "https://docs.docker.com/develop/develop-images/dockerfile_best-practices/",
+      "https://avd.aquasec.com/misconfig/ds-0002"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Provider": "Dockerfile",
+      "Service": "general"
+     }
+    }
+   ]
+  },
+  {
+   "Target": "infra",
+   "Class": "config",
+   "Type": "terraform",
+   "MisconfSummary": {
+    "Successes": 71,
+    "Failures": 0
+   }
+  },
+  {
+   "Target": "infra/main.tf",
+   "Class": "config",
+   "Type": "terraform",
+   "MisconfSummary": {
+    "Successes": 0,
+    "Failures": 10
+   },
+   "Misconfigurations": [
+    {
+     "Type": "Terraform Security Check",
+     "ID": "AWS-0086",
+     "Title": "S3 Access block should block public ACL",
+     "Description": "S3 buckets should block public ACLs on buckets and any objects they contain. By blocking, PUTs with fail if the object has any public ACL a.\n",
+     "Message": "No public access block so not blocking public acls",
+     "Namespace": "builtin.aws.s3.aws0086",
+     "Query": "data.builtin.aws.s3.aws0086.deny",
+     "Resolution": "Enable blocking any PUT calls with a public ACL specified",
+     "Severity": "HIGH",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0086",
+     "References": [
+      "https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html",
+      "https://avd.aquasec.com/misconfig/aws-0086"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Resource": "aws_s3_bucket.data",
+      "Provider": "AWS",
+      "Service": "s3",
+      "StartLine": 1,
+      "EndLine": 3,
+      "Code": {
+       "Lines": [
+        {
+         "Number": 1,
+         "Content": "resource \"aws_s3_bucket\" \"data\" {",
+         "IsCause": true,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": true,
+         "LastCause": false
+        },
+        {
+         "Number": 2,
+         "Content": "  bucket = \"my-data\"",
+         "IsCause": true,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": false,
+         "LastCause": false
+        },
+        {
+         "Number": 3,
+         "Content": "}",
+         "IsCause": true,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": false,
+         "LastCause": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "Type": "Terraform Security Check",
+     "ID": "AWS-0107",
+     "Title": "Security groups should not allow unrestricted ingress to SSH or RDP from any IP address.",
+     "Description": "Security groups provide stateful filtering of ingress and egress network traffic to AWS\nresources. It is recommended that no security group allows unrestricted ingress access to\nremote server administ",
+     "Message": "Security group rule allows unrestricted ingress from any IP address.",
+     "Namespace": "builtin.aws.ec2.aws0107",
+     "Query": "data.builtin.aws.ec2.aws0107.deny",
+     "Resolution": "Set a more restrictive CIDR range",
+     "Severity": "HIGH",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0107",
+     "References": [
+      "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html",
+      "https://docs.aws.amazon.com/securityhub/latest/userguide/ec2-controls.html#ec2-13",
+      "https://docs.aws.amazon.com/securityhub/latest/userguide/ec2-controls.html#ec2-14",
+      "https://avd.aquasec.com/misconfig/aws-0107"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.open",
+      "Provider": "AWS",
+      "Service": "ec2",
+      "StartLine": 11,
+      "EndLine": 11,
+      "Code": {
+       "Lines": [
+        {
+         "Number": 5,
+         "Content": "resource \"aws_security_group\" \"open\" {",
+         "IsCause": false,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": false,
+         "LastCause": false
+        },
+        {
+         "Number": 6,
+         "Content": "  description = \"x\"",
+         "IsCause": false,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": false,
+         "LastCause": false
+        },
+        {
+         "Number": 7,
+         "Content": "  ingress {",
+         "IsCause": false,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": false,
+         "LastCause": false
+        },
+        {
+         "Number": 8,
+         "Content": "    from_port   = 22",
+         "IsCause": false,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": false,
+         "LastCause": false
+        },
+        {
+         "Number": 9,
+         "Content": "    to_port     = 22",
+         "IsCause": false,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": false,
+         "LastCause": false
+        }
+       ]
+      },
+      "Occurrences": [
+       {
+        "Resource": "ingress",
+        "Filename": "infra/main.tf",
+        "Location": {
+         "StartLine": 7,
+         "EndLine": 12
+        }
+       },
+       {
+        "Resource": "aws_security_group.open",
+        "Filename": "infra/main.tf",
+        "Location": {
+         "StartLine": 5,
+         "EndLine": 13
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,14 @@
+/bin/
+/web/node_modules/
+/internal/server/dist/*
+!/internal/server/dist/.gitkeep
+*.sarif
+/wardori-report.*
+.env
+.env.*
+!.env.example
+/sbom.json
+.idea/
+.vscode/
+.DS_Store
+/dist/

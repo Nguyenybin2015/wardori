@@ -1,0 +1,152 @@
+[
+  {
+    "name": "trivy",
+    "version": "0.77.0",
+    "license": "Apache-2.0",
+    "source": "https://github.com/aquasecurity/trivy",
+    "optional": false,
+    "assets": {
+      "linux/amd64": {
+        "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz",
+        "sha256": "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+      },
+      "linux/arm64": {
+        "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-ARM64.tar.gz",
+        "sha256": "fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595"
+      },
+      "darwin/amd64": {
+        "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-64bit.tar.gz",
+        "sha256": "80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7"
+      },
+      "darwin/arm64": {
+        "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-ARM64.tar.gz",
+        "sha256": "83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5"
+      }
+    }
+  },
+  {
+    "name": "osv-scanner",
+    "version": "2.8.1",
+    "license": "Apache-2.0",
+    "source": "https://github.com/google/osv-scanner",
+    "optional": false,
+    "assets": {
+      "linux/amd64": {
+        "url": "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64",
+        "sha256": "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f"
+      },
+      "linux/arm64": {
+        "url": "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64",
+        "sha256": "883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc"
+      },
+      "darwin/amd64": {
+        "url": "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_amd64",
+        "sha256": "a4c9f489224ef5e0696fb7bb4d85bacdf24b668107af0c072f91298d68662c45"
+      },
+      "darwin/arm64": {
+        "url": "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_arm64",
+        "sha256": "93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5"
+      }
+    }
+  },
+  {
+    "name": "opengrep",
+    "version": "2.2.0",
+    "license": "LGPL-2.1",
+    "source": "https://github.com/opengrep/opengrep",
+    "optional": false,
+    "assets": {
+      "linux/amd64": {
+        "url": "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86",
+        "sha256": "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74"
+      },
+      "linux/arm64": {
+        "url": "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_aarch64",
+        "sha256": "135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca"
+      },
+      "darwin/amd64": {
+        "url": "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_osx_x86",
+        "sha256": "764387bef0eab6ce0ce211c4e7c515530a772c1bd08c28e6863963bbe77035fc"
+      },
+      "darwin/arm64": {
+        "url": "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_osx_arm64",
+        "sha256": "d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618"
+      }
+    }
+  },
+  {
+    "name": "gitleaks",
+    "version": "8.30.1",
+    "license": "MIT",
+    "source": "https://github.com/gitleaks/gitleaks",
+    "optional": false,
+    "assets": {
+      "linux/amd64": {
+        "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz",
+        "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+      },
+      "linux/arm64": {
+        "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz",
+        "sha256": "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080"
+      },
+      "darwin/amd64": {
+        "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_x64.tar.gz",
+        "sha256": "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709"
+      },
+      "darwin/arm64": {
+        "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz",
+        "sha256": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"
+      }
+    }
+  },
+  {
+    "name": "syft",
+    "version": "1.58.0",
+    "license": "Apache-2.0",
+    "source": "https://github.com/anchore/syft",
+    "optional": false,
+    "assets": {
+      "linux/amd64": {
+        "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz",
+        "sha256": "8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8"
+      },
+      "linux/arm64": {
+        "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_arm64.tar.gz",
+        "sha256": "3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2"
+      },
+      "darwin/amd64": {
+        "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_darwin_amd64.tar.gz",
+        "sha256": "2c9a9b71cc4437e3cf32a4f1ff05867cb4afc8a8f7fa93ee1dc4dcd6de632cc4"
+      },
+      "darwin/arm64": {
+        "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_darwin_arm64.tar.gz",
+        "sha256": "24818be31c9473ad791e80802412e0942da8a2747facb53432b0c3053a699053"
+      }
+    }
+  },
+  {
+    "name": "grype",
+    "version": "0.124.0",
+    "license": "Apache-2.0",
+    "source": "https://github.com/anchore/grype",
+    "optional": true,
+    "assets": {
+      "linux/amd64": {
+        "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz",
+        "sha256": "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe"
+      },
+      "linux/arm64": {
+        "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz",
+        "sha256": "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145"
+      },
+      "darwin/amd64": {
+        "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_darwin_amd64.tar.gz",
+        "sha256": "99d9e657523dd7299c7ec382ce1ee42749bbd8a1dce9f04dc4fcd4d35b83422e"
+      },
+      "darwin/arm64": {
+        "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_darwin_arm64.tar.gz",
+        "sha256": "0b7a3ebc5060c8b5d45c3f888c8d51c7d07b722326618c4bd3b1cfcffc5ed2e8"
+      }
+    }
+  }
+]

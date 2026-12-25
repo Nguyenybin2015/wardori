@@ -1,0 +1,21 @@
+# include this file, and set WARDORI_IMAGE to the image you built from the Dockerfile.
+wardori:
+  stage: test
+  image: {name: "$WARDORI_IMAGE", entrypoint: [""]}
+  variables:
+    XDG_CACHE_HOME: "$CI_PROJECT_DIR/.wardori-cache"
+    # The runner clones as another user than the one in the image.
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: "$CI_PROJECT_DIR"
+  cache: {key: wardori-db, paths: [.wardori-cache]}
+  script:
+    # Other branches use the policy of the default branch, so that a change cannot relax its own check.
+    - |
+      set --
+      if [ "$CI_COMMIT_REF_NAME" != "$CI_DEFAULT_BRANCH" ]; then
+        git fetch --quiet --no-tags --depth=1 origin "$CI_DEFAULT_BRANCH"
+        set -- --policy-ref "$(git rev-parse FETCH_HEAD)" --untrusted
+      fi
+      wardori scan "$@" --exclude ".wardori-cache/**" -o json=wardori.json -o html=wardori.html .
+  artifacts: {when: always, paths: [wardori.json, wardori.html], expire_in: 30 days}

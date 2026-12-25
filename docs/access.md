@@ -1,0 +1,78 @@
+# Single sign-on and access control
+
+Extends the REST contract in architecture.md. This file wins where they differ.
+
+## Concepts
+
+- **Environment**: a per-organisation list (seeded: development, staging, production).
+  Slug `^[a-z0-9][a-z0-9-]{0,39}$`. The same application in two environments is two
+  projects: unique key (org, name, environment). `""` means unassigned.
+- **Role**, each including the previous one:
+
+  | Role | Adds |
+  |---|---|
+  | viewer | read projects, findings, scans, packages |
+  | developer | start a scan |
+  | member | ignore/reopen findings; create, edit, delete projects |
+  | admin | org-wide only: users, groups, grants, tokens, SSO, environments, audit |
+
+- **Grant** = subject (user or group) + role + scope. Scope is a project (exact name, or a
+  prefix ending in `*`; null = all) and an environment (null = all, including unassigned).
+  Both must match. Admin grants cannot have a scope.
+- **Organisation role** `users.role`: none, viewer, developer, member, admin; applies to every project.
+- Effective role on a project = the highest of organisation role and matching grants
+  (own and through groups). There are no deny rules. No role = the project does not exist
+  for the caller: 404, absent from lists, counts, trends, search and totals. Visible but
+  insufficient role = 403. Permissions are read on every request, so revoking is immediate.
+- API tokens: ingest plus viewer, limited to the token's own scope. Ingest outside it = 403.
+
+- Group memberships that come from SSO count only in sessions started through SSO.
+- Creating a project for a repository on the host of WARDORI_GIT_TOKEN needs an
+  organisation-wide member role, because the token can read every repository it was given.
+- An email address belongs to one organisation on the server. The GitHub webhook secret, the
+  Slack webhook and login limits are server-wide. Run separate servers for organisations that
+  must not affect each other at all.
+
+## SSO (OpenID Connect, one provider per organisation)
+
+Authorization code flow with PKCE, state and nonce; state is single use, expires after
+10 minutes and is bound to the browser by a cookie. Issuer must be https and resolve to a public
+address unless WARDORI_ALLOW_PRIVATE_SSO=1. Shared Entra issuers (`common`,
+`organizations`, `consumers`) are refused. Client secret is AES-256-GCM encrypted with
+WARDORI_SECRET_KEY (32 bytes, base64); without the key SSO cannot be configured. The secret is
+never returned, and changing the issuer needs a new secret.
+
+Identity key is (org, issuer, subject), never the email alone. First login: links to an existing
+user of the same organisation with that email, else creates a user with the default role.
+Refused when: email missing, `email_verified` is false, domain not in allowedDomains (when set),
+or the email belongs to another organisation. Every login replaces the user's SSO-managed group
+memberships with those in the groups claim that match a group's externalName; manual
+memberships stay. SSO sessions last 12 hours. requireSso blocks passwords for everybody except
+users whose organisation role is admin (emergency access).
+
+## API (admin unless noted)
+
+    GET    /api/auth-config (public) -> {sso:{enabled,org|null,label|null}}   org/label only when the server has one organisation
+    GET    /api/sso/start?org=NAME&return=/path (public) -> 302 to the provider
+    GET    /api/sso/callback/{org} (public) -> 303 to return, or /login?sso_error=unavailable|denied|expired|not_allowed|failed
+    GET    /api/sso -> {configured,available,enabled,issuer,clientId,secretSet,label,allowedDomains:[],groupsClaim,defaultRole,requireSso,redirectUrl}
+                     available = secret key is set
+    PUT    /api/sso {enabled,issuer,clientId,clientSecret?,label,allowedDomains,groupsClaim,defaultRole,requireSso} -> same as GET   (validates by discovery)
+    DELETE /api/sso
+    GET    /api/environments (any user) -> [{name,projects}]     POST {name}     DELETE /api/environments/{name} (409 when used by a project or grant)
+    GET    /api/groups -> [{id,name,externalName|null,members:[{id,email,via:"manual"|"sso"}]}]
+    POST   /api/groups {name,externalName|null,memberIds}   PUT /api/groups/{id} same body (memberIds = manual members)   DELETE /api/groups/{id}
+    GET    /api/grants -> [{id,subjectType:"user"|"group",subjectId,subjectName,role,project|null,environment|null,createdAt,createdBy}]
+    POST   /api/grants {subjectType,subjectId,role,project,environment}   DELETE /api/grants/{id}
+    GET    /api/users -> [{id,email,role,org,hasPassword,sso}]   POST {email,password,role}   PATCH /api/users/{id} {role}   DELETE
+    GET    /api/users/{id}/access -> {orgRole,projects:[{id,name,environment,role,via:["organisation role","grant","group NAME"]}]}
+    POST   /api/me/password {current,new} (any user with a password) -> 204, ends the user's other sessions
+    GET    /api/tokens -> adds project|null, environment|null, expiresAt|null     POST {name,project,environment,expiresInDays|null}
+
+    GET    /api/me -> adds canCreateProjects; role = effective organisation-wide role, "none" allowed
+    Project -> adds environment, role (caller's effective role)
+    POST   /api/projects {name,repoUrl,branch,environment}
+    PATCH  /api/projects/{id} {environment?,branch?} -> Project   (member in the old and the new scope; 409 on duplicate)
+    Issue  -> adds environment, canTriage
+    GET    /api/projects, /api/overview, /api/findings accept ?environment= ("-" = unassigned)
+    model.Report -> environment; unknown environment on ingest = 422

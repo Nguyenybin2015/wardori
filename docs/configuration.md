@@ -1,0 +1,52 @@
+# Configuration
+
+Settings are environment variables. With Docker Compose they go in `.env`; run `docker compose up -d` after a change.
+
+## Server
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `POSTGRES_PASSWORD` | required | Compose only. Letters and digits: it becomes part of a URL. |
+| `WARDORI_DATABASE_URL` | required | PostgreSQL address. Compose sets it. |
+| `WARDORI_ADDR` | `127.0.0.1:8686` | Address to listen on |
+| `WARDORI_PUBLIC_URL` | `http://localhost:8686` | Address people open. `https` turns on Secure cookies. |
+| `WARDORI_SECRET_KEY` | | 32 bytes in base64. Encrypts the SSO client secret; SSO needs it. |
+| `WARDORI_ALLOW_PRIVATE_SSO` | | `1`: the identity provider may have a private address |
+| `WARDORI_TRUSTED_PROXIES` | | Reverse proxies as CIDRs, separated by commas |
+| `WARDORI_GIT_TOKEN` | | Read-only token to clone private repositories |
+| `WARDORI_GIT_TOKEN_HOST` | `github.com` | The only host that gets this token |
+| `WARDORI_GIT_TOKEN_ORG` | `default` | The only organisation that may use it |
+| `WARDORI_ALLOW_PRIVATE_GIT` | | `1`: repositories may be on private addresses. Members can then make the server connect to your network. |
+| `WARDORI_GITHUB_WEBHOOK_SECRET` | | Turns on `POST /api/webhooks/github`. One secret for the whole server. |
+| `WARDORI_SLACK_WEBHOOK` | | Announces new findings. One address for the whole server. |
+
+## Command line
+
+| Variable | Meaning |
+|---|---|
+| `WARDORI_URL`, `WARDORI_TOKEN` | Server and key for `--push` |
+| `WARDORI_ALLOW_HTTP` | `1`: send the token over plain http to another machine. Avoid it. |
+| `WARDORI_ENV` | Default for `--env` |
+| `WARDORI_HOME` | Where `tools install` keeps the scanners (default `~/.local/share/wardori`) |
+| `WARDORI_FORGE` | `github` or `gitlab`, when the host name does not tell |
+| `GITHUB_TOKEN`, `GH_TOKEN`, `GITLAB_TOKEN` | For `fix --pr` and `comment` |
+
+Scanners get only a short list of variables: proxies, certificates, cache directories, database mirrors
+(`TRIVY_DB_REPOSITORY`, `GRYPE_DB_UPDATE_URL`, ...) and registry logins. Variables that filter results, such as
+`TRIVY_SEVERITY`, are not passed on.
+
+## Policy: `.wardori.yml`
+
+`wardori init` writes a commented starter file.
+
+| Key | Meaning |
+|---|---|
+| `fail_on` | critical, high (default), medium, low, unknown or none |
+| `fail_on_fixable_only` | Dependencies without a fix do not fail the build |
+| `ignore` | Rules with `id`, `path` or `package`, a required `reason` and an optional `expires` |
+| `exclude` | Globs that are not scanned at all. Every report says how many files that hid. |
+| `licenses` | `deny` and `allow` lists of SPDX ids |
+| `scanners` | Optional scanners to run: checkov, grype |
+
+`--policy-ref <commit>` reads the file from another commit. The CI templates use it, so that a change cannot relax
+its own check.

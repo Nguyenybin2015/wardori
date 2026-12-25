@@ -1,0 +1,197 @@
+rules:
+  - id: wdr-go-weak-hash
+    languages: [go]
+    severity: INFO
+    message: "MD5 and SHA-1 have practical collision attacks and must not protect signatures, tokens or integrity checks."
+    metadata:
+      title: "Broken hash algorithm"
+      cwe: ["CWE-328"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: MEDIUM
+      severity: low
+      remediation: "Use crypto/sha256, or crypto/hmac with SHA-256 when a secret is involved. Suppress this finding for plain cache keys."
+      references:
+        - https://cwe.mitre.org/data/definitions/328.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    pattern-either:
+      - pattern: md5.New()
+      - pattern: md5.Sum(...)
+      - pattern: sha1.New()
+      - pattern: sha1.Sum(...)
+
+
+  - id: wdr-go-fast-password-hash
+    languages: [go]
+    severity: ERROR
+    message: "A password is hashed with a general purpose hash. These run billions of times per second on a GPU, so a leaked table is cracked quickly."
+    metadata:
+      title: "Password stored with a fast hash"
+      cwe: ["CWE-916"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use golang.org/x/crypto/argon2 or golang.org/x/crypto/bcrypt."
+      references:
+        - https://cwe.mitre.org/data/definitions/916.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern: $PKG.$SUM([]byte($PASSWORD))
+      - metavariable-regex: {metavariable: $PKG, regex: '^(md5|sha1|sha256|sha512|sha3)$'}
+      - metavariable-regex: {metavariable: $SUM, regex: '^Sum'}
+      - metavariable-regex: {metavariable: $PASSWORD, regex: '(?i)^([\w.]*\.)?(user|plain|new|raw)?(password|passwd|pwd|passphrase)$'}
+
+
+  - id: wdr-go-weak-cipher
+    languages: [go]
+    severity: ERROR
+    message: "DES, Triple DES and RC4 are broken or too weak for current use. Attackers may recover the data."
+    metadata:
+      title: "Weak cipher"
+      cwe: ["CWE-327"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use crypto/aes with cipher.NewGCM and a new random nonce for every message."
+      references:
+        - https://cwe.mitre.org/data/definitions/327.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    pattern-either:
+      - pattern: des.NewCipher(...)
+      - pattern: des.NewTripleDESCipher(...)
+      - pattern: rc4.NewCipher(...)
+
+
+  - id: wdr-go-insecure-random-secret
+    languages: [go]
+    severity: ERROR
+    message: "A security value is produced with math/rand, which is not meant for secrets. An attacker may predict tokens or passwords."
+    metadata:
+      title: "Secret made with math/rand"
+      cwe: ["CWE-338"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use crypto/rand, for example rand.Text() or rand.Read(buf)."
+      references:
+        - https://cwe.mitre.org/data/definitions/338.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              import "math/rand"
+              ...
+          - pattern-inside: |
+              import "math/rand/v2"
+              ...
+      - pattern-either:
+          - pattern: $NAME := <... rand.$FN(...) ...>
+          - pattern: $NAME = <... rand.$FN(...) ...>
+          - pattern: $NAME[$I] = <... rand.$FN(...) ...>
+          - pattern: var $NAME = <... rand.$FN(...) ...>
+      - metavariable-regex: {metavariable: $FN, regex: '^(Int|Intn|IntN|Int31|Int31n|Int63|Int63n|Int64|Int64N|Uint32|Uint64|Read|Float64)$'}
+      - metavariable-regex: {metavariable: $NAME, regex: '(?i)^[\w.]*(token|secret|password|passwd|sessionid|otp|nonce|csrf|apikey|salt)$'}
+
+
+  - id: wdr-go-tls-skip-verify
+    languages: [go]
+    severity: ERROR
+    message: "InsecureSkipVerify switches off certificate validation. Anyone on the network path can impersonate the server and read or change the traffic."
+    metadata:
+      title: "TLS certificate check disabled"
+      cwe: ["CWE-295"]
+      owasp: "A07:2025 - Authentication Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Remove the setting. For a private authority add its certificate to RootCAs."
+      references:
+        - https://cwe.mitre.org/data/definitions/295.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+    pattern-either:
+      - patterns:
+          - pattern: "tls.Config{..., InsecureSkipVerify: true, ...}"
+          - pattern-not: "tls.Config{..., VerifyConnection: $F, ...}"
+          - pattern-not: "tls.Config{..., VerifyPeerCertificate: $F, ...}"
+      - pattern: $CFG.InsecureSkipVerify = true
+
+
+  - id: wdr-go-jwt-unverified
+    languages: [go]
+    severity: ERROR
+    message: "The JWT is parsed without checking its signature, or the none algorithm is allowed. Anyone can forge a token with any identity."
+    metadata:
+      title: "JWT accepted without verification"
+      cwe: ["CWE-347"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use jwt.ParseWithClaims with a key function and jwt.WithValidMethods([]string{\"RS256\"})."
+      references:
+        - https://cwe.mitre.org/data/definitions/347.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html
+    pattern-either:
+      - pattern: $PARSER.ParseUnverified(...)
+      - pattern: jwt.UnsafeAllowNoneSignatureType
+
+
+  - id: wdr-go-insecure-cookie
+    languages: [go]
+    severity: WARNING
+    message: "A session or token cookie is set without the Secure and HttpOnly flags. Injected script can read it, and it can travel over plain HTTP."
+    metadata:
+      title: "Session cookie without Secure and HttpOnly"
+      cwe: ["CWE-614"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: MEDIUM
+      severity: medium
+      remediation: "Set Secure: true, HttpOnly: true and SameSite: http.SameSiteLaxMode in the http.Cookie literal."
+      references:
+        - https://cwe.mitre.org/data/definitions/614.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    patterns:
+      - pattern: "http.Cookie{..., Name: $NAME, ...}"
+      - metavariable-regex: {metavariable: $NAME, regex: '(?i).*(sess|token|jwt|auth|\bsid\b)'}
+      - pattern-not: "http.Cookie{..., Secure: $S, ..., HttpOnly: $H, ...}"
+      - pattern-not: "http.Cookie{..., HttpOnly: $H, ..., Secure: $S, ...}"
+      # A deletion cookie carries no secret.
+      - pattern-not: "http.Cookie{..., MaxAge: -1, ...}"
+
+
+  - id: wdr-go-cors-reflected-origin-credentials
+    languages: [go]
+    severity: ERROR
+    message: "Every origin is accepted together with credentials. Any website a logged-in user visits can read private responses from this API."
+    metadata:
+      title: "CORS allows every origin with credentials"
+      cwe: ["CWE-942"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: high
+      remediation: "Compare the Origin header with a list of trusted origins before it is sent back."
+      references:
+        - https://cwe.mitre.org/data/definitions/942.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html
+    pattern-either:
+      - patterns:
+          - pattern: $W.Header().Set("Access-Control-Allow-Origin", $R.Header.Get("Origin"))
+          - pattern-inside: |
+              func $F(...) { ... }
+          - pattern-either:
+              - pattern-inside: |
+                  $W.Header().Set("Access-Control-Allow-Origin", ...)
+                  ...
+                  $W.Header().Set("Access-Control-Allow-Credentials", "true")
+              - pattern-inside: |
+                  $W.Header().Set("Access-Control-Allow-Credentials", "true")
+                  ...
+                  $W.Header().Set("Access-Control-Allow-Origin", ...)
+          - pattern-not-inside: |
+              if <... $ALLOWED[...] ...> { ... }
+          - pattern-not-inside: |
+              if <... slices.Contains(...) ...> { ... }
+      - pattern: "cors.Config{..., AllowAllOrigins: true, ..., AllowCredentials: true, ...}"
+      - patterns:
+          - pattern-either:
+              - pattern: "$C{..., AllowOriginFunc: $F, ..., AllowCredentials: true, ...}"
+          - metavariable-pattern:
+              metavariable: $F
+              pattern: "func(...) bool { return true }"

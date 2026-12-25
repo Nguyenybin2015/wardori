@@ -1,0 +1,233 @@
+// Package engine runs a scan: it calls the scanners, merges their findings,
+// adds context, applies the policy and ranks the result.
+package engine
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Nguyenybin2015/wardori/internal/intel"
+	"github.com/Nguyenybin2015/wardori/internal/model"
+	"github.com/Nguyenybin2015/wardori/internal/policy"
+	"github.com/Nguyenybin2015/wardori/internal/reach"
+	"github.com/Nguyenybin2015/wardori/internal/scanner"
+)
+
+type Config struct {
+	scanner.Options
+	Project, Environment, Branch, Commit, SourceRepo, ToolVersion string
+	// Policy decides about ignores and licences; nil = defaults. Its Exclude and
+	// Scanners must already be part of Options.
+	Policy    *policy.Policy
+	DeepReach bool
+}
+
+// Scan returns an error only when no report could be made. A scanner that
+// failed is recorded in the report.
+func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
+	started := time.Now().UTC()
+	pol := cfg.Policy
+	if pol == nil {
+		pol = policy.Default()
+	}
+	opts := cfg.Options
+
+	results := scanner.Run(ctx, opts)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(results) == 0 {
+		return nil, errors.New("no scanner covers the requested kinds for this target")
+	}
+
+	display := opts.Target
+	if opts.TargetType == scanner.TargetDirectory {
+		display = filepath.Base(opts.Target)
+	}
+	r := &model.Report{
+		SchemaVersion: 1, ToolVersion: cfg.ToolVersion, Project: cmp.Or(cfg.Project, display), Target: display, TargetType: opts.TargetType,
+		Environment: cfg.Environment, Branch: cfg.Branch, Commit: cfg.Commit, SourceRepo: cfg.SourceRepo, StartedAt: started, Scanners: []model.ScannerRun{},
+	}
+	var found []model.Finding
+	var pkgs []model.Package
+	for _, res := range results {
+		r.Scanners = append(r.Scanners, res.Run)
+		found = append(found, res.Findings...)
+		pkgs = append(pkgs, res.Packages...)
+	}
+	r.Packages = mergePackages(pkgs)
+	fs := Merge(found)
+	fillPackages(fs, r.Packages)
+	hideSecretLines(fs)
+
+	if opts.TargetType == scanner.TargetDirectory {
+		r.Scanners = append(r.Scanners, coverage(ctx, opts, r))
+	}
+	r.Scanners = append(r.Scanners, step("intel", opts.Offline, func() error { return intel.Enrich(ctx, fs) }))
+	if opts.TargetType == scanner.TargetDirectory {
+		r.Scanners = append(r.Scanners, step("reach", false, func() error {
+			return reach.Analyze(ctx, opts.Target, r.Packages, fs, cfg.DeepReach && !opts.Offline)
+		}))
+		if cfg.DeepReach && opts.Offline { // govulncheck may download modules
+			r.Scanners = append(r.Scanners, step("reach-deep", true, nil))
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	for i := range fs {
+		fs[i].Score = score(&fs[i])
+	}
+	fs = pol.Apply(fs, r.Packages, time.Now()) // licence findings come with a score
+	if names := pol.UnknownLicenses(r.Packages); len(names) > 0 && r.Complete(model.KindLicense) {
+		r.Scanners = append(r.Scanners, model.ScannerRun{Name: "licences", Kinds: []model.Kind{}, Status: "ok",
+			Error: fmt.Sprintf("licence unknown for %d of %d packages, not checked against the policy, for example %s", len(names), len(r.Packages), names[0])})
+	}
+	slices.SortStableFunc(fs, func(a, b model.Finding) int {
+		return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(b.Severity.Rank(), a.Severity.Rank()),
+			cmp.Compare(a.RuleID, b.RuleID), cmp.Compare(a.Location.File, b.Location.File),
+			cmp.Compare(a.Location.StartLine, b.Location.StartLine), cmp.Compare(a.Fingerprint, b.Fingerprint))
+	})
+	if fs == nil {
+		fs = []model.Finding{}
+	}
+	r.Findings = fs
+	r.FinishedAt = time.Now().UTC()
+	return r, nil
+}
+
+// coverage records what the scanners could not see, and what they were told to skip.
+func coverage(ctx context.Context, opts scanner.Options, r *model.Report) model.ScannerRun {
+	c, err := scanner.Cover(ctx, opts)
+	var kinds []model.Kind
+	for _, run := range r.Scanners {
+		for _, k := range run.Kinds {
+			if !slices.Contains(kinds, k) {
+				kinds = append(kinds, k)
+			}
+		}
+	}
+	if err != nil {
+		return model.ScannerRun{Name: "coverage", Kinds: kinds, Status: "error", Error: "cannot walk the target: " + err.Error()}
+	}
+	if c.Excluded > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("%d file(s) excluded by: %s", c.Excluded, strings.Join(opts.Exclude, ", ")))
+	}
+	return c.Run(kinds)
+}
+
+// step runs an enrichment. It covers no Kind, so its failure is a warning that
+// does not make the scan incomplete.
+func step(name string, skip bool, run func() error) model.ScannerRun {
+	res := model.ScannerRun{Name: name, Kinds: []model.Kind{}, Status: "ok"}
+	if skip {
+		res.Status, res.Error = "skipped", "offline"
+		return res
+	}
+	start := time.Now()
+	if err := run(); err != nil {
+		res.Status, res.Error = "error", err.Error()
+	}
+	res.Duration = time.Since(start).Milliseconds()
+	return res
+}
+
+// fillPackages copies what the inventory knows into findings, whose own
+// scanner may not have seen the dependency graph.
+func fillPackages(fs []model.Finding, pkgs []model.Package) {
+	index := make(map[packageKey]*model.Package, len(pkgs))
+	for i := range pkgs {
+		index[keyOf(&pkgs[i])] = &pkgs[i]
+	}
+	for i := range fs {
+		if p := fs[i].Package; p != nil {
+			if known := index[keyOf(p)]; known != nil {
+				complete(p, known)
+			}
+		}
+	}
+}
+
+// hideSecretLines drops code excerpts that overlap a detected secret. The
+// per-snippet redaction works by pattern and could have missed it.
+func hideSecretLines(fs []model.Finding) {
+	secrets := map[string][]model.Location{}
+	for _, f := range fs {
+		if f.Kind == model.KindSecret {
+			secrets[f.Location.File] = append(secrets[f.Location.File], f.Location)
+		}
+	}
+	for i := range fs {
+		l := &fs[i].Location
+		if fs[i].Kind == model.KindSecret || l.Snippet == "" {
+			continue
+		}
+		for _, s := range secrets[l.File] {
+			if l.StartLine <= max(s.EndLine, s.StartLine) && s.StartLine <= max(l.EndLine, l.StartLine) {
+				l.Snippet = ""
+				break
+			}
+		}
+	}
+}
+
+func score(f *model.Finding) int {
+	s := f.CVSS * 70
+	if f.CVSS <= 0 {
+		s = map[model.Severity]float64{model.Critical: 680, model.High: 540, model.Medium: 350, model.Low: 150}[f.Severity]
+		if s == 0 {
+			s = 200
+		}
+	}
+	if f.KEV {
+		s += 150
+	}
+	s += 150 * f.EPSS
+	if f.Package != nil && f.Package.FixedVersion != "" {
+		s += 50
+	}
+	switch f.Reachability {
+	case model.ReachCalled:
+		s += 100
+	case model.ReachImported:
+		s += 40
+	case model.ReachNotCalled:
+		s *= 0.5
+	case model.ReachNotImported:
+		s *= 0.7
+	}
+	if f.Package != nil && f.Package.Dev {
+		s *= 0.6
+	}
+	return int(math.Round(min(max(s, 0), 1000)))
+}
+
+// Diff compares two reports of the same project. Ignored findings are never
+// reported as added. A finding counts as fixed only if head really looked for it.
+func Diff(base, head *model.Report) (added, fixed []model.Finding) {
+	known := map[string]bool{}
+	for _, f := range base.Findings {
+		known[f.Fingerprint] = known[f.Fingerprint] || !f.Ignored
+	}
+	present := map[string]bool{}
+	for _, f := range head.Findings {
+		present[f.Fingerprint] = true
+		if !f.Ignored && !known[f.Fingerprint] {
+			added = append(added, f)
+		}
+	}
+	for _, f := range base.Findings {
+		if !f.Ignored && !present[f.Fingerprint] && head.Complete(f.Kind) {
+			fixed = append(fixed, f)
+		}
+	}
+	return added, fixed
+}

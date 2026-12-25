@@ -1,0 +1,404 @@
+# Data flow rules for ASP.NET Core and ASP.NET MVC. Numeric parameters are
+# ignored through taint_assume_safe_numbers.
+rules:
+  - id: wdr-cs-sql-injection
+    languages: [csharp]
+    severity: ERROR
+    message: "Request data is built into the text of a SQL statement. An attacker can change the statement to read, modify or delete any data the database user can reach."
+    metadata:
+      title: "SQL injection in a .NET query"
+      cwe: ["CWE-89"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Use SqlParameter values with command.Parameters.AddWithValue, Dapper parameters, or FromSqlInterpolated in Entity Framework."
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: &request-data
+      - patterns:
+          - pattern: $REQ.$FIELD
+          - metavariable-regex: {metavariable: $REQ, regex: '^((HttpContext|context|ctx|_?httpContextAccessor\.HttpContext|this)\.)?(Request|request)$'}
+          - metavariable-regex: {metavariable: $FIELD, regex: '^(Query|Form|QueryString|Headers|Cookies|Params|Body|RouteValues|InputStream|RawUrl)$'}
+      # Action parameters of controllers.
+      - patterns:
+          - pattern: public $R $M(..., $TYPE $ARG, ...) { ... }
+          - pattern-either:
+              - pattern-inside: "class $C : Controller { ... }"
+              - pattern-inside: "class $C : ControllerBase { ... }"
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+          - pattern-not: public $R $M(..., [FromServices] $TYPE $ARG, ...) { ... }
+          - metavariable-regex: {metavariable: $TYPE, regex: '^(?!(int|long|short|byte|uint|ulong|double|float|decimal|bool|Guid|DateTime|DateOnly|CancellationToken|I[A-Z]\w+)\??$)|^IFormFile'}
+          - focus-metavariable: $ARG
+      # String parameters of minimal API handlers.
+      - patterns:
+          - pattern-either:
+              - pattern: $APP.$MAP($ROUTE, (..., string $ARG, ...) => $BODY)
+              - pattern: $APP.$MAP($ROUTE, async (..., string $ARG, ...) => $BODY)
+          - metavariable-regex: {metavariable: $MAP, regex: '^Map(Get|Post|Put|Patch|Delete)$'}
+          - focus-metavariable: $ARG
+    pattern-sanitizers:
+      - &numeric
+        patterns:
+          - pattern: $TYPE.$FN(...)
+          - metavariable-regex: {metavariable: $TYPE, regex: '^(int|long|double|decimal|bool|Guid|Int32|Int64|Convert)$'}
+          - metavariable-regex: {metavariable: $FN, regex: '^(Parse|ToInt32|ToInt64|ToBoolean|ToDecimal|ToDouble)$'}
+      - &allow-list-guard
+        patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if ($ALLOWED.Contains($X)) { ... }
+              - pattern-inside: |
+                  if (!$ALLOWED.Contains($X)) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (!$ALLOWED.Contains($X)) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (!$ALLOWED.Contains($X)) return ...;
+                  ...
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new SqlCommand($SQL, ...)
+              - pattern: new SqlDataAdapter($SQL, ...)
+              - pattern: new NpgsqlCommand($SQL, ...)
+              - pattern: new MySqlCommand($SQL, ...)
+              - pattern: new SqliteCommand($SQL, ...)
+              - pattern: new OracleCommand($SQL, ...)
+              - pattern: $CMD.CommandText = $SQL
+              - patterns:
+                  - pattern: $DB.$FN($SQL, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(FromSqlRaw|ExecuteSqlRaw|ExecuteSqlRawAsync|SqlQueryRaw|ExecuteSqlCommand|QueryFirst|QueryFirstOrDefault|QueryFirstOrDefaultAsync|QuerySingle|QuerySingleAsync|ExecuteScalar|ExecuteScalarAsync|ExecuteReader|ExecuteReaderAsync)$'}
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB.Query($SQL, ...)
+                      - pattern: $DB.QueryAsync($SQL, ...)
+                      - pattern: $DB.Execute($SQL, ...)
+                      - pattern: $DB.Query<$T>($SQL, ...)
+                      - pattern: $DB.QueryAsync<$T>($SQL, ...)
+                  - metavariable-regex: {metavariable: $DB, regex: '(?i).*(conn|db|database)'}
+          - focus-metavariable: $SQL
+
+
+  - id: wdr-cs-command-injection
+    languages: [csharp]
+    severity: ERROR
+    message: "Request data selects the program or becomes part of its command line. An attacker can start other programs or add arguments with the rights of the server."
+    metadata:
+      title: "OS command injection through Process.Start"
+      cwe: ["CWE-78"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Start a constant program and add each value through ProcessStartInfo.ArgumentList, never through cmd.exe or a shell."
+      references:
+        - https://cwe.mitre.org/data/definitions/78.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      # A record found by a request value is not itself request data.
+      - &lookup
+        exact: true
+        patterns:
+          - pattern: $REPO.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^((Find|Load|Lookup|First|Single|Query)\w*|Get\w*By\w*)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Process.Start($CMD)
+              - pattern: Process.Start($CMD, ...)
+              - pattern: Process.Start($FILE, $CMD)
+              - pattern: new ProcessStartInfo($CMD, ...)
+              - pattern: new ProcessStartInfo($FILE, $CMD)
+              - pattern: $INFO.Arguments = $CMD
+              - pattern: "new ProcessStartInfo { ..., Arguments = $CMD, ... }"
+              - pattern: "new ProcessStartInfo { ..., FileName = $CMD, ... }"
+          - focus-metavariable: $CMD
+
+
+  - id: wdr-cs-path-traversal
+    languages: [csharp]
+    severity: ERROR
+    message: "Request data selects the path of a file operation. Sequences such as ..\\ or an absolute path let an attacker read or overwrite files outside the intended directory; Path.Combine does not prevent this."
+    metadata:
+      title: "Path traversal in a file operation"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Reduce the name with Path.GetFileName, or resolve it with Path.GetFullPath and check that it starts with the base directory."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - &file-name-only
+        pattern: Path.GetFileName(...)
+      - pattern: Path.GetRandomFileName()
+      - &path-guard
+        patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (!$X.StartsWith(...)) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (!$X.StartsWith(...)) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (!$X.StartsWith(...)) return ...;
+                  ...
+              - pattern-inside: |
+                  if (!$X.StartsWith(...)) throw ...;
+                  ...
+              - pattern-inside: |
+                  if ($X.StartsWith(...)) { ... }
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: File.$FN($PATH, ...)
+                      - pattern: System.IO.File.$FN($PATH, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(Open|OpenRead|OpenWrite|OpenText|Create|Delete|ReadAll\w+|WriteAll\w+|AppendAll\w+|ReadLines)$'}
+              - pattern: new FileStream($PATH, ...)
+              - pattern: new StreamReader($PATH)
+              - pattern: new StreamWriter($PATH, ...)
+              - pattern: PhysicalFile($PATH, ...)
+              - pattern: Directory.Delete($PATH, ...)
+          - pattern-not: new StreamReader($REQ.Body)
+          - focus-metavariable: $PATH
+
+
+  - id: wdr-cs-ssrf
+    languages: [csharp]
+    severity: ERROR
+    message: "Request data controls the destination of an outgoing HTTP request. An attacker can make the server call internal services or a cloud metadata endpoint and read the reply."
+    metadata:
+      title: "Server-side request forgery"
+      cwe: ["CWE-918"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Select the destination from an allow list of hosts, or set HttpClient.BaseAddress and only insert encoded path or query values."
+      references:
+        - https://cwe.mitre.org/data/definitions/918.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - &constant-host
+        patterns:
+          - pattern: $URL
+          - metavariable-regex: {metavariable: $URL, regex: '^(\$?@?"https?://[^/{"]+/|\$"\{[\w.]*([bB]ase|[eE]ndpoint|[uU]pstream|[bB]ackend|[aA]pi)\w*\}/|[\w.]*([bB]ase|[eE]ndpoint|[uU]pstream|[bB]ackend|[aA]pi)\w*\s*\+\s*"/)'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $CLIENT.$FN($URL, ...)
+                  - metavariable-regex: {metavariable: $CLIENT, regex: '(?i).*(client|http)'}
+                  - metavariable-regex: {metavariable: $FN, regex: '^(GetAsync|GetStringAsync|GetStreamAsync|GetByteArrayAsync|PostAsync|PutAsync|PatchAsync|DeleteAsync|DownloadString|DownloadData|DownloadFile)$'}
+              - pattern: WebRequest.Create($URL)
+              - pattern: new HttpRequestMessage($METHOD, $URL)
+          - focus-metavariable: $URL
+
+
+  - id: wdr-cs-xss-response
+    languages: [csharp]
+    severity: ERROR
+    message: "Request data is sent as HTML without encoding. A crafted link runs script in the victim's browser with the victim's session."
+    metadata:
+      title: "Reflected cross-site scripting in an HTTP response"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Render a Razor view, which encodes by default, or encode the value with HtmlEncoder.Default.Encode."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - patterns:
+          - pattern: $LIB.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(Encode|HtmlEncode|UrlEncode|EscapeDataString|Sanitize|Serialize|SerializeObject)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Content($HTML, "=~/text\/html/")
+              - pattern: Results.Content($HTML, "=~/text\/html/", ...)
+              - pattern: Html.Raw($HTML)
+              - pattern: new HtmlString($HTML)
+              - pattern: new MarkupString($HTML)
+              - pattern: Response.Write($HTML)
+          - focus-metavariable: $HTML
+
+
+  - id: wdr-cs-open-redirect
+    languages: [csharp]
+    severity: WARNING
+    message: "Request data decides where the browser is redirected. Attackers use the trusted domain in phishing links and to steal OAuth codes."
+    metadata:
+      title: "Open redirect"
+      cwe: ["CWE-601"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: medium
+      remediation: "Use LocalRedirect(url), or check the value with Url.IsLocalUrl(url) first."
+      references:
+        - https://cwe.mitre.org/data/definitions/601.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - *constant-host
+      - pattern: Uri.EscapeDataString(...)
+      - patterns:
+          - pattern: $URL
+          - metavariable-regex: {metavariable: $URL, regex: '^\$?@?"~?/[^/\\{"]'}
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... Url.IsLocalUrl($X) ...>) { ... }
+              - pattern-inside: |
+                  if (<... Url.IsLocalUrl($X) ...>) return ...;
+              - pattern-inside: |
+                  if (!Url.IsLocalUrl($X)) { ... return ...; }
+                  ...
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Redirect($URL)
+              - pattern: RedirectPermanent($URL)
+              - pattern: Response.Redirect($URL, ...)
+              - pattern: Results.Redirect($URL, ...)
+              - pattern: new RedirectResult($URL, ...)
+          - focus-metavariable: $URL
+
+
+  - id: wdr-cs-code-injection
+    languages: [csharp]
+    severity: ERROR
+    message: "Request data is compiled and run as code. An attacker can run anything in the server process."
+    metadata:
+      title: "Request data compiled as C# code"
+      cwe: ["CWE-94"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Remove the scripting call and map user choices to methods with a switch expression or dictionary."
+      references:
+        - https://cwe.mitre.org/data/definitions/94.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: CSharpScript.EvaluateAsync($CODE, ...)
+              - pattern: CSharpScript.EvaluateAsync<$T>($CODE, ...)
+              - pattern: CSharpScript.RunAsync($CODE, ...)
+              - pattern: CSharpScript.Create($CODE, ...)
+              - pattern: CSharpSyntaxTree.ParseText($CODE, ...)
+          - focus-metavariable: $CODE
+
+
+  - id: wdr-cs-zip-slip
+    languages: [csharp]
+    severity: ERROR
+    message: "The name of an archive entry is used as a write path. An entry called ..\\..\\web.config overwrites files outside the target directory."
+    metadata:
+      title: "Archive entry extracted without path check"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Use ZipFile.ExtractToDirectory, or resolve the target with Path.GetFullPath and check that it starts with the destination directory."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - pattern: $ENTRY.FullName
+    pattern-sanitizers:
+      - *file-name-only
+      - *path-guard
+    pattern-sinks:
+      - patterns:
+          - pattern: $ENTRY.ExtractToFile($PATH, ...)
+          - focus-metavariable: $PATH

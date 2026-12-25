@@ -1,0 +1,9 @@
+[
+  {"finding": {"cvss": 9.8}, "score": 686},
+  {"finding": {"severity": "high"}, "score": 540},
+  {"finding": {"severity": "unknown"}, "score": 200},
+  {"finding": {"cvss": 10, "kev": true, "epss": 1, "package": {"fixedVersion": "2"}, "reachability": "called"}, "score": 1000},
+  {"finding": {"cvss": 5, "epss": 0.5, "package": {"fixedVersion": "2"}, "reachability": "imported"}, "score": 515},
+  {"finding": {"cvss": 5, "package": {"fixedVersion": "2"}, "reachability": "not_called"}, "score": 200},
+  {"finding": {"cvss": 10, "package": {"dev": true}, "reachability": "not_imported"}, "score": 294}
+]

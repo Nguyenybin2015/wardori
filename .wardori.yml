@@ -1,0 +1,14 @@
+version: 1
+fail_on: high
+# Deliberately vulnerable samples and test servers.
+exclude: ["internal/rules/testdata/**", "internal/scanner/testdata/**", "**/*_test.go"]
+ignore:
+  - id: wdr-go-sql-injection
+    path: internal/server/findings.go
+    reason: "Values are bound parameters. The rest of the text comes from constants, a fixed ORDER BY map and integers."
+  - id: wdr-go-sql-injection
+    path: internal/server/overview.go
+    reason: "The scope text holds constants and placeholders only; its values are bound parameters."
+  - id: wdr-go-open-redirect
+    path: internal/server/sso.go
+    reason: "The address passed localPath before it was stored, so it stays on this server."

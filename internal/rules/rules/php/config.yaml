@@ -1,0 +1,210 @@
+rules:
+  - id: wdr-php-xxe
+    languages: [php]
+    severity: ERROR
+    message: "LIBXML_NOENT or LIBXML_DTDLOAD makes libxml expand external entities. An XML document can include local files or call internal services."
+    metadata:
+      title: "XML parser expands external entities"
+      cwe: ["CWE-611"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: high
+      remediation: "Remove the LIBXML_NOENT and LIBXML_DTDLOAD flags and pass LIBXML_NONET."
+      references:
+        - https://cwe.mitre.org/data/definitions/611.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html
+    pattern-either:
+      - pattern: $DOM->loadXML($XML, <... LIBXML_NOENT ...>)
+      - pattern: $DOM->loadXML($XML, <... LIBXML_DTDLOAD ...>)
+      - pattern: $DOM->load($XML, <... LIBXML_NOENT ...>)
+      - pattern: simplexml_load_string($XML, $CLASS, <... LIBXML_NOENT ...>, ...)
+      - pattern: simplexml_load_file($XML, $CLASS, <... LIBXML_NOENT ...>, ...)
+      - pattern: libxml_disable_entity_loader(false)
+
+
+  - id: wdr-php-weak-password-hash
+    languages: [php]
+    severity: ERROR
+    message: "A password is hashed with a general purpose hash. These run billions of times per second on a GPU, so a leaked table is cracked quickly."
+    metadata:
+      title: "Password stored with a fast hash"
+      cwe: ["CWE-916"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use password_hash($password, PASSWORD_DEFAULT) and password_verify."
+      references:
+        - https://cwe.mitre.org/data/definitions/916.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: md5($PASSWORD)
+          - pattern: sha1($PASSWORD)
+          - pattern: hash($ALG, $PASSWORD, ...)
+          - pattern: crypt($PASSWORD, ...)
+      - metavariable-regex: {metavariable: $PASSWORD, regex: '(?i)^.*(password|passwd|pwd|passphrase)\W*$'}
+
+
+  - id: wdr-php-weak-hash
+    languages: [php]
+    severity: INFO
+    message: "MD5 and SHA-1 have practical collision attacks and must not protect signatures or integrity checks."
+    metadata:
+      title: "Broken hash algorithm for a signature"
+      cwe: ["CWE-328"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: MEDIUM
+      severity: low
+      remediation: "Use hash_hmac('sha256', $data, $key), or hash('sha256', $data) when no secret is involved."
+      references:
+        - https://cwe.mitre.org/data/definitions/328.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    pattern-either:
+      - pattern: hash_hmac('=~/^(md4|md5|sha1)$/i', ...)
+      - pattern: hash('=~/^(md4|md5|sha1)$/i', ...)
+      - pattern: openssl_sign($DATA, $SIG, $KEY, OPENSSL_ALGO_SHA1)
+      - pattern: openssl_sign($DATA, $SIG, $KEY, OPENSSL_ALGO_MD5)
+
+
+  - id: wdr-php-weak-cipher
+    languages: [php]
+    severity: ERROR
+    message: "The cipher is broken (DES, RC4, RC2, Blowfish) or uses ECB mode, which shows patterns of the plaintext. Attackers may recover the data."
+    metadata:
+      title: "Weak cipher or ECB mode"
+      cwe: ["CWE-327"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use openssl_encrypt with aes-256-gcm and a new random IV for every message, or sodium_crypto_secretbox."
+      references:
+        - https://cwe.mitre.org/data/definitions/327.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: openssl_encrypt($DATA, $ALG, ...)
+              - pattern: openssl_decrypt($DATA, $ALG, ...)
+          - metavariable-regex: {metavariable: $ALG, regex: '(?i)^.?(des|rc4|rc2|bf|.*-ecb)'}
+      - pattern: mcrypt_encrypt(...)
+
+
+  - id: wdr-php-insecure-random-secret
+    languages: [php]
+    severity: ERROR
+    message: "A security value is produced with rand, mt_rand or uniqid. Their output can be predicted, so an attacker can guess tokens or passwords."
+    metadata:
+      title: "Secret made with a predictable generator"
+      cwe: ["CWE-338"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use bin2hex(random_bytes(32)) or random_int."
+      references:
+        - https://cwe.mitre.org/data/definitions/338.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: $NAME = <... $FN(...) ...>;
+          - pattern: $OBJ->$NAME = <... $FN(...) ...>;
+      - metavariable-regex: {metavariable: $FN, regex: '^(rand|mt_rand|uniqid|lcg_value|str_shuffle)$'}
+      - metavariable-regex: {metavariable: $NAME, regex: '(?i)^\$?\w*(token|secret|password|passwd|session_?id|otp|nonce|csrf|api_?key|salt)$'}
+      - pattern-not: $NAME = <... random_bytes(...) ...>;
+
+
+  - id: wdr-php-tls-verification-disabled
+    languages: [php]
+    severity: ERROR
+    message: "Certificate validation is switched off. Anyone on the network path can impersonate the server and read or change the traffic."
+    metadata:
+      title: "TLS certificate check disabled"
+      cwe: ["CWE-295"]
+      owasp: "A07:2025 - Authentication Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Remove the option. For a private authority set CURLOPT_CAINFO to its certificate bundle."
+      references:
+        - https://cwe.mitre.org/data/definitions/295.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+    pattern-either:
+      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYPEER, false)
+      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYPEER, 0)
+      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYHOST, 0)
+      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYHOST, false)
+      - pattern: "[..., CURLOPT_SSL_VERIFYPEER => false, ...]"
+      - pattern: "new Client([..., 'verify' => false, ...])"
+      - pattern: "['ssl' => [..., 'verify_peer' => false, ...], ...]"
+      - pattern: Http::withoutVerifying()
+
+
+  - id: wdr-php-insecure-cookie
+    languages: [php]
+    severity: WARNING
+    message: "The session cookie is configured without HttpOnly or Secure. Script or a network attacker can then read the session identifier."
+    metadata:
+      title: "Session cookie protection disabled"
+      cwe: ["CWE-1004"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: medium
+      remediation: "Set session.cookie_httponly and session.cookie_secure to 1, and pass 'httponly' => true and 'secure' => true in the cookie options."
+      references:
+        - https://cwe.mitre.org/data/definitions/1004.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    pattern-either:
+      - patterns:
+          - pattern: ini_set('$KEY', $OFF)
+          - metavariable-regex: {metavariable: $KEY, regex: '^session\.cookie_(httponly|secure)$'}
+          - metavariable-regex: {metavariable: $OFF, regex: '^["'']?(0|false|off|FALSE)["'']?$'}
+      - pattern: "session_set_cookie_params([..., 'httponly' => false, ...])"
+      - pattern: "session_set_cookie_params([..., 'secure' => false, ...])"
+      - pattern: "session_start([..., 'cookie_httponly' => false, ...])"
+      - patterns:
+          - pattern-either:
+              - pattern: setcookie($NAME, $VALUE)
+              - pattern: setcookie($NAME, $VALUE, $EXPIRES)
+              - pattern: setcookie($NAME, $VALUE, $EXPIRES, $PATH)
+              - pattern: setcookie($NAME, $VALUE, $EXPIRES, $PATH, $DOMAIN)
+          - metavariable-regex: {metavariable: $NAME, regex: '(?i).*(sess|token|jwt|auth|\bsid\b)'}
+          - metavariable-regex: {metavariable: $EXPIRES, regex: '^(?!\s*\[|.*time\(\)\s*-)'}
+
+
+  - id: wdr-php-cors-reflected-origin
+    languages: [php]
+    severity: ERROR
+    message: "The Origin header is sent back without a check. Together with credentials, any website a logged-in user visits can read private responses."
+    metadata:
+      title: "CORS header copies the request origin"
+      cwe: ["CWE-942"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Compare $_SERVER['HTTP_ORIGIN'] with a list of trusted origins using in_array(..., true) before sending the header."
+      references:
+        - https://cwe.mitre.org/data/definitions/942.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: "header('Access-Control-Allow-Origin: ' . $_SERVER['HTTP_ORIGIN'], ...)"
+          - pattern: 'header("Access-Control-Allow-Origin: {$_SERVER[''HTTP_ORIGIN'']}", ...)'
+      - pattern-not-inside: |
+          if (<... in_array(...) ...>) { ... }
+
+
+  - id: wdr-php-display-errors
+    languages: [php]
+    severity: INFO
+    message: "PHP errors are shown in the page. They reveal file paths, queries and configuration that help an attacker."
+    metadata:
+      title: "Error details shown to visitors"
+      cwe: ["CWE-489"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: low
+      remediation: "Set display_errors to 0 and write errors to a log with log_errors."
+      references:
+        - https://cwe.mitre.org/data/definitions/489.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html
+    patterns:
+      - pattern: ini_set('display_errors', $ON)
+      - metavariable-regex: {metavariable: $ON, regex: '(?i)^["'']?(1|true|on)["'']?$'}

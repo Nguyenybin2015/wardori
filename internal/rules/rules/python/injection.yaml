@@ -1,0 +1,643 @@
+# Data flow rules for Flask, Django (and DRF) and FastAPI.
+rules:
+  - id: wdr-py-sql-injection
+    languages: [python]
+    severity: ERROR
+    message: "Request data is built into the text of a SQL statement. An attacker can change the statement to read, modify or delete any data the database user can reach."
+    metadata:
+      title: "SQL injection in a Python query"
+      cwe: ["CWE-89"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Pass values as parameters, for example cursor.execute('SELECT * FROM t WHERE id = %s', (id,)), or use the ORM. Choose table and column names from a fixed allow list."
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: &request-data
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.$FIELD
+              # Named in full: a view method called get would otherwise shadow
+              # QueryDict.get in the intra-file analysis.
+              - pattern: $REQ.$FIELD.get(...)
+          - metavariable-regex: {metavariable: $REQ, regex: '^(self\.|flask\.)?request$'}
+          - metavariable-regex: {metavariable: $FIELD, regex: '^(args|form|values|json|data|cookies|headers|files|query_string|full_path|GET|POST|body|META|COOKIES|FILES|query_params|path_params)$'}
+      - patterns:
+          - pattern: $REQ.$FN(...)
+          - metavariable-regex: {metavariable: $REQ, regex: '^(self\.|flask\.)?request$'}
+          - metavariable-regex: {metavariable: $FN, regex: '^(get_json|get_data|json|body|form)$'}
+      # Parameters of Flask view functions and FastAPI path operations.
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$VERB("...", ...)
+                  def $F(..., $ARG, ...): ...
+              - pattern: |
+                  @$APP.$VERB("...", ...)
+                  def $F(..., $ARG: $TYPE, ...): ...
+              - pattern: |
+                  @$APP.$VERB("...", ...)
+                  def $F(..., $ARG: $TYPE = $DEFAULT, ...): ...
+              - pattern: |
+                  @$APP.$VERB("...", ...)
+                  async def $F(..., $ARG, ...): ...
+              - pattern: |
+                  @$APP.$VERB("...", ...)
+                  async def $F(..., $ARG: $TYPE, ...): ...
+              - pattern: |
+                  @$APP.$VERB("...", ...)
+                  async def $F(..., $ARG: $TYPE = $DEFAULT, ...): ...
+          - pattern-not: |
+              @$APP.$VERB("...", ...)
+              def $F(..., $ARG: $TYPE = Depends(...), ...): ...
+          - pattern-not: |
+              @$APP.$VERB("...", ...)
+              async def $F(..., $ARG: $TYPE = Depends(...), ...): ...
+          - pattern-not: |
+              @$APP.$VERB("...", ...)
+              def $F(..., $ARG=Depends(...), ...): ...
+          - pattern-not: |
+              @$APP.$VERB("...", ...)
+              async def $F(..., $ARG=Depends(...), ...): ...
+          - metavariable-regex: {metavariable: $VERB, regex: '^(route|get|post|put|patch|delete|api_route)$'}
+          - metavariable-regex: {metavariable: $ARG, regex: '^(?!(self|request|response|db|session|background_tasks)$)'}
+          - focus-metavariable: $ARG
+    pattern-sanitizers:
+      - &numeric
+        patterns:
+          - pattern: $FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(int|float|bool|len|uuid\.UUID|UUID|Decimal|decimal\.Decimal)$'}
+      - &typed-argument
+        patterns:
+          - pattern: $ARG
+          - pattern-either:
+              - pattern-inside: |
+                  def $F(..., $ARG: $TYPE, ...): ...
+              - pattern-inside: |
+                  def $F(..., $ARG: $TYPE = $DEFAULT, ...): ...
+              - pattern-inside: |
+                  async def $F(..., $ARG: $TYPE, ...): ...
+              - pattern-inside: |
+                  async def $F(..., $ARG: $TYPE = $DEFAULT, ...): ...
+          - metavariable-regex: {metavariable: $TYPE, regex: '^(int|float|bool|UUID|uuid\.UUID|date|datetime|Session|AsyncSession)$'}
+      - &typed-route
+        patterns:
+          - pattern: $ARG
+          - pattern-inside: |
+              @$APP.$VERB("$ROUTE", ...)
+              def $F(..., $ARG, ...): ...
+          - metavariable-comparison:
+              metavariable: $ROUTE
+              comparison: re.match('^[^<]*(<(int|float|uuid):[a-zA-Z_]+>[^<]*)+$', str($ROUTE))
+      - &allow-list-guard
+        patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if $X in $ALLOWED:
+                      ...
+              - pattern-inside: |
+                  if $X not in $ALLOWED:
+                      ...
+                      return ...
+                  ...
+              - pattern-inside: |
+                  if $X not in $ALLOWED:
+                      ...
+                      raise ...
+                  ...
+              - pattern-inside: |
+                  if $X not in $ALLOWED:
+                      ...
+                      abort(...)
+                  ...
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CUR.execute($SQL, ...)
+                      - pattern: $CUR.executemany($SQL, ...)
+                  - metavariable-regex: {metavariable: $CUR, regex: '(?i)^(c|.*(cur|cursor|conn|connection|con|db|database|session|engine|tx|trans|transaction)(\(\))?)$'}
+              - pattern: $CUR.executescript($SQL, ...)
+              - pattern: $CONN.exec_driver_sql($SQL, ...)
+              - pattern: sqlalchemy.text($SQL, ...)
+              - pattern: $MODEL.objects.raw($SQL, ...)
+              - pattern: django.db.models.expressions.RawSQL($SQL, ...)
+              - pattern: pandas.read_sql($SQL, ...)
+              - pattern: pandas.read_sql_query($SQL, ...)
+              - pattern: "$QS.extra(..., where=[..., $SQL, ...], ...)"
+          - focus-metavariable: $SQL
+
+
+  - id: wdr-py-command-injection
+    languages: [python]
+    severity: ERROR
+    message: "Request data reaches a shell command line. Shell metacharacters such as ; or $( ) let an attacker run any program with the rights of the server."
+    metadata:
+      title: "OS command injection"
+      cwe: ["CWE-78"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Call subprocess.run([program, arg1, arg2]) with a list and without shell=True. When a shell is unavoidable, quote each value with shlex.quote."
+      references:
+        - https://cwe.mitre.org/data/definitions/78.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *typed-argument
+      - *typed-route
+      - *allow-list-guard
+      # A record found by a request value is not itself request data.
+      - &lookup
+        exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.objects.$FN(...)
+              - pattern: $MODEL.objects. ... .$FN(...)
+              - pattern: $MODEL.query.$FN(...)
+              - pattern: $MODEL.query. ... .$FN(...)
+              - pattern: $SESSION.query(...). ... .$FN(...)
+              - pattern: get_object_or_404(...)
+              - pattern: $DB.get_or_404(...)
+      - pattern: shlex.quote(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.system($CMD)
+              - pattern: os.popen($CMD, ...)
+              - pattern: subprocess.getoutput($CMD, ...)
+              - pattern: subprocess.getstatusoutput($CMD, ...)
+              - pattern: asyncio.create_subprocess_shell($CMD, ...)
+              - pattern: subprocess.$FN($CMD, ..., shell=True, ...)
+              - pattern: subprocess.$FN(["=~/^(/(usr/)?bin/)?(sh|bash|zsh)$/", "-c", $CMD, ...], ...)
+              - pattern: subprocess.$FN([$CMD, ...], ...)
+          - focus-metavariable: $CMD
+
+
+  - id: wdr-py-path-traversal
+    languages: [python]
+    severity: ERROR
+    message: "Request data selects the path of a file operation. Sequences such as ../ or an absolute path let an attacker read or overwrite files outside the intended directory."
+    metadata:
+      title: "Path traversal in a file operation"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Use flask.send_from_directory or werkzeug's safe_join, or resolve the path and check it with Path.is_relative_to(root). Rename uploads with secure_filename."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *typed-argument
+      - *typed-route
+      - *allow-list-guard
+      - *lookup
+      - pattern: os.path.basename(...)
+      - pattern: werkzeug.utils.secure_filename(...)
+      - pattern: secure_filename(...)
+      - pattern: werkzeug.utils.safe_join(...)
+      - pattern: safe_join(...)
+      - pattern: django.utils._os.safe_join(...)
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if not $X.$CHECK(...):
+                      ...
+                      return ...
+                  ...
+              - pattern-inside: |
+                  if not $X.$CHECK(...):
+                      ...
+                      raise ...
+                  ...
+              - pattern-inside: |
+                  if not $X.$CHECK(...):
+                      ...
+                      abort(...)
+                  ...
+              - pattern-inside: |
+                  if $X.$CHECK(...):
+                      ...
+          - metavariable-regex: {metavariable: $CHECK, regex: '^(startswith|is_relative_to)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: open($PATH, ...)
+              - pattern: io.open($PATH, ...)
+              - pattern: os.remove($PATH)
+              - pattern: os.unlink($PATH)
+              - pattern: os.listdir($PATH)
+              - pattern: shutil.rmtree($PATH, ...)
+              - pattern: shutil.copy($PATH, ...)
+              - pattern: flask.send_file($PATH, ...)
+              - pattern: fastapi.responses.FileResponse($PATH, ...)
+              - pattern: $UPLOAD.save(os.path.join(..., $PATH))
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern-either:
+              - pattern: $FILE.read_text(...)
+              - pattern: $FILE.read_bytes(...)
+              - pattern: $FILE.write_text(...)
+              - pattern: $FILE.write_bytes(...)
+          - focus-metavariable: $FILE
+
+
+  - id: wdr-py-ssrf
+    languages: [python]
+    severity: ERROR
+    message: "Request data controls the destination of an outgoing HTTP request. An attacker can make the server call internal services or a cloud metadata endpoint and read the reply."
+    metadata:
+      title: "Server-side request forgery"
+      cwe: ["CWE-918"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Select the destination from an allow list of hosts, or keep scheme and host constant and only insert encoded path or query values. Block private address ranges after DNS resolution."
+      references:
+        - https://cwe.mitre.org/data/definitions/918.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *typed-argument
+      - *typed-route
+      - *allow-list-guard
+      - *lookup
+      - &constant-host
+        patterns:
+          - pattern: $URL
+          - metavariable-regex:
+              metavariable: $URL
+              regex: '^([fFrRbB]{0,2}["'']+https?://[^/{%"'']+/|[fF]["'']+\{((settings\.|config\.|self\.)?[A-Z][A-Z0-9_]*|[\w.]*(base|endpoint|upstream|backend|api)\w*)\}/|((settings\.|config\.|self\.)?[A-Z][A-Z0-9_]*|[\w.]*(base|endpoint|upstream|backend|api)\w*)\s*\+\s*[fF]?["'']+/)'
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.request($METHOD, $URL, ...)
+              - pattern: httpx.request($METHOD, $URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+              - pattern: urllib.request.Request($URL, ...)
+              - pattern: urllib.request.urlretrieve($URL, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: requests.$VERB($URL, ...)
+                      - pattern: requests.$VERB(..., url=$URL, ...)
+                      - pattern: httpx.$VERB($URL, ...)
+                  - metavariable-regex: {metavariable: $VERB, regex: '^(get|post|put|patch|delete|head|options)$'}
+              - patterns:
+                  - pattern: $CLIENT.$VERB($URL, ...)
+                  - pattern-either:
+                      - pattern-inside: |
+                          with $LIB.$CTOR(...) as $CLIENT:
+                              ...
+                      - pattern-inside: |
+                          async with $LIB.$CTOR(...) as $CLIENT:
+                              ...
+                      - pattern-inside: |
+                          $CLIENT = $LIB.$CTOR(...)
+                          ...
+                  - metavariable-regex: {metavariable: $LIB, regex: '^(requests|httpx|aiohttp)$'}
+                  - metavariable-regex: {metavariable: $CTOR, regex: '^(Session|Client|AsyncClient|ClientSession)$'}
+                  - metavariable-regex: {metavariable: $VERB, regex: '^(get|post|put|patch|delete|head|options)$'}
+          - focus-metavariable: $URL
+
+
+  - id: wdr-py-xss-response
+    languages: [python]
+    severity: ERROR
+    message: "Request data is placed in an HTML response without escaping. A crafted link runs script in the victim's browser with the victim's session."
+    metadata:
+      title: "Reflected cross-site scripting in an HTTP response"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Render a template with auto-escaping, or escape the value with markupsafe.escape or django.utils.html.format_html."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *typed-argument
+      - *typed-route
+      - *allow-list-guard
+      - *lookup
+      - patterns:
+          - pattern-either:
+              - pattern: $FN(...)
+              - pattern: $LIB.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(escape|conditional_escape|format_html|strip_tags|clean|dumps|jsonify|quote|urlencode|render|render_template|render_to_string)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.make_response($HTML, ...)
+              - pattern: flask.Markup($HTML)
+              - pattern: markupsafe.Markup($HTML)
+              - pattern: django.utils.safestring.mark_safe($HTML)
+              - pattern: fastapi.responses.HTMLResponse($HTML, ...)
+              - pattern: fastapi.responses.HTMLResponse(..., content=$HTML, ...)
+              - patterns:
+                  - pattern: django.http.HttpResponse($HTML, ...)
+                  - pattern-not: django.http.HttpResponse(..., content_type=$TYPE, ...)
+          - focus-metavariable: $HTML
+      # A string that contains markup and is returned from a Flask view.
+      - patterns:
+          - pattern-inside: |
+              @$APP.$VERB("...", ...)
+              def $F(...): ...
+          - pattern: return $HTML
+          - metavariable-regex: {metavariable: $HTML, regex: '(?s)^[fF]?["''].*<[a-zA-Z]'}
+          - focus-metavariable: $HTML
+
+
+  - id: wdr-py-open-redirect
+    languages: [python]
+    severity: WARNING
+    message: "Request data decides where the browser is redirected. Attackers use the trusted domain in phishing links and to steal OAuth codes."
+    metadata:
+      title: "Open redirect"
+      cwe: ["CWE-601"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: medium
+      remediation: "Redirect to named routes with url_for or reverse. For a next parameter call django.utils.http.url_has_allowed_host_and_scheme, or accept only values from an allow list."
+      references:
+        - https://cwe.mitre.org/data/definitions/601.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *typed-argument
+      - *typed-route
+      - *allow-list-guard
+      - *lookup
+      - *constant-host
+      - pattern: flask.url_for(...)
+      - pattern: django.urls.reverse(...)
+      - pattern: urllib.parse.quote(...)
+      - pattern: urllib.parse.urlencode(...)
+      - patterns:
+          - pattern: $URL
+          - metavariable-regex: {metavariable: $URL, regex: '^[fF]?["'']+/[^/\\"''{%]'}
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if <... $CHECK($X, ...) ...>:
+                      ...
+              - pattern-inside: |
+                  if not $CHECK($X, ...):
+                      ...
+                      return ...
+                  ...
+              - pattern-inside: |
+                  if not $CHECK($X, ...):
+                      ...
+                      $X = ...
+                  ...
+          - metavariable-regex: {metavariable: $CHECK, regex: '(?i)^(.*\.)?(url_has_allowed_host_and_scheme|is_safe_url|is_safe_\w+|is_valid_\w*url)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.redirect($URL, ...)
+              - pattern: django.shortcuts.redirect($URL, ...)
+              - pattern: django.http.HttpResponseRedirect($URL, ...)
+              - pattern: fastapi.responses.RedirectResponse($URL, ...)
+              - pattern: fastapi.responses.RedirectResponse(..., url=$URL, ...)
+          - focus-metavariable: $URL
+
+
+  - id: wdr-py-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: "Request data is passed to a deserializer that can construct any Python object. A crafted payload runs code in the server process."
+    metadata:
+      title: "Unsafe deserialization of request data"
+      cwe: ["CWE-502"]
+      owasp: "A08:2025 - Software or Data Integrity Failures"
+      confidence: HIGH
+      severity: critical
+      remediation: "Exchange data as JSON and validate it with a schema. For trusted round trips sign the data and verify the signature before loading it."
+      references:
+        - https://cwe.mitre.org/data/definitions/502.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: pickle.loads($DATA, ...)
+              - pattern: pickle.load($DATA, ...)
+              - pattern: cPickle.loads($DATA, ...)
+              - pattern: dill.loads($DATA, ...)
+              - pattern: cloudpickle.loads($DATA, ...)
+              - pattern: marshal.loads($DATA, ...)
+              - pattern: jsonpickle.decode($DATA, ...)
+              - pattern: shelve.open($DATA, ...)
+          - focus-metavariable: $DATA
+
+
+  - id: wdr-py-code-injection
+    languages: [python]
+    severity: ERROR
+    message: "Request data is evaluated as Python code. An attacker can run any code in the server process."
+    metadata:
+      title: "Request data evaluated as Python"
+      cwe: ["CWE-95"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Remove the dynamic evaluation. Parse literals with ast.literal_eval or json.loads, and map user choices to functions through a dictionary."
+      references:
+        - https://cwe.mitre.org/data/definitions/95.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *typed-argument
+      - *typed-route
+      - *allow-list-guard
+      - *lookup
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE, ...)
+              - pattern: exec($CODE, ...)
+              - pattern: compile($CODE, ...)
+              - pattern: importlib.import_module($CODE, ...)
+          - focus-metavariable: $CODE
+
+
+  - id: wdr-py-template-injection
+    languages: [python]
+    severity: ERROR
+    message: "Request data becomes part of the template source. Jinja expressions such as {{ ... }} can reach Python internals and run code on the server."
+    metadata:
+      title: "Server-side template injection"
+      cwe: ["CWE-1336"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Keep the template text constant and pass values as variables, for example render_template_string('Hello {{ name }}', name=name)."
+      references:
+        - https://cwe.mitre.org/data/definitions/1336.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *typed-argument
+      - *typed-route
+      - *allow-list-guard
+      - *lookup
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.render_template_string($TPL, ...)
+              - pattern: jinja2.Template($TPL, ...)
+              - pattern: $ENV.from_string($TPL, ...)
+              - pattern: django.template.Template($TPL, ...)
+              - pattern: mako.template.Template($TPL, ...)
+          - focus-metavariable: $TPL
+
+
+  - id: wdr-py-nosql-injection
+    languages: [python]
+    severity: ERROR
+    message: "A JSON request value is used as a MongoDB filter without fixing its type. A client can send an object such as {\"$ne\":null} and bypass the condition, for example a password check."
+    metadata:
+      title: "NoSQL injection in a MongoDB filter"
+      cwe: ["CWE-943"]
+      owasp: "A05:2025 - Injection"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Convert each value with str(value) or validate the body with a schema before the query, and never pass the whole request body as the filter."
+      references:
+        - https://cwe.mitre.org/data/definitions/943.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - pattern: request.json
+      - pattern: request.get_json(...)
+      - pattern: request.data
+      - pattern: json.loads(request.body)
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - pattern: str(...)
+      - pattern: ObjectId(...)
+      - pattern: bson.ObjectId(...)
+      - pattern: "{\"$eq\": ...}"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $COLL.find_one($FILTER, ...)
+              - pattern: $COLL.find($FILTER, ...)
+              - pattern: $COLL.find_one_and_update($FILTER, ...)
+              - pattern: $COLL.update_one($FILTER, ...)
+              - pattern: $COLL.update_many($FILTER, ...)
+              - pattern: $COLL.delete_one($FILTER, ...)
+              - pattern: $COLL.delete_many($FILTER, ...)
+              - pattern: $COLL.count_documents($FILTER, ...)
+          # str.find also exists, so ask for a dict or a whole body.
+          - metavariable-regex: {metavariable: $FILTER, regex: '^(\{|request\.|dict\(|\w*(filter|query|body|data|payload)\w*$)'}
+          - focus-metavariable: $FILTER
+
+
+  - id: wdr-py-xxe
+    languages: [python]
+    severity: ERROR
+    message: "The lxml parser is told to resolve entities, load a DTD or use the network. An XML document can then include local files or call internal services."
+    metadata:
+      title: "XML parser resolves external entities"
+      cwe: ["CWE-611"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Create the parser with etree.XMLParser(resolve_entities=False, no_network=True), or parse with defusedxml."
+      references:
+        - https://cwe.mitre.org/data/definitions/611.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html
+    pattern-either:
+      - pattern: lxml.etree.XMLParser(..., resolve_entities=True, ...)
+      - pattern: lxml.etree.XMLParser(..., no_network=False, ...)
+      - pattern: lxml.etree.XMLParser(..., load_dtd=True, ...)
+      - pattern: $PARSER.setFeature(xml.sax.handler.feature_external_ges, True)

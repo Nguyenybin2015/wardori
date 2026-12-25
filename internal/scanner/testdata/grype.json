@@ -1,0 +1,261 @@
+{
+ "matches": [
+  {
+   "vulnerability": {
+    "id": "CVE-2026-140044",
+    "dataSource": "https://security.alpinelinux.org/vuln/CVE-2026-140044",
+    "namespace": "alpine:distro:alpine:3.24",
+    "severity": "High",
+    "urls": [],
+    "cvss": [
+     {
+      "source": "help@fluidattacks.com",
+      "type": "Secondary",
+      "version": "4.0",
+      "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+      "metrics": {
+       "baseScore": 8.7
+      },
+      "vendorMetadata": {}
+     }
+    ],
+    "epss": [
+     {
+      "cve": "CVE-2026-140044",
+      "epss": 0.00726,
+      "percentile": 0.55988,
+      "date": "2026-12-23"
+     }
+    ],
+    "cwes": [
+     {
+      "cve": "CVE-2026-140044",
+      "cwe": "CWE-552",
+      "source": "help@fluidattacks.com",
+      "type": "Secondary"
+     }
+    ],
+    "fix": {
+     "versions": [
+      "1.37.0-r32"
+     ],
+     "state": "fixed",
+     "available": [
+      {
+       "version": "1.37.0-r32",
+       "date": "2026-12-02",
+       "kind": "first-observed"
+      }
+     ]
+    },
+    "advisories": [],
+    "risk": 0.58806
+   },
+   "relatedVulnerabilities": [
+    {
+     "id": "CVE-2026-140044",
+     "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2026-140044",
+     "namespace": "nvd:cpe",
+     "severity": "High",
+     "urls": [
+      "https://fluidattacks.com/advisories/pulp",
+      "https://gitlab.alpinelinux.org/alpine/aports/-/blob/06463674236653aa3ba0795479b04675c29e668c/main/busybox/httpd.initd",
+      "https://gitlab.alpinelinux.org/alpine/aports/-/commit/670c4c332e98ff2e88db95867c088c82161d1cf5"
+     ],
+     "description": "Alpine Linux busybox-extras-openrc 1.38.0-r8 starts BusyBox httpd without an explicit document root or reduced-privilege user when HTTPD_OPTS is unset. In the validated standard OpenRC boot path, the ",
+     "cvss": [
+      {
+       "source": "help@fluidattacks.com",
+       "type": "Secondary",
+       "version": "4.0",
+       "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+       "metrics": {
+        "baseScore": 8.7
+       },
+       "vendorMetadata": {}
+      }
+     ],
+     "epss": [
+      {
+       "cve": "CVE-2026-140044",
+       "epss": 0.00726,
+       "percentile": 0.55988,
+       "date": "2026-12-23"
+      }
+     ],
+     "cwes": [
+      {
+       "cve": "CVE-2026-140044",
+       "cwe": "CWE-552",
+       "source": "help@fluidattacks.com",
+       "type": "Secondary"
+      }
+     ]
+    }
+   ],
+   "artifact": {
+    "id": "fef07e9c95ea2bda",
+    "name": "busybox",
+    "version": "1.37.0-r31",
+    "type": "apk",
+    "architecture": "x86_64",
+    "locations": [
+     {
+      "path": "/lib/apk/db/installed",
+      "layerID": "sha256:75c137aedfb2760f88629236cb7b797630aed0c3d91d626d1d1bb694878fc2ba",
+      "accessPath": "/lib/apk/db/installed",
+      "annotations": {
+       "evidence": "primary"
+      }
+     }
+    ],
+    "language": "",
+    "licenses": [
+     "GPL-2.0-only"
+    ],
+    "cpes": [
+     "cpe:2.3:a:busybox:busybox:1.37.0-r31:*:*:*:*:*:*:*"
+    ],
+    "purl": "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=alpine-3.24.3",
+    "upstreams": [
+     {
+      "name": "busybox"
+     }
+    ],
+    "metadataType": "ApkMetadata"
+   }
+  },
+  {
+   "vulnerability": {
+    "id": "CVE-2026-140044",
+    "dataSource": "https://security.alpinelinux.org/vuln/CVE-2026-140044",
+    "namespace": "alpine:distro:alpine:3.24",
+    "severity": "High",
+    "urls": [],
+    "cvss": [
+     {
+      "source": "help@fluidattacks.com",
+      "type": "Secondary",
+      "version": "4.0",
+      "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+      "metrics": {
+       "baseScore": 8.7
+      },
+      "vendorMetadata": {}
+     }
+    ],
+    "epss": [
+     {
+      "cve": "CVE-2026-140044",
+      "epss": 0.00726,
+      "percentile": 0.55988,
+      "date": "2026-12-23"
+     }
+    ],
+    "cwes": [
+     {
+      "cve": "CVE-2026-140044",
+      "cwe": "CWE-552",
+      "source": "help@fluidattacks.com",
+      "type": "Secondary"
+     }
+    ],
+    "fix": {
+     "versions": [
+      "1.37.0-r32"
+     ],
+     "state": "fixed",
+     "available": [
+      {
+       "version": "1.37.0-r32",
+       "date": "2026-12-02",
+       "kind": "first-observed"
+      }
+     ]
+    },
+    "advisories": [],
+    "risk": 0.58806
+   },
+   "relatedVulnerabilities": [
+    {
+     "id": "CVE-2026-140044",
+     "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2026-140044",
+     "namespace": "nvd:cpe",
+     "severity": "High",
+     "urls": [
+      "https://fluidattacks.com/advisories/pulp",
+      "https://gitlab.alpinelinux.org/alpine/aports/-/blob/06463674236653aa3ba0795479b04675c29e668c/main/busybox/httpd.initd",
+      "https://gitlab.alpinelinux.org/alpine/aports/-/commit/670c4c332e98ff2e88db95867c088c82161d1cf5"
+     ],
+     "description": "Alpine Linux busybox-extras-openrc 1.38.0-r8 starts BusyBox httpd without an explicit document root or reduced-privilege user when HTTPD_OPTS is unset. In the validated standard OpenRC boot path, the ",
+     "cvss": [
+      {
+       "source": "help@fluidattacks.com",
+       "type": "Secondary",
+       "version": "4.0",
+       "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+       "metrics": {
+        "baseScore": 8.7
+       },
+       "vendorMetadata": {}
+      }
+     ],
+     "epss": [
+      {
+       "cve": "CVE-2026-140044",
+       "epss": 0.00726,
+       "percentile": 0.55988,
+       "date": "2026-12-23"
+      }
+     ],
+     "cwes": [
+      {
+       "cve": "CVE-2026-140044",
+       "cwe": "CWE-552",
+       "source": "help@fluidattacks.com",
+       "type": "Secondary"
+      }
+     ]
+    }
+   ],
+   "artifact": {
+    "id": "915155597fcdee9a",
+    "name": "busybox-binsh",
+    "version": "1.37.0-r31",
+    "type": "apk",
+    "architecture": "x86_64",
+    "locations": [
+     {
+      "path": "/lib/apk/db/installed",
+      "layerID": "sha256:75c137aedfb2760f88629236cb7b797630aed0c3d91d626d1d1bb694878fc2ba",
+      "accessPath": "/lib/apk/db/installed",
+      "annotations": {
+       "evidence": "primary"
+      }
+     }
+    ],
+    "language": "",
+    "licenses": [
+     "GPL-2.0-only"
+    ],
+    "cpes": [
+     "cpe:2.3:a:busybox-binsh:busybox-binsh:1.37.0-r31:*:*:*:*:*:*:*",
+     "cpe:2.3:a:busybox-binsh:busybox_binsh:1.37.0-r31:*:*:*:*:*:*:*",
+     "cpe:2.3:a:busybox_binsh:busybox-binsh:1.37.0-r31:*:*:*:*:*:*:*"
+    ],
+    "purl": "pkg:apk/alpine/busybox-binsh@1.37.0-r31?arch=x86_64&distro=alpine-3.24.3&upstream=busybox",
+    "upstreams": [
+     {
+      "name": "busybox"
+     }
+    ],
+    "metadataType": "ApkMetadata"
+   }
+  }
+ ],
+ "distro": {
+  "name": "alpine",
+  "version": "3.24.3",
+  "idLike": []
+ }
+}

@@ -1,0 +1,160 @@
+{
+ "version": "2.2.0",
+ "results": [
+  {
+   "check_id": "wardori.python.shell-true",
+   "path": "/scan/target/app.py",
+   "start": {
+    "line": 4,
+    "col": 5,
+    "offset": 37
+   },
+   "end": {
+    "line": 4,
+    "col": 37,
+    "offset": 69
+   },
+   "extra": {
+    "metavars": {},
+    "message": "Command run through a shell.",
+    "metadata": {
+     "title": "Shell injection",
+     "cwe": [
+      "CWE-78: OS Command Injection"
+     ],
+     "confidence": "HIGH",
+     "remediation": "Pass a list.",
+     "references": [
+      "https://example.com/x"
+     ]
+    },
+    "severity": "ERROR",
+    "fingerprint": "130baa22ccec51fd39567d6c8e50908f00ed2390842298daa68a641e455f1978f3a96edcafaca7de807c2b90d29f3b018be80148bb40b05f69e4b79cb6a4fedf_0",
+    "lines": "    subprocess.call(cmd, shell=True)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "engine_kind": "Opengrep"
+   }
+  },
+  {
+   "check_id": "wardori.python.shell-true",
+   "path": "/scan/target/app.py",
+   "start": {
+    "line": 5,
+    "col": 5,
+    "offset": 74
+   },
+   "end": {
+    "line": 5,
+    "col": 37,
+    "offset": 106
+   },
+   "extra": {
+    "metavars": {},
+    "message": "Command run through a shell.",
+    "metadata": {
+     "title": "Shell injection",
+     "cwe": [
+      "CWE-78: OS Command Injection"
+     ],
+     "confidence": "HIGH",
+     "remediation": "Pass a list.",
+     "references": [
+      "https://example.com/x"
+     ]
+    },
+    "severity": "ERROR",
+    "fingerprint": "130baa22ccec51fd39567d6c8e50908f00ed2390842298daa68a641e455f1978f3a96edcafaca7de807c2b90d29f3b018be80148bb40b05f69e4b79cb6a4fedf_1",
+    "lines": "    subprocess.call(cmd, shell=True)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "engine_kind": "Opengrep"
+   }
+  },
+  {
+   "check_id": "wardori.python.shell-true",
+   "path": "/scan/target/app.py",
+   "start": {
+    "line": 6,
+    "col": 5,
+    "offset": 111
+   },
+   "end": {
+    "line": 6,
+    "col": 37,
+    "offset": 143
+   },
+   "extra": {
+    "metavars": {},
+    "message": "Command run through a shell.",
+    "metadata": {
+     "title": "Shell injection",
+     "cwe": [
+      "CWE-78: OS Command Injection"
+     ],
+     "confidence": "HIGH",
+     "remediation": "Pass a list.",
+     "references": [
+      "https://example.com/x"
+     ]
+    },
+    "severity": "ERROR",
+    "fingerprint": "130baa22ccec51fd39567d6c8e50908f00ed2390842298daa68a641e455f1978f3a96edcafaca7de807c2b90d29f3b018be80148bb40b05f69e4b79cb6a4fedf_2",
+    "lines": "    subprocess.call(cmd, shell=True)  # nosem",
+    "is_ignored": true,
+    "validation_state": "NO_VALIDATOR",
+    "engine_kind": "Opengrep"
+   }
+  }
+ ],
+ "errors": [
+  {
+   "code": 3,
+   "level": "warn",
+   "type": [
+    "PartialParsing",
+    [
+     {
+      "path": "/scan/target/c.py",
+      "start": {
+       "line": 1,
+       "col": 1,
+       "offset": 0
+      },
+      "end": {
+       "line": 1,
+       "col": 3,
+       "offset": 2
+      }
+     }
+    ]
+   ],
+   "message": "Syntax error at line /scan/target/c.py:1:\n `\ufffd\ufffd` was unexpected",
+   "path": "/scan/target/c.py",
+   "spans": [
+    {
+     "file": "/scan/target/c.py",
+     "start": {
+      "line": 1,
+      "col": 1,
+      "offset": 0
+     },
+     "end": {
+      "line": 1,
+      "col": 3,
+      "offset": 2
+     }
+    }
+   ]
+  }
+ ],
+ "paths": {
+  "scanned": [
+   "/scan/target/b.js",
+   "/scan/target/c.py",
+   "/scan/target/dist/d.py"
+  ]
+ },
+ "interfile_languages_used": [],
+ "skipped_rules": []
+}

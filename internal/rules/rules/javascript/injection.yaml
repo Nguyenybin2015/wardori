@@ -1,0 +1,653 @@
+# Data flow rules for Node.js servers (Express, Koa, Fastify, Nest, Next).
+# Sources, guards and constant-prefix sanitizers are shared through YAML anchors.
+rules:
+  - id: wdr-js-sql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Request data is built into the text of a SQL statement. An attacker can change the statement to read, modify or delete any data the database user can reach."
+    metadata:
+      title: "SQL injection in a Node.js query"
+      cwe: ["CWE-89"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Keep the SQL text constant and pass values separately, for example db.query('SELECT * FROM users WHERE id = $1', [id]). Choose table or column names from a fixed allow list."
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: &request-data
+      - patterns:
+          - pattern: $REQ.$FIELD
+          - metavariable-regex: {metavariable: $REQ, regex: '^((ctx|context|this)\.)?(req|request)$|^ctx$'}
+          - metavariable-regex: {metavariable: $FIELD, regex: '^(query|body|params|cookies|headers|rawBody|originalUrl)$'}
+      # Destructuring a cast expression loses the flow, so name the variables here.
+      - patterns:
+          - pattern: $VAR
+          - pattern-inside: |
+              const {..., $VAR, ...} = $REQ.$FIELD as $TYPE;
+              ...
+          - metavariable-regex: {metavariable: $REQ, regex: '^(req|request)$'}
+          - metavariable-regex: {metavariable: $FIELD, regex: '^(query|body|params|cookies|headers)$'}
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex: {metavariable: $REQ, regex: '^(req|request)(\.nextUrl\.searchParams)?$'}
+          - metavariable-regex: {metavariable: $GET, regex: '^(get|header|param|json|formData)$'}
+      - patterns:
+          - pattern-either:
+              - pattern: "function $M(..., @Query(...) $ARG: $TYPE, ...) { ... }"
+              - pattern: "function $M(..., @Param(...) $ARG: $TYPE, ...) { ... }"
+              - pattern: "function $M(..., @Body(...) $ARG: $TYPE, ...) { ... }"
+              - pattern: "function $M(..., @Headers(...) $ARG: $TYPE, ...) { ... }"
+          - metavariable-regex: {metavariable: $TYPE, regex: '^(?!number|boolean)'}
+          - focus-metavariable: $ARG
+    pattern-sanitizers:
+      - &numeric
+        patterns:
+          - pattern: $FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(parseInt|parseFloat|Number|Boolean|BigInt|Number\.parseInt|Number\.parseFloat)$'}
+      - &allow-list-guard
+        patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $ALLOWED.includes($X) ...>) { ... }
+              - pattern-inside: |
+                  if (<... $ALLOWED.has($X) ...>) { ... }
+              - pattern-inside: |
+                  if (<... !$ALLOWED.includes($X) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$ALLOWED.has($X) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$ALLOWED.includes($X) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$ALLOWED.has($X) ...>) { ... throw ...; }
+                  ...
+      - patterns:
+          - pattern: $DB.$ESC(...)
+          - metavariable-regex: {metavariable: $ESC, regex: '^(escape|escapeId|escapeIdentifier|escapeLiteral)$'}
+      - patterns:
+          - pattern: $TAGGED
+          - metavariable-regex: {metavariable: $TAGGED, regex: '^(\w+\.)?(sql|SQL)`'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($SQL, ...)
+              - pattern: $DB.raw($SQL, ...)
+              - pattern: $DB.whereRaw($SQL, ...)
+              - pattern: $DB.orderByRaw($SQL, ...)
+              - pattern: $DB.$queryRawUnsafe($SQL, ...)
+              - pattern: $DB.$executeRawUnsafe($SQL, ...)
+              - pattern: "$DB.query({..., text: $SQL, ...}, ...)"
+              - pattern: "$DB.query({..., sql: $SQL, ...}, ...)"
+              - patterns:
+                  - pattern-either:
+                      - pattern: $HANDLE.all($SQL, ...)
+                      - pattern: $HANDLE.get($SQL, ...)
+                      - pattern: $HANDLE.run($SQL, ...)
+                      - pattern: $HANDLE.exec($SQL, ...)
+                      - pattern: $HANDLE.each($SQL, ...)
+                      - pattern: $HANDLE.prepare($SQL, ...)
+                  - metavariable-regex: {metavariable: $HANDLE, regex: '(?i)^(.*\.)?(db|sqlite|database|conn|connection)$'}
+          - metavariable-regex: {metavariable: $SQL, regex: '^(?!\s*\{)'}
+          - focus-metavariable: $SQL
+      - patterns:
+          - pattern: $DB.execute($SQL, ...)
+          - metavariable-regex: {metavariable: $DB, regex: '(?i).*(db|pool|conn|connection|client|database|mysql|sql|tx|trx)$'}
+          - metavariable-regex: {metavariable: $SQL, regex: '^(?!\s*\{)'}
+          - focus-metavariable: $SQL
+
+
+  - id: wdr-js-command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Request data reaches a shell command line. Shell metacharacters such as ; or $( ) let an attacker run any program with the rights of the server."
+    metadata:
+      title: "OS command injection through child_process"
+      cwe: ["CWE-78"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Call execFile or spawn with a fixed program and an argument array, without shell: true, and validate each argument against an allow list."
+      references:
+        - https://cwe.mitre.org/data/definitions/78.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      # A record found by a request value is not itself request data.
+      - &lookup
+        exact: true
+        patterns:
+          - pattern: $CALL
+          - metavariable-regex: {metavariable: $CALL, regex: '^await (?!(req|request)\.|\w+\((req|request)\.)'}
+      - patterns:
+          - pattern: $QUOTE(...)
+          - metavariable-regex: {metavariable: $QUOTE, regex: '^(quote|shellQuote|shellescape|shellQuote\.quote|shellEscape)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern: $FN($CMD, ...)
+          - metavariable-regex: {metavariable: $FN, regex: '^((child_process|cp|childProcess|shell|shelljs|require\(.child_process.\))\.)?(exec|execSync|execAsync|execPromise|execaCommand)$'}
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern: $FN($CMD, ...)
+          - metavariable-regex: {metavariable: $FN, regex: '^((child_process|cp|childProcess)\.)?(spawn|spawnSync|execFile|execFileSync)$'}
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern: "$FN($PROG, $CMD, {..., shell: true, ...})"
+          - metavariable-regex: {metavariable: $FN, regex: '^((child_process|cp|childProcess)\.)?(spawn|spawnSync|execFile|execFileSync)$'}
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern: $FN($SHELL, [..., $CMD], ...)
+          - metavariable-regex: {metavariable: $FN, regex: '^((child_process|cp|childProcess)\.)?(spawn|spawnSync|execFile|execFileSync)$'}
+          - metavariable-regex: {metavariable: $SHELL, regex: '^.?(/(usr/)?bin/)?(sh|bash|zsh|cmd|cmd\.exe|powershell|pwsh).?$'}
+          - focus-metavariable: $CMD
+
+
+  - id: wdr-js-path-traversal
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Request data selects the path of a file operation. Sequences such as ../ let an attacker read or overwrite files outside the intended directory."
+    metadata:
+      title: "Path traversal in a file operation"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Resolve the path with path.resolve(root, name) and reject it unless it starts with root + path.sep, or reduce the name with path.basename. For downloads use res.sendFile(name, {root})."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - pattern: path.basename(...)
+      - pattern: sanitizeFilename(...)
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $X.startsWith(...) ...>) { ... }
+              - pattern-inside: |
+                  if (<... !$X.startsWith(...) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.startsWith(...) ...>) { ... throw ...; }
+                  ...
+    pattern-sinks:
+      - patterns:
+          - pattern: $FN($PATH, ...)
+          - metavariable-regex: {metavariable: $FN, regex: '^((fs|fsp|fse|fsPromises|fs\.promises)\.)?(readFile|readFileSync|writeFile|writeFileSync|appendFile|appendFileSync|createReadStream|createWriteStream|unlink|unlinkSync|readdir|readdirSync|rmSync|rmdir|copyFile|copyFileSync)$'}
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.sendFile($PATH, ...)
+              - pattern: $RES.download($PATH, ...)
+          - pattern-not: "$RES.sendFile($PATH, {..., root: $ROOT, ...}, ...)"
+          - pattern-not: "$RES.download($PATH, $NAME, {..., root: $ROOT, ...}, ...)"
+          - focus-metavariable: $PATH
+
+
+  - id: wdr-js-ssrf
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Request data controls the destination of an outgoing HTTP request. An attacker can make the server call internal services or a cloud metadata endpoint and read the reply."
+    metadata:
+      title: "Server-side request forgery"
+      cwe: ["CWE-918"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Select the destination from an allow list of hosts, or keep scheme and host constant and only insert encoded path or query values. Block private address ranges after DNS resolution."
+      references:
+        - https://cwe.mitre.org/data/definitions/918.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - &constant-host
+        patterns:
+          - pattern: $URL
+          - metavariable-regex:
+              metavariable: $URL
+              regex: '^([`"'']https?://[^/$`"'']+/|`\$\{(process\.env\.\w+|[A-Z][A-Z0-9_]*|(this\.|config\.)[\w.]+|[\w.]*([bB]ase|[eE]ndpoint|[uU]pstream|[bB]ackend|[aA]pi)\w*)\}/|(process\.env\.\w+|[A-Z][A-Z0-9_]*|[\w.]*([bB]ase|[eE]ndpoint|[uU]pstream|[bB]ackend|[aA]pi)\w*)\s*\+\s*[`"'']/)'
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios($URL, ...)
+              - pattern: "axios({..., url: $URL, ...})"
+              - pattern: got($URL, ...)
+              - pattern: needle($METHOD, $URL, ...)
+              - patterns:
+                  - pattern: $CLIENT.$VERB($URL, ...)
+                  - metavariable-regex: {metavariable: $CLIENT, regex: '^(axios|got|needle|superagent|http|https|undici|ky|nodeFetch)$'}
+                  - metavariable-regex: {metavariable: $VERB, regex: '^(get|post|put|patch|delete|head|request|stream|fetch)$'}
+          - focus-metavariable: $URL
+
+
+  - id: wdr-js-xss-response
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Request data is written to an HTML response without encoding. A crafted link runs script in the victim's browser with the victim's session."
+    metadata:
+      title: "Reflected cross-site scripting in an HTTP response"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Render through a template engine that escapes by default, encode the value with an HTML escaping function, or answer with res.json."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - &html-escape
+        patterns:
+          - pattern-either:
+              - pattern: $ESC(...)
+              - pattern: $LIB.$ESC(...)
+          - metavariable-regex: {metavariable: $ESC, regex: '^(escape|escapeHtml|escapeHTML|encode|sanitize|sanitizeHtml|encodeURIComponent|stringify|render|renderToString)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.send($HTML)
+              - pattern: $RES.write($HTML, ...)
+              - pattern: $RES.end($HTML, ...)
+              - pattern: $RES.status(...).send($HTML)
+          - metavariable-regex: {metavariable: $RES, regex: '^(res|resp|response|reply)$'}
+          # Objects are serialised as JSON by Express.
+          - metavariable-regex: {metavariable: $HTML, regex: '^(?!\s*[{\[]|\w+\.(body|query|params|headers)$)'}
+          - focus-metavariable: $HTML
+          - pattern-not-inside: |
+              $RES.type("=~/text\/plain|txt|json/");
+              ...
+
+
+  - id: wdr-js-open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Request data decides where the browser is redirected. Attackers use the trusted domain in phishing links and to steal OAuth codes."
+    metadata:
+      title: "Open redirect"
+      cwe: ["CWE-601"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: medium
+      remediation: "Redirect only to paths taken from an allow list, or prefix the value with a constant host and path."
+      references:
+        - https://cwe.mitre.org/data/definitions/601.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - *constant-host
+      - patterns:
+          - pattern: $URL
+          - metavariable-regex: {metavariable: $URL, regex: '^[`"'']/[^/\\$`"'']'}
+      - pattern: encodeURIComponent(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.redirect($URL)
+              - pattern: $RES.redirect($CODE, $URL)
+              - pattern: $RES.location($URL)
+              - pattern: $RES.setHeader("Location", $URL)
+              - pattern: NextResponse.redirect($URL, ...)
+          - focus-metavariable: $URL
+
+
+  - id: wdr-js-code-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Request data is evaluated as JavaScript. An attacker can run any code in the server process."
+    metadata:
+      title: "Request data evaluated as JavaScript"
+      cwe: ["CWE-95"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Remove the dynamic evaluation. Parse data with JSON.parse, and map user choices to functions through a fixed lookup table."
+      references:
+        - https://cwe.mitre.org/data/definitions/95.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - pattern: JSON.stringify(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE)
+              - pattern: new Function(..., $CODE)
+              - pattern: Function(..., $CODE)
+              - pattern: vm.runInNewContext($CODE, ...)
+              - pattern: vm.runInThisContext($CODE, ...)
+              - pattern: vm.runInContext($CODE, ...)
+              - pattern: new vm.Script($CODE, ...)
+          - focus-metavariable: $CODE
+
+
+  - id: wdr-js-nosql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "A request value is used as a MongoDB filter without fixing its type. A client can send an object such as {\"$ne\":null} instead of a string and bypass the condition, for example a password check."
+    metadata:
+      title: "NoSQL injection in a MongoDB filter"
+      cwe: ["CWE-943"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Convert the value with String(value) or validate its type with a schema before the query, compare with {$eq: value}, and never pass a request object as the filter."
+      references:
+        - https://cwe.mitre.org/data/definitions/943.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$FIELD
+          - metavariable-regex: {metavariable: $REQ, regex: '^(req|request)$'}
+          - metavariable-regex: {metavariable: $FIELD, regex: '^(query|body)$'}
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - patterns:
+          - pattern-either:
+              - pattern: $FN(...)
+              - pattern: $LIB.$FN(...)
+              - pattern: $LIB.Types.$FN(...)
+              - pattern: new $FN(...)
+              - pattern: new $LIB.Types.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(String|ObjectId|sanitize|parse|validate|hash|hashSync)$'}
+      - pattern: $X.toString()
+      - pattern: "`...`"
+      - pattern: "{$eq: ...}"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $MODEL.findOne($FILTER, ...)
+              - pattern: $MODEL.find($FILTER, ...)
+              - pattern: $MODEL.findOneAndUpdate($FILTER, ...)
+              - pattern: $MODEL.findOneAndDelete($FILTER, ...)
+              - pattern: $MODEL.updateOne($FILTER, ...)
+              - pattern: $MODEL.updateMany($FILTER, ...)
+              - pattern: $MODEL.deleteOne($FILTER, ...)
+              - pattern: $MODEL.deleteMany($FILTER, ...)
+              - pattern: $MODEL.countDocuments($FILTER, ...)
+          # {where: ...} is the Sequelize/Prisma call shape, an arrow is Array.find.
+          - metavariable-regex: {metavariable: $FILTER, regex: '^(?!\s*\{\s*where\b)(\s*\{|req(uest)?\.(body|query)$|\w*(filter|query|where|cond)\w*$)'}
+          - focus-metavariable: $FILTER
+
+
+  - id: wdr-js-template-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Request data is compiled as template source. Template engines can run code, so an attacker can take over the server process."
+    metadata:
+      title: "Server-side template injection"
+      cwe: ["CWE-1336"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Keep the template text constant and pass request values only as template variables."
+      references:
+        - https://cwe.mitre.org/data/definitions/1336.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+    pattern-sinks:
+      - patterns:
+          - pattern: $ENGINE.$FN($TPL, ...)
+          - metavariable-regex: {metavariable: $ENGINE, regex: '^(ejs|pug|jade|handlebars|Handlebars|hbs|nunjucks|_|lodash|doT|Mustache|Eta|eta)$'}
+          - metavariable-regex: {metavariable: $FN, regex: '^(compile|render|renderString|template|renderAsync)$'}
+          - pattern-not: nunjucks.render(...)
+          - pattern-not: Mustache.render(...)
+          - focus-metavariable: $TPL
+
+
+  - id: wdr-js-prototype-pollution
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "A request value is used as the first of two nested property names in an assignment. The key __proto__ changes Object.prototype for the whole process, which can lead to denial of service, privilege bypass or code execution."
+    metadata:
+      title: "Prototype pollution through a request-controlled key"
+      cwe: ["CWE-1321"]
+      owasp: "A05:2025 - Injection"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Store the data in a Map or an Object.create(null) object, or reject the keys __proto__, constructor and prototype before the assignment."
+      references:
+        - https://cwe.mitre.org/data/definitions/1321.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Prototype_Pollution_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - patterns:
+          - pattern: $X
+          - pattern-inside: |
+              if (<... $X === "__proto__" ...>) { ... return ...; }
+              ...
+    pattern-sinks:
+      - patterns:
+          - pattern: $OBJ[$KEY][$KEY2] = $VALUE
+          - focus-metavariable: $KEY
+      - patterns:
+          - pattern-either:
+              - pattern: _.set($OBJ, $KEY, ...)
+              - pattern: lodash.set($OBJ, $KEY, ...)
+              - pattern: dotProp.set($OBJ, $KEY, ...)
+              - pattern: objectPath.set($OBJ, $KEY, ...)
+          - focus-metavariable: $KEY
+
+
+  - id: wdr-js-unsafe-deserialization
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Request data is passed to a deserializer that can create functions or arbitrary objects. A crafted payload runs code in the server process."
+    metadata:
+      title: "Unsafe deserialization of request data"
+      cwe: ["CWE-502"]
+      owasp: "A08:2025 - Software or Data Integrity Failures"
+      confidence: HIGH
+      severity: critical
+      remediation: "Exchange data as JSON with JSON.parse and validate the result against a schema."
+      references:
+        - https://cwe.mitre.org/data/definitions/502.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: serialize.unserialize($DATA, ...)
+              - pattern: nodeSerialize.unserialize($DATA, ...)
+              - pattern: unserialize($DATA, ...)
+              - pattern: v8.deserialize($DATA)
+              - pattern: funcster.deepDeserialize($DATA)
+              - pattern: "yaml.load($DATA, {..., schema: yaml.DEFAULT_FULL_SCHEMA, ...})"
+          - focus-metavariable: $DATA
+
+
+  - id: wdr-js-zip-slip
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "The name of an archive entry is used as a write path. An entry called ../../app.js overwrites files outside the target directory, which often leads to code execution."
+    metadata:
+      title: "Archive entry extracted without path check"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Resolve the target with path.resolve(dir, name) and skip the entry unless the result starts with dir + path.sep."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - patterns:
+          - pattern: $ENTRY.$NAME
+          - metavariable-regex: {metavariable: $ENTRY, regex: '^(entry|zipEntry|header|file|f)$'}
+          - metavariable-regex: {metavariable: $NAME, regex: '^(fileName|entryName|path|name)$'}
+          - pattern-either:
+              - pattern-inside: $STREAM.on("entry", ...)
+              - pattern-inside: $ZIP.getEntries().forEach(...)
+              - pattern-inside: |
+                  for (const $E of $ZIP.getEntries()) { ... }
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $X.startsWith(...) ...>) { ... }
+              - pattern-inside: |
+                  if (<... !$X.startsWith(...) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.startsWith(...) ...>) { ... throw ...; }
+                  ...
+    pattern-sinks:
+      - patterns:
+          - pattern: fs.$FN($PATH, ...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(createWriteStream|writeFile|writeFileSync)$'}
+          - focus-metavariable: $PATH
+
+
+  - id: wdr-js-jwt-decode-without-verify
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "jwt.decode does not check the signature. When the claims of a token from the request are trusted, anyone can forge an identity."
+    metadata:
+      title: "JWT from a request is decoded without verification"
+      cwe: ["CWE-347"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Use jwt.verify(token, key, {algorithms: ['RS256']}) and read the claims from its result."
+      references:
+        - https://cwe.mitre.org/data/definitions/347.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: jwt.decode($TOKEN, ...)
+              - pattern: jsonwebtoken.decode($TOKEN, ...)
+              - pattern: jwtDecode($TOKEN, ...)
+              - pattern: jwt_decode($TOKEN, ...)
+          - pattern-not: "jwt.decode($TOKEN, {..., complete: true, ...})"
+          - pattern-not-inside: |
+              jwt.verify(...);
+              ...
+          - pattern-not-inside: |
+              $V = jwt.verify(...);
+              ...
+          - pattern-not-inside: |
+              $V = await jwtVerify(...);
+              ...
+          - focus-metavariable: $TOKEN

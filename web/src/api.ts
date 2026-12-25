@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+export const KINDS = ['sca', 'code', 'container', 'iac', 'secret', 'license'] as const;
+export type Kind = (typeof KINDS)[number];
+export const REACHES = ['called', 'imported', 'unknown', 'not_imported', 'not_called'] as const;
+export type Reach = (typeof REACHES)[number];
+export type Status = 'open' | 'fixed' | 'ignored';
+export const ROLES = ['none', 'viewer', 'developer', 'member', 'admin'] as const;
+export type Role = (typeof ROLES)[number];
+export type Id = number | string;
+export type Counts = Partial<Record<Severity, number>>;
+
+export interface User {
+  id: Id;
+  email: string;
+  /** Role on every project of the organisation; "none" when access comes from grants alone. */
+  role: Role;
+  org?: string;
+  canCreateProjects?: boolean;
+  hasPassword?: boolean;
+  sso?: boolean;
+}
+export interface Project {
+  id: Id;
+  name: string;
+  /** "" = not assigned to an environment. */
+  environment: string;
+  /** The caller's effective role on this project. */
+  role: Role;
+  targetType: string;
+  repoUrl?: string;
+  branch?: string;
+  lastScanAt: string | null;
+  lastScanStatus?: string;
+  open?: Counts;
+  score: number;
+}
+export interface TrendPoint {
+  date: string;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+export interface Overview {
+  projects: number;
+  open: Counts;
+  byKind: Partial<Record<Kind, number>>;
+  kev: number;
+  fixable: number;
+  fixedLast30d: number;
+  mttrDays: number | null;
+  trend: TrendPoint[] | null;
+  topProjects: Project[] | null;
+}
+export interface Package {
+  name: string;
+  version: string;
+  ecosystem: string;
+  fixedVersion?: string;
+  direct: boolean;
+  dev: boolean;
+  licenses?: string[];
+  path?: string[];
+  file?: string;
+}
+export interface Issue {
+  id: Id;
+  projectId: Id;
+  projectName: string;
+  environment: string;
+  canTriage: boolean;
+  status: Status;
+  firstSeen: string;
+  lastSeen: string;
+  fixedAt: string | null;
+  ignoreUntil: string | null;
+  kind: Kind;
+  ruleId: string;
+  aliases?: string[];
+  title: string;
+  description?: string;
+  remediation?: string;
+  severity: Severity;
+  cvss?: number;
+  epss?: number;
+  kev?: boolean;
+  cwe?: string[];
+  references?: string[];
+  package?: Package;
+  location: { file: string; startLine?: number; endLine?: number; snippet?: string; resource?: string };
+  sources: string[] | null;
+  reachability?: Reach;
+  score: number;
+  ignoreReason?: string;
+}
+export interface IssueDetail extends Issue {
+  history: { at: string; actor: string; action: string; note?: string }[] | null;
+}
+export interface ScannerRun {
+  name: string;
+  version?: string;
+  kinds: Kind[] | null;
+  status: 'ok' | 'error' | 'skipped';
+  error?: string;
+  durationMs: number;
+}
+export interface Scan {
+  id: Id;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  trigger: string;
+  branch?: string;
+  commit?: string;
+  error?: string;
+  createdAt: string;
+  finishedAt: string | null;
+  counts?: Counts;
+  scanners?: ScannerRun[] | null;
+}
+export interface Token {
+  id: Id;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  project: string | null;
+  environment: string | null;
+  expiresAt: string | null;
+}
+export interface Environment {
+  name: string;
+  projects: number;
+}
+export interface Group {
+  id: Id;
+  name: string;
+  externalName: string | null;
+  members: { id: Id; email: string; via: 'manual' | 'sso' }[] | null;
+}
+export interface Grant {
+  id: Id;
+  subjectType: 'user' | 'group';
+  subjectId: Id;
+  subjectName: string;
+  role: Role;
+  /** Exact name, or a prefix that ends in *; null = all. */
+  project: string | null;
+  environment: string | null;
+  createdAt: string;
+  createdBy: string;
+}
+export interface Access {
+  orgRole: Role;
+  projects: { id: Id; name: string; environment: string; role: Role; via: string[] | null }[] | null;
+}
+export interface SsoConfig {
+  configured: boolean;
+  /** WARDORI_SECRET_KEY is set on the server. */
+  available: boolean;
+  enabled: boolean;
+  issuer: string;
+  clientId: string;
+  secretSet: boolean;
+  label: string;
+  allowedDomains: string[] | null;
+  groupsClaim: string;
+  defaultRole: Role;
+  requireSso: boolean;
+  redirectUrl: string;
+}
+export interface AuthConfig {
+  sso?: { enabled: boolean; org: string | null; label: string | null };
+}
+export interface AuditEntry {
+  at: string;
+  actor: string;
+  action: string;
+  target?: string;
+  detail?: string;
+}
+export interface Page<T> {
+  total: number;
+  items: T[] | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+let onUnauthorized = () => {};
+let onForbidden = () => {};
+export const setAuthHandlers = (unauthorized: () => void, forbidden: () => void) => {
+  onUnauthorized = unauthorized;
+  onForbidden = forbidden;
+};
+
+/** 404 is included: a project the caller may no longer see looks as if it did not exist. */
+export const isAccessError = (e: unknown) => e instanceof ApiError && (e.status === 403 || e.status === 404);
+
+/** Runs a change. When access was revoked meanwhile, refreshes the page's data and says so. */
+export async function guard(refresh: () => void, fn: () => Promise<void>) {
+  try {
+    await fn();
+  } catch (e) {
+    if (!isAccessError(e)) throw e;
+    refresh();
+    throw new ApiError((e as ApiError).status, 'You cannot do this any more. Your access was changed, or the item was removed.');
+  }
+}
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+  const method = init.method ?? 'GET';
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (method !== 'GET') headers['X-Wardori'] = '1';
+  if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: init.signal,
+    });
+  } catch (e) {
+    if (init.signal?.aborted) throw e;
+    throw new ApiError(0, 'Cannot reach the Wardori server. Check your connection and that the server is running.');
+  }
+  const text = await res.text();
+  let data: unknown;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    throw new ApiError(res.status, `The server sent a reply that is not JSON (HTTP ${res.status}).`);
+  }
+  if (!res.ok) {
+    if (res.status === 401 && path !== '/login') onUnauthorized();
+    if (res.status === 403) onForbidden();
+    const message = (data as { error?: unknown } | undefined)?.error;
+    throw new ApiError(res.status, typeof message === 'string' && message ? message : `Request failed (HTTP ${res.status}).`);
+  }
+  return data as T;
+}
+
+/** Loads `path`; keeps the previous data on screen while a new path or a reload is in flight. */
+export function useApi<T>(path: string | null) {
+  const [state, setState] = useState<{ data?: T; error?: ApiError | Error; loading: boolean }>({ loading: path !== null });
+  const [tick, setTick] = useState(0);
+  const first = useRef(true);
+  useEffect(() => {
+    if (path === null) return;
+    const ctl = new AbortController();
+    if (!first.current) setState((s) => ({ ...s, loading: true }));
+    first.current = false;
+    api<T>(path, { signal: ctl.signal }).then(
+      (data) => !ctl.signal.aborted && setState({ data, loading: false }),
+      (error: Error) => !ctl.signal.aborted && setState((s) => ({ data: isAccessError(error) ? undefined : s.data, error, loading: false })),
+    );
+    return () => ctl.abort();
+  }, [path, tick]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  const setData = useCallback((data: T) => setState({ data, loading: false }), []);
+  return { ...state, reload, setData };
+}

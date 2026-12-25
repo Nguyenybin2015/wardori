@@ -1,0 +1,10 @@
+name: Idea
+description: Suggest an improvement
+body:
+  - type: textarea
+    id: problem
+    attributes: {label: "Which problem would this solve?"}
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes: {label: "How could it work?"}

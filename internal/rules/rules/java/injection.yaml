@@ -1,0 +1,492 @@
+# Data flow rules for servlets and Spring MVC. Numeric parameters are ignored
+# through taint_assume_safe_numbers.
+rules:
+  - id: wdr-java-sql-injection
+    languages: [java]
+    severity: ERROR
+    message: "Request data is built into the text of a SQL, JPQL or HQL statement. An attacker can change the statement to read, modify or delete any data the database user can reach."
+    metadata:
+      title: "SQL injection in a Java query"
+      cwe: ["CWE-89"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Use PreparedStatement with ? placeholders, JdbcTemplate arguments, or named JPA parameters. Choose table and column names from a fixed allow list."
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: &request-data
+      - patterns:
+          - pattern: (HttpServletRequest $REQ).$GET(...)
+          - metavariable-regex: {metavariable: $GET, regex: '^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getRequestURI|getRequestURL|getPathInfo|getPart|getParts)$'}
+      - patterns:
+          - pattern-either:
+              - pattern: $R $M(..., @RequestParam $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @RequestParam(...) $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @PathVariable $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @PathVariable(...) $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @RequestBody $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @RequestHeader $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @RequestHeader(...) $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @CookieValue(...) $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @ModelAttribute $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @QueryParam(...) $TYPE $ARG, ...) { ... }
+              - pattern: $R $M(..., @PathParam(...) $TYPE $ARG, ...) { ... }
+          - metavariable-regex: {metavariable: $TYPE, regex: '^(?!(int|long|short|double|float|boolean|Integer|Long|Short|Double|Float|Boolean|BigDecimal|BigInteger|UUID|LocalDate|LocalDateTime|Instant)$)'}
+          - focus-metavariable: $ARG
+    pattern-sanitizers:
+      - &numeric
+        patterns:
+          - pattern: $TYPE.$FN(...)
+          - metavariable-regex: {metavariable: $TYPE, regex: '^(Integer|Long|Double|Float|Short|Boolean|UUID)$'}
+          - metavariable-regex: {metavariable: $FN, regex: '^(parse\w*|valueOf|fromString)$'}
+      - &allow-list-guard
+        patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if ($ALLOWED.contains($X)) { ... }
+              - pattern-inside: |
+                  if ($ALLOWED.containsKey($X)) { ... }
+              - pattern-inside: |
+                  if (!$ALLOWED.contains($X)) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (!$ALLOWED.contains($X)) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (!$ALLOWED.containsKey($X)) { ... throw ...; }
+                  ...
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: (Statement $ST).$FN($SQL, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(execute|executeQuery|executeUpdate|executeLargeUpdate|addBatch)$'}
+              - pattern: $ST.executeQuery($SQL)
+              - pattern: $CONN.prepareStatement($SQL, ...)
+              - pattern: $CONN.prepareCall($SQL, ...)
+              - pattern: $EM.createQuery($SQL, ...)
+              - pattern: $EM.createNativeQuery($SQL, ...)
+              - pattern: $EM.createSQLQuery($SQL, ...)
+              - patterns:
+                  - pattern: $TPL.$FN($SQL, ...)
+                  - metavariable-regex: {metavariable: $TPL, regex: '(?i).*jdbc'}
+                  - metavariable-regex: {metavariable: $FN, regex: '^(query|queryForObject|queryForList|queryForMap|queryForRowSet|update|batchUpdate|execute|sql)$'}
+          - focus-metavariable: $SQL
+
+
+  - id: wdr-java-command-injection
+    languages: [java]
+    severity: ERROR
+    message: "Request data becomes part of a command line. An attacker can start other programs or add arguments with the rights of the server."
+    metadata:
+      title: "OS command injection"
+      cwe: ["CWE-78"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Use ProcessBuilder with a constant program and separate arguments, without sh -c, and validate every argument against an allow list."
+      references:
+        - https://cwe.mitre.org/data/definitions/78.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      # A record found by a request value is not itself request data.
+      - &lookup
+        exact: true
+        patterns:
+          - pattern: $REPO.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^((find|load|lookup|fetch|select|query)\w*|get\w*By\w*)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Runtime.getRuntime().exec($CMD, ...)
+              - pattern: (Runtime $RT).exec($CMD, ...)
+              - pattern: new ProcessBuilder($CMD)
+              - pattern: new ProcessBuilder($CMD, ...)
+              - pattern: new ProcessBuilder("=~/^(\/(usr\/)?bin\/)?(sh|bash|cmd|cmd\.exe|powershell)$/", $FLAG, $CMD, ...)
+          - focus-metavariable: $CMD
+
+
+  - id: wdr-java-path-traversal
+    languages: [java]
+    severity: ERROR
+    message: "Request data selects the path of a file operation. Sequences such as ../ let an attacker read or overwrite files outside the intended directory."
+    metadata:
+      title: "Path traversal in a file operation"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Build the path with base.resolve(name).normalize() and reject it unless it starts with the base path, or keep only the file name with FilenameUtils.getName."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - pattern: FilenameUtils.getName(...)
+      - pattern: Paths.get(...).getFileName()
+      - pattern: Path.of(...).getFileName()
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - &path-guard-throw
+                pattern-inside: |
+                  if (!$X.startsWith(...)) { ... throw ...; }
+                  ...
+              - &path-guard-return
+                pattern-inside: |
+                  if (!$X.startsWith(...)) { ... return ...; }
+                  ...
+              - &canonical-guard-throw
+                pattern-inside: |
+                  if (!$X.$CANON().startsWith(...)) { ... throw ...; }
+                  ...
+              - &canonical-guard-return
+                pattern-inside: |
+                  if (!$X.$CANON().startsWith(...)) { ... return ...; }
+                  ...
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new FileInputStream($PATH)
+              - pattern: new FileOutputStream($PATH, ...)
+              - pattern: new FileReader($PATH, ...)
+              - pattern: new FileWriter($PATH, ...)
+              - pattern: new RandomAccessFile($PATH, ...)
+              - pattern: new FileSystemResource($PATH)
+              - patterns:
+                  - pattern: Files.$FN($PATH, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(readAllBytes|readString|readAllLines|lines|newInputStream|newOutputStream|newBufferedReader|newBufferedWriter|write|writeString|delete|deleteIfExists)$'}
+              - pattern: Files.copy($IN, $PATH, ...)
+          - focus-metavariable: $PATH
+
+
+  - id: wdr-java-ssrf
+    languages: [java]
+    severity: ERROR
+    message: "Request data controls the destination of an outgoing HTTP request. An attacker can make the server call internal services or a cloud metadata endpoint and read the reply."
+    metadata:
+      title: "Server-side request forgery"
+      cwe: ["CWE-918"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Select the destination from an allow list of hosts, or keep scheme and host constant and only insert encoded path or query values. Block private address ranges after DNS resolution."
+      references:
+        - https://cwe.mitre.org/data/definitions/918.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - &constant-host
+        patterns:
+          - pattern: $URL
+          - metavariable-regex: {metavariable: $URL, regex: '^("https?://[^/%"]+/|[\w.]*([bB]ase|[eE]ndpoint|[uU]pstream|[bB]ackend|[aA]pi|BASE|API)\w*\s*\+\s*"/)'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new URL($URL).openConnection(...)
+              - pattern: new URL($URL).openStream()
+              - pattern: (URL $URL).openConnection(...)
+              - pattern: (URL $URL).openStream()
+              - pattern: HttpRequest.newBuilder($URL)
+              - pattern: HttpRequest.newBuilder().uri($URL)
+              - pattern: new HttpGet($URL)
+              - pattern: new HttpPost($URL)
+              - pattern: Jsoup.connect($URL)
+              - patterns:
+                  - pattern: (RestTemplate $REST).$FN($URL, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(getForObject|getForEntity|postForObject|postForEntity|exchange|execute|put|delete|headForHeaders)$'}
+          - focus-metavariable: $URL
+
+
+  - id: wdr-java-xss-response
+    languages: [java]
+    severity: ERROR
+    message: "Request data is written to an HTML response without encoding. A crafted link runs script in the victim's browser with the victim's session."
+    metadata:
+      title: "Reflected cross-site scripting in an HTTP response"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Render a template that escapes by default, or encode the value with Encode.forHtml (OWASP Java Encoder) or HtmlUtils.htmlEscape."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - patterns:
+          - pattern: $LIB.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(forHtml\w*|htmlEscape|escapeHtml\w*|encodeForHTML|clean|encode|writeValueAsString|toJson)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: (HttpServletResponse $RES).getWriter().$FN(..., $HTML, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(print|println|write|printf|append|format)$'}
+              - patterns:
+                  - pattern: $OUT.$FN(..., $HTML, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^(print|println|write|printf|append|format)$'}
+                  - pattern-inside: |
+                      PrintWriter $OUT = $RES.getWriter();
+                      ...
+          - pattern-not-inside: |
+              $RES.setContentType("=~/^(text\/plain|application\/json)/");
+              ...
+          - focus-metavariable: $HTML
+      - patterns:
+          - pattern-inside: |
+              @RestController
+              class $C { ... }
+          - pattern: return $HTML;
+          - metavariable-regex: {metavariable: $HTML, regex: '(?s)^".*<[a-zA-Z]'}
+          - focus-metavariable: $HTML
+
+
+  - id: wdr-java-open-redirect
+    languages: [java]
+    severity: WARNING
+    message: "Request data decides where the browser is redirected. Attackers use the trusted domain in phishing links and to steal OAuth codes."
+    metadata:
+      title: "Open redirect"
+      cwe: ["CWE-601"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: medium
+      remediation: "Redirect only to targets from an allow list, or prefix the value with a constant path."
+      references:
+        - https://cwe.mitre.org/data/definitions/601.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - *constant-host
+      - pattern: URLEncoder.encode(...)
+      - patterns:
+          - pattern: $URL
+          - metavariable-regex: {metavariable: $URL, regex: '^("(redirect:)?/[^/\\"]|"redirect:https?://[^/"]+/|\w+\.getContextPath\(\)\s*\+\s*"/)'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletResponse $RES).sendRedirect($URL)
+              - pattern: new RedirectView($URL, ...)
+              - pattern: new ModelAndView($URL)
+          - focus-metavariable: $URL
+      - patterns:
+          - pattern: return $URL;
+          - metavariable-regex: {metavariable: $URL, regex: '^"redirect:'}
+          - focus-metavariable: $URL
+
+
+  - id: wdr-java-unsafe-deserialization
+    languages: [java]
+    severity: ERROR
+    message: "Request data is passed to a deserializer that can create arbitrary objects. Known gadget classes in common libraries turn this into code execution."
+    metadata:
+      title: "Unsafe deserialization of request data"
+      cwe: ["CWE-502"]
+      owasp: "A08:2025 - Software or Data Integrity Failures"
+      confidence: HIGH
+      severity: critical
+      remediation: "Exchange data as JSON bound to a concrete class. If Java serialization is unavoidable, set an ObjectInputFilter that allows only the expected classes."
+      references:
+        - https://cwe.mitre.org/data/definitions/502.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new ObjectInputStream($DATA)
+              - pattern: new XMLDecoder($DATA, ...)
+              - pattern: (XStream $X).fromXML($DATA, ...)
+              - pattern: SerializationUtils.deserialize($DATA)
+              - patterns:
+                  - pattern: (Yaml $Y).load($DATA)
+                  - pattern-not-inside: |
+                      Yaml $Y = new Yaml(new SafeConstructor(...), ...);
+                      ...
+          - focus-metavariable: $DATA
+
+
+  - id: wdr-java-code-injection
+    languages: [java]
+    severity: ERROR
+    message: "Request data is evaluated by a script engine or expression language. An attacker can run any code in the server process."
+    metadata:
+      title: "Request data evaluated as code or expression"
+      cwe: ["CWE-94"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Do not evaluate request data. Use SimpleEvaluationContext with constant SpEL expressions and pass the values as variables."
+      references:
+        - https://cwe.mitre.org/data/definitions/94.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (ScriptEngine $E).eval($CODE, ...)
+              - pattern: (ExpressionParser $P).parseExpression($CODE, ...)
+              - pattern: (SpelExpressionParser $P).parseExpression($CODE, ...)
+              - pattern: new SpelExpressionParser(...).parseExpression($CODE, ...)
+              - pattern: (GroovyShell $G).evaluate($CODE, ...)
+              - pattern: new GroovyShell(...).evaluate($CODE, ...)
+              - pattern: Ognl.getValue($CODE, ...)
+              - pattern: MVEL.eval($CODE, ...)
+          - focus-metavariable: $CODE
+
+
+  - id: wdr-java-template-injection
+    languages: [java]
+    severity: ERROR
+    message: "Request data becomes template source. FreeMarker and Velocity expressions can reach Java classes and run code on the server."
+    metadata:
+      title: "Server-side template injection"
+      cwe: ["CWE-1336"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: critical
+      remediation: "Keep the template text constant and pass request values through the model."
+      references:
+        - https://cwe.mitre.org/data/definitions/1336.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new Template($NAME, new StringReader($TPL), ...)
+              - pattern: new Template($NAME, $TPL, ...)
+              - pattern: Velocity.evaluate($CTX, $OUT, $TAG, $TPL)
+              - pattern: (VelocityEngine $V).evaluate($CTX, $OUT, $TAG, $TPL)
+          - focus-metavariable: $TPL
+
+
+  - id: wdr-java-zip-slip
+    languages: [java]
+    severity: ERROR
+    message: "The name of an archive entry is used as a write path. An entry called ../../app.jar overwrites files outside the target directory."
+    metadata:
+      title: "Archive entry extracted without path check"
+      cwe: ["CWE-22"]
+      owasp: "A01:2025 - Broken Access Control"
+      confidence: HIGH
+      severity: high
+      remediation: "Resolve and normalize the target path, and throw when it does not start with the destination directory."
+      references:
+        - https://cwe.mitre.org/data/definitions/22.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - pattern: (ZipEntry $E).getName()
+      - pattern: (TarArchiveEntry $E).getName()
+      - pattern: (JarEntry $E).getName()
+    pattern-sanitizers:
+      - pattern: FilenameUtils.getName(...)
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - *path-guard-throw
+              - *path-guard-return
+              - *canonical-guard-throw
+              - *canonical-guard-return
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new FileOutputStream($PATH, ...)
+              - pattern: Files.copy($IN, $PATH, ...)
+              - pattern: Files.newOutputStream($PATH, ...)
+              - pattern: Files.createDirectories($PATH, ...)
+          - focus-metavariable: $PATH

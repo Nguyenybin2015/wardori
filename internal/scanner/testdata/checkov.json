@@ -1,0 +1,198 @@
+[
+ {
+  "check_type": "dockerfile",
+  "results": {
+   "failed_checks": [
+    {
+     "check_id": "CKV_DOCKER_7",
+     "bc_check_id": null,
+     "check_name": "Ensure the base image uses a non latest version tag",
+     "check_result": {
+      "result": "FAILED",
+      "results_configuration": [
+       {
+        "instruction": "FROM",
+        "startline": 0,
+        "endline": 0,
+        "content": "FROM alpine:latest\n",
+        "value": "alpine:latest"
+       }
+      ]
+     },
+     "code_block": null,
+     "file_path": "/Dockerfile",
+     "file_abs_path": "/scan/target/Dockerfile",
+     "repo_file_path": "/fx/Dockerfile",
+     "file_line_range": [
+      1,
+      1
+     ],
+     "resource": "/Dockerfile.FROM",
+     "evaluations": null,
+     "check_class": "checkov.dockerfile.checks.ReferenceLatestTag",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": null,
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": null
+    },
+    {
+     "check_id": "CKV_DOCKER_4",
+     "bc_check_id": null,
+     "check_name": "Ensure that COPY is used instead of ADD in Dockerfiles",
+     "check_result": {
+      "result": "FAILED",
+      "results_configuration": [
+       {
+        "instruction": "ADD",
+        "startline": 2,
+        "endline": 2,
+        "content": "ADD . /app",
+        "value": ". /app"
+       }
+      ]
+     },
+     "code_block": null,
+     "file_path": "/Dockerfile",
+     "file_abs_path": "/scan/target/Dockerfile",
+     "repo_file_path": "/fx/Dockerfile",
+     "file_line_range": [
+      3,
+      3
+     ],
+     "resource": "/Dockerfile.ADD",
+     "evaluations": null,
+     "check_class": "checkov.dockerfile.checks.AddExists",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": null,
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": null,
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": null
+    }
+   ]
+  },
+  "summary": {
+   "passed": 20,
+   "failed": 3,
+   "skipped": 0,
+   "parsing_errors": 0,
+   "resource_count": 1,
+   "checkov_version": "3.4.17"
+  }
+ },
+ {
+  "check_type": "terraform",
+  "results": {
+   "failed_checks": [
+    {
+     "check_id": "CKV_AWS_23",
+     "bc_check_id": null,
+     "check_name": "Ensure every security group and rule has a description",
+     "check_result": {
+      "result": "FAILED",
+      "evaluated_keys": [
+       "description",
+       "ingress/[0]"
+      ]
+     },
+     "code_block": null,
+     "file_path": "/infra/main.tf",
+     "file_abs_path": "/scan/target/infra/main.tf",
+     "repo_file_path": "/fx/infra/main.tf",
+     "file_line_range": [
+      5,
+      13
+     ],
+     "resource": "aws_security_group.open",
+     "evaluations": null,
+     "check_class": "checkov.terraform.checks.resource.aws.SecurityGroupRuleDescription",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": {},
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": null,
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": "/scan/target/infra/main.tf"
+    },
+    {
+     "check_id": "CKV_AWS_24",
+     "bc_check_id": null,
+     "check_name": "Ensure no security groups allow ingress from 0.0.0.0:0 to port 22",
+     "check_result": {
+      "result": "FAILED",
+      "evaluated_keys": [
+       "ingress/[0]/from_port",
+       "ingress/[0]/to_port"
+      ]
+     },
+     "code_block": null,
+     "file_path": "/infra/main.tf",
+     "file_abs_path": "/scan/target/infra/main.tf",
+     "repo_file_path": "/fx/infra/main.tf",
+     "file_line_range": [
+      5,
+      13
+     ],
+     "resource": "aws_security_group.open",
+     "evaluations": null,
+     "check_class": "checkov.terraform.checks.resource.aws.SecurityGroupUnrestrictedIngress22",
+     "fixed_definition": null,
+     "entity_tags": null,
+     "caller_file_path": null,
+     "caller_file_line_range": null,
+     "resource_address": null,
+     "severity": null,
+     "bc_category": null,
+     "benchmarks": {},
+     "description": null,
+     "short_description": null,
+     "vulnerability_details": null,
+     "connected_node": null,
+     "guideline": null,
+     "details": [],
+     "check_len": null,
+     "definition_context_file_path": "/scan/target/infra/main.tf"
+    }
+   ]
+  },
+  "summary": {
+   "passed": 8,
+   "failed": 10,
+   "skipped": 0,
+   "parsing_errors": 0,
+   "resource_count": 2,
+   "checkov_version": "3.4.17"
+  }
+ }
+]

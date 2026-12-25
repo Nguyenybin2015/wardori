@@ -1,0 +1,522 @@
+{
+ "results": [
+  {
+   "source": {
+    "path": "/scan/target/gosvc/go.mod",
+    "type": "lockfile"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "golang.org/x/text",
+      "version": "0.3.5",
+      "ecosystem": "Go",
+      "purl": "pkg:golang/golang.org/x/text@0.3.5"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GO-2021-0113",
+        "GHSA-ppp9-7jff-5vj2"
+       ],
+       "aliases": [
+        "CVE-2021-38561",
+        "GHSA-ppp9-7jff-5vj2",
+        "GO-2021-0113"
+       ],
+       "max_severity": "7.5"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://vuln.go.dev/ID/GO-2021-0113.json"
+         },
+         "ecosystem_specific": {
+          "imports": [
+           {
+            "path": "golang.org/x/text/language",
+            "symbols": [
+             "MatchStrings",
+             "MustParse",
+             "Parse"
+            ]
+           }
+          ]
+         },
+         "package": {
+          "ecosystem": "Go",
+          "name": "golang.org/x/text",
+          "purl": "pkg:golang/golang.org/x/text"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "0.3.7"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2021-38561",
+        "GHSA-ppp9-7jff-5vj2"
+       ],
+       "credits": [
+        {
+         "name": "Guido Vranken"
+        }
+       ],
+       "database_specific": {
+        "review_status": "REVIEWED",
+        "url": "https://pkg.go.dev/vuln/GO-2021-0113"
+       },
+       "details": "Due to improper index calculation, an incorrectly formatted language tag can cause Parse to panic via an out of bounds read. If Parse is used to process untrusted user inputs, this may be used as a ve",
+       "id": "GO-2021-0113",
+       "modified": "2026-02-04T02:31:07.297346Z",
+       "published": "2021-10-06T17:51:21Z",
+       "references": [
+        {
+         "type": "FIX",
+         "url": "https://go.dev/cl/340830"
+        },
+        {
+         "type": "FIX",
+         "url": "https://go.googlesource.com/text/+/383b2e75a7a4198c42f8f87833eefb772868a56f"
+        }
+       ],
+       "related": [
+        "CGA-rxmv-qq37-m2jc",
+        "RHBA-2023:1649",
+        "RHSA-2023:0407"
+       ],
+       "schema_version": "1.7.3",
+       "summary": "Out-of-bounds read in golang.org/x/text/language"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2022/12/GHSA-ppp9-7jff-5vj2/GHSA-ppp9-7jff-5vj2.json"
+         },
+         "package": {
+          "ecosystem": "Go",
+          "name": "golang.org/x/text",
+          "purl": "pkg:golang/golang.org/x/text"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "0.3.7"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2021-38561",
+        "GO-2021-0113"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-125"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2023-01-09T20:02:12Z",
+        "nvd_published_at": "2022-12-26T06:15:00Z",
+        "severity": "HIGH"
+       },
+       "details": "golang.org/x/text/language in golang.org/x/text before 0.3.7 can panic with an out-of-bounds read during BCP 47 language tag parsing. Index calculation is mishandled. If parsing untrusted user input, ",
+       "id": "GHSA-ppp9-7jff-5vj2",
+       "modified": "2026-09-10T03:49:50.331764985Z",
+       "published": "2022-12-26T06:30:22Z",
+       "references": [
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-38561"
+        },
+        {
+         "type": "WEB",
+         "url": "https://deps.dev/advisory/OSV/GO-2021-0113"
+        },
+        {
+         "type": "WEB",
+         "url": "https://go.dev/cl/340830"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "golang.org/x/text/language Out-of-bounds Read vulnerability"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "source": {
+    "path": "/scan/target/web/package-lock.json",
+    "type": "lockfile"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "lodash",
+      "version": "4.17.15",
+      "ecosystem": "npm",
+      "purl": "pkg:npm/lodash@4.17.15?source=PUBLIC_REGISTRY"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-29mw-wpgm-hmr9"
+       ],
+       "aliases": [
+        "CVE-2020-28500",
+        "GHSA-29mw-wpgm-hmr9"
+       ],
+       "max_severity": "5.3"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2022/01/GHSA-29mw-wpgm-hmr9/GHSA-29mw-wpgm-hmr9.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "lodash",
+          "purl": "pkg:npm/lodash"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "4.0.0"
+            },
+            {
+             "fixed": "4.17.21"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2022/01/GHSA-29mw-wpgm-hmr9/GHSA-29mw-wpgm-hmr9.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "lodash-es",
+          "purl": "pkg:npm/lodash-es"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "4.0.0"
+            },
+            {
+             "fixed": "4.17.21"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2022/01/GHSA-29mw-wpgm-hmr9/GHSA-29mw-wpgm-hmr9.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "lodash.trimend",
+          "purl": "pkg:npm/lodash.trimend"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "4.0.0"
+            },
+            {
+             "last_affected": "4.5.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2020-28500"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-1333",
+         "CWE-400"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2021-03-19T22:45:28Z",
+        "nvd_published_at": "2021-02-15T11:15:00Z",
+        "severity": "MODERATE"
+       },
+       "details": "All versions of package lodash prior to 4.17.21 are vulnerable to Regular Expression Denial of Service (ReDoS) via the `toNumber`, `trim` and `trimEnd` functions. \n\nSteps to reproduce (provided by rep",
+       "id": "GHSA-29mw-wpgm-hmr9",
+       "modified": "2025-09-29T21:12:31.102523Z",
+       "published": "2022-01-06T20:30:46Z",
+       "references": [
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2020-28500"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/github/advisory-database/pull/6139"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/lodash/lodash/pull/5065"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Regular Expression Denial of Service (ReDoS) in lodash"
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "minimist",
+      "version": "1.2.0",
+      "ecosystem": "npm",
+      "purl": "pkg:npm/minimist@1.2.0?source=PUBLIC_REGISTRY"
+     },
+     "dependency_groups": [
+      "dev"
+     ],
+     "groups": [
+      {
+       "ids": [
+        "GHSA-vh95-rmgr-6w4m"
+       ],
+       "aliases": [
+        "CVE-2020-7598",
+        "GHSA-vh95-rmgr-6w4m"
+       ],
+       "max_severity": "5.6"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2020/04/GHSA-vh95-rmgr-6w4m/GHSA-vh95-rmgr-6w4m.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "minimist",
+          "purl": "pkg:npm/minimist"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "0.2.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2020/04/GHSA-vh95-rmgr-6w4m/GHSA-vh95-rmgr-6w4m.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "minimist",
+          "purl": "pkg:npm/minimist"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.0.0"
+            },
+            {
+             "fixed": "1.2.3"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2020-7598"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-1321"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2020-04-03T21:42:08Z",
+        "nvd_published_at": "2020-03-11T23:15:00Z",
+        "severity": "MODERATE"
+       },
+       "details": "Affected versions of `minimist` are vulnerable to prototype pollution. Arguments are not properly sanitized, allowing an attacker to modify the prototype of `Object`, causing the addition or modificat",
+       "id": "GHSA-vh95-rmgr-6w4m",
+       "modified": "2026-03-13T22:11:31.390433Z",
+       "published": "2020-04-03T21:48:32Z",
+       "references": [
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2020-7598"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/minimistjs/minimist/commit/10bd4cdf49d9686d48214be9d579a9cdfda37c68"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/minimistjs/minimist/commit/38a4d1caead72ef99e824bb420a2528eec03d9ab"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Prototype Pollution in minimist"
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "qs",
+      "version": "6.7.0",
+      "ecosystem": "npm",
+      "purl": "pkg:npm/qs@6.7.0?source=PUBLIC_REGISTRY"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-4mjr-xmp4-gh2g"
+       ],
+       "aliases": [
+        "CVE-2026-82417",
+        "GHSA-4mjr-xmp4-gh2g"
+       ],
+       "max_severity": "6.3"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/09/GHSA-4mjr-xmp4-gh2g/GHSA-4mjr-xmp4-gh2g.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "qs",
+          "purl": "pkg:npm/qs"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.2.5"
+            },
+            {
+             "fixed": "6.16.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-82417"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-248",
+         "CWE-703"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-09-02T14:45:13Z",
+        "nvd_published_at": "2026-08-30T00:16:34Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\n\n`qs.stringify()` calls `utils.isBuffer()` on every value it serializes, and `utils.isBuffer()` invokes `obj.constructor.isBuffer(obj)` without checking that it is callable. A value whose ",
+       "id": "GHSA-4mjr-xmp4-gh2g",
+       "modified": "2026-09-10T03:51:14.991984096Z",
+       "published": "2026-09-02T14:45:13Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/ljharb/qs/security/advisories/GHSA-4mjr-xmp4-gh2g"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-82417"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/ljharb/qs/commit/e83d321ffafb38cf210683ac31714fce6ce1c6c6"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+         "type": "CVSS_V3"
+        },
+        {
+         "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+         "type": "CVSS_V4"
+        }
+       ],
+       "summary": "qs: Denial of Service via Attacker Controlled isBuffer"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

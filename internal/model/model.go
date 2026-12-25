@@ -1,0 +1,140 @@
+// Package model holds the types shared by every part of Wardori.
+package model
+
+import "time"
+
+type Severity string
+
+const (
+	Critical Severity = "critical"
+	High     Severity = "high"
+	Medium   Severity = "medium"
+	Low      Severity = "low"
+	Unknown  Severity = "unknown"
+)
+
+// Rank orders severities; higher is worse.
+func (s Severity) Rank() int {
+	switch s {
+	case Critical:
+		return 4
+	case High:
+		return 3
+	case Medium:
+		return 2
+	case Low:
+		return 1
+	}
+	return 0
+}
+
+type Kind string
+
+const (
+	KindSCA       Kind = "sca"       // vulnerable open source dependency
+	KindCode      Kind = "code"      // SAST
+	KindContainer Kind = "container" // vulnerable package in an image
+	KindIaC       Kind = "iac"
+	KindSecret    Kind = "secret"
+	KindLicense   Kind = "license"
+)
+
+type Reachability string
+
+const (
+	ReachUnknown     Reachability = "unknown"
+	ReachCalled      Reachability = "called"       // call graph proves the vulnerable symbol is called
+	ReachImported    Reachability = "imported"     // package is imported by first-party code
+	ReachNotImported Reachability = "not_imported" // direct dependency with no import found
+	ReachNotCalled   Reachability = "not_called"   // call graph found no call
+)
+
+type Package struct {
+	Name         string   `json:"name"`
+	Version      string   `json:"version"`
+	Ecosystem    string   `json:"ecosystem"` // canonical: npm pypi go maven cargo rubygems composer nuget deb apk rpm, else lower-case source name
+	FixedVersion string   `json:"fixedVersion,omitempty"`
+	Direct       bool     `json:"direct"`
+	Dev          bool     `json:"dev"`
+	Licenses     []string `json:"licenses,omitempty"`
+	Path         []string `json:"path,omitempty"` // "name@version", from direct dependency to this one
+	File         string   `json:"file,omitempty"` // manifest or lockfile, relative to target
+}
+
+type Location struct {
+	File      string `json:"file"` // slash-separated, relative to the scan target
+	StartLine int    `json:"startLine,omitempty"`
+	EndLine   int    `json:"endLine,omitempty"`
+	Snippet   string `json:"snippet,omitempty"` // never contains a secret value
+	Resource  string `json:"resource,omitempty"`
+}
+
+type Finding struct {
+	Fingerprint  string       `json:"fingerprint"` // stable across scans; set by engine
+	Kind         Kind         `json:"kind"`
+	RuleID       string       `json:"ruleId"` // canonical: CVE when known, else GHSA/rule id
+	Aliases      []string     `json:"aliases,omitempty"`
+	Title        string       `json:"title"`
+	Description  string       `json:"description,omitempty"`
+	Remediation  string       `json:"remediation,omitempty"`
+	Severity     Severity     `json:"severity"`
+	CVSS         float64      `json:"cvss,omitempty"`
+	EPSS         float64      `json:"epss,omitempty"` // probability 0..1
+	KEV          bool         `json:"kev,omitempty"`  // in CISA Known Exploited Vulnerabilities
+	CWE          []string     `json:"cwe,omitempty"`  // "CWE-79"
+	References   []string     `json:"references,omitempty"`
+	Package      *Package     `json:"package,omitempty"`
+	Location     Location     `json:"location"`
+	Sources      []string     `json:"sources"` // scanners that reported it
+	Reachability Reachability `json:"reachability,omitempty"`
+	Score        int          `json:"score"` // priority 0..1000
+	Ignored      bool         `json:"ignored,omitempty"`
+	IgnoreReason string       `json:"ignoreReason,omitempty"`
+	SecretTag    string       `json:"-"` // tells secrets in the same place apart; part of the fingerprint
+}
+
+// ScannerRun records what one scanner did. Findings of a Kind may only be
+// treated as "gone" when every run covering that Kind succeeded.
+type ScannerRun struct {
+	Name     string `json:"name"`
+	Version  string `json:"version,omitempty"`
+	Kinds    []Kind `json:"kinds"`
+	Status   string `json:"status"`          // ok | error | skipped
+	Error    string `json:"error,omitempty"` // with status ok: what was not fully checked
+	Duration int64  `json:"durationMs"`
+}
+
+type Report struct {
+	SchemaVersion int          `json:"schemaVersion"` // 1
+	ToolVersion   string       `json:"toolVersion"`
+	Project       string       `json:"project"`
+	Target        string       `json:"target"`                // display name, not an absolute path
+	TargetType    string       `json:"targetType"`            // directory | image
+	Environment   string       `json:"environment,omitempty"` // development, staging, production, ...
+	Branch        string       `json:"branch,omitempty"`
+	Commit        string       `json:"commit,omitempty"`
+	StartedAt     time.Time    `json:"startedAt"`
+	FinishedAt    time.Time    `json:"finishedAt"`
+	Scanners      []ScannerRun `json:"scanners"`
+	Packages      []Package    `json:"packages"`
+	Findings      []Finding    `json:"findings"`
+	SourceRepo    string       `json:"sourceRepo,omitempty"`
+	Notes         []string     `json:"notes,omitempty"` // what the policy or a flag kept out of the scan
+}
+
+// Complete reports whether k was scanned and nothing covering it failed.
+func (r *Report) Complete(k Kind) bool {
+	covered := false
+	for _, s := range r.Scanners {
+		for _, sk := range s.Kinds {
+			if sk != k {
+				continue
+			}
+			if s.Status == "error" {
+				return false
+			}
+			covered = covered || s.Status == "ok"
+		}
+	}
+	return covered
+}

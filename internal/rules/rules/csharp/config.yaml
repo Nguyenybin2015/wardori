@@ -1,0 +1,231 @@
+rules:
+  - id: wdr-cs-unsafe-deserialization
+    languages: [csharp]
+    severity: ERROR
+    message: "This formatter creates whatever type the input names. With untrusted input, known gadget classes run code in the process."
+    metadata:
+      title: "Formatter that can create any type"
+      cwe: ["CWE-502"]
+      owasp: "A08:2025 - Software or Data Integrity Failures"
+      confidence: HIGH
+      severity: critical
+      remediation: "Use System.Text.Json with a concrete type. Microsoft has no safe configuration for BinaryFormatter."
+      references:
+        - https://cwe.mitre.org/data/definitions/502.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+    pattern-either:
+      - pattern: new BinaryFormatter(...)
+      - pattern: new NetDataContractSerializer(...)
+      - pattern: new SoapFormatter(...)
+      - pattern: new LosFormatter(...)
+      - pattern: new ObjectStateFormatter(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $S.TypeNameHandling = TypeNameHandling.$MODE
+              - pattern: "new JsonSerializerSettings { ..., TypeNameHandling = TypeNameHandling.$MODE, ... }"
+          - metavariable-regex: {metavariable: $MODE, regex: '^(All|Auto|Objects|Arrays)$'}
+          - pattern-not: "new JsonSerializerSettings { ..., SerializationBinder = $B, ... }"
+
+
+  - id: wdr-cs-xxe
+    languages: [csharp]
+    severity: ERROR
+    message: "DTD processing or an external resolver is turned on. An XML document can include local files or call internal services."
+    metadata:
+      title: "XML parser accepts external entities"
+      cwe: ["CWE-611"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: high
+      remediation: "Keep DtdProcessing.Prohibit and set XmlResolver to null."
+      references:
+        - https://cwe.mitre.org/data/definitions/611.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html
+    pattern-either:
+      - pattern: $S.DtdProcessing = DtdProcessing.Parse
+      - pattern: "new XmlReaderSettings { ..., DtdProcessing = DtdProcessing.Parse, ... }"
+      - pattern: $DOC.XmlResolver = new XmlUrlResolver(...)
+      - pattern: "new XmlDocument { ..., XmlResolver = new XmlUrlResolver(...), ... }"
+
+
+  - id: wdr-cs-weak-hash
+    languages: [csharp]
+    severity: INFO
+    message: "MD5 and SHA-1 have practical collision attacks and must not protect signatures, tokens or integrity checks."
+    metadata:
+      title: "Broken hash algorithm"
+      cwe: ["CWE-328"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: MEDIUM
+      severity: low
+      remediation: "Use SHA256.HashData, or HMACSHA256 when a secret is involved. Suppress this finding for plain cache keys."
+      references:
+        - https://cwe.mitre.org/data/definitions/328.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    pattern-either:
+      - pattern: MD5.Create()
+      - pattern: MD5.HashData(...)
+      - pattern: SHA1.Create()
+      - pattern: SHA1.HashData(...)
+      - pattern: new MD5CryptoServiceProvider()
+      - pattern: new SHA1CryptoServiceProvider()
+      - pattern: new SHA1Managed()
+
+
+  - id: wdr-cs-weak-cipher
+    languages: [csharp]
+    severity: ERROR
+    message: "The cipher is broken (DES, RC2, Triple DES) or uses ECB mode, which shows patterns of the plaintext. Attackers may recover the data."
+    metadata:
+      title: "Weak cipher or ECB mode"
+      cwe: ["CWE-327"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use AesGcm with a new nonce for every message."
+      references:
+        - https://cwe.mitre.org/data/definitions/327.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    pattern-either:
+      - pattern: DES.Create()
+      - pattern: TripleDES.Create()
+      - pattern: RC2.Create()
+      - pattern: new DESCryptoServiceProvider()
+      - pattern: new TripleDESCryptoServiceProvider()
+      - pattern: new RC2CryptoServiceProvider()
+      - pattern: $A.Mode = CipherMode.ECB
+      - pattern: $A.EncryptEcb(...)
+
+
+  - id: wdr-cs-insecure-random-secret
+    languages: [csharp]
+    severity: ERROR
+    message: "A security value is produced with System.Random, which is predictable. An attacker can guess tokens or passwords."
+    metadata:
+      title: "Secret made with System.Random"
+      cwe: ["CWE-338"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Use RandomNumberGenerator.GetBytes(32) or RandomNumberGenerator.GetInt32."
+      references:
+        - https://cwe.mitre.org/data/definitions/338.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: var $NAME = <... (Random $R).$FN(...) ...>;
+          - pattern: $NAME = <... (Random $R).$FN(...) ...>;
+          - pattern: var $NAME = <... new Random(...).$FN(...) ...>;
+          - pattern: var $NAME = <... Random.Shared.$FN(...) ...>;
+          - patterns:
+              - pattern: var $NAME = <... $R.$FN(...) ...>;
+              - pattern-inside: |
+                  var $R = new Random(...);
+                  ...
+      - metavariable-regex: {metavariable: $NAME, regex: '(?i)^[\w.]*(token|secret|password|passwd|session_?id|otp|nonce|csrf|api_?key|salt)$'}
+
+
+  - id: wdr-cs-tls-verification-disabled
+    languages: [csharp]
+    severity: ERROR
+    message: "The certificate callback accepts everything. Anyone on the network path can impersonate the server and read or change the traffic."
+    metadata:
+      title: "TLS certificate check disabled"
+      cwe: ["CWE-295"]
+      owasp: "A07:2025 - Authentication Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Remove the callback. For a private authority add its certificate to the trust store of the host."
+      references:
+        - https://cwe.mitre.org/data/definitions/295.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+    pattern-either:
+      - pattern: HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+      - pattern: $H.ServerCertificateCustomValidationCallback = (...) => true
+      - pattern: "new HttpClientHandler { ..., ServerCertificateCustomValidationCallback = (...) => true, ... }"
+      - pattern: ServicePointManager.ServerCertificateValidationCallback = (...) => true
+      - pattern: ServicePointManager.ServerCertificateValidationCallback += (...) => true
+      - pattern: "$OPT.TrustServerCertificate = true"
+
+
+  - id: wdr-cs-jwt-validation-disabled
+    languages: [csharp]
+    severity: ERROR
+    message: "A check that proves the origin or lifetime of a token is switched off. Forged or expired tokens may be accepted."
+    metadata:
+      title: "JWT validation weakened"
+      cwe: ["CWE-347"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: HIGH
+      severity: high
+      remediation: "Keep ValidateIssuerSigningKey, RequireSignedTokens and ValidateLifetime set to true."
+      references:
+        - https://cwe.mitre.org/data/definitions/347.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: "new TokenValidationParameters { ..., $FLAG = false, ... }"
+          - pattern: $PARAMS.$FLAG = false
+      - metavariable-regex: {metavariable: $FLAG, regex: '^(ValidateIssuerSigningKey|RequireSignedTokens|ValidateLifetime|RequireExpirationTime)$'}
+
+
+  - id: wdr-cs-insecure-cookie
+    languages: [csharp]
+    severity: WARNING
+    message: "A cookie is configured with HttpOnly or Secure set to false. Script or a network attacker can then read its value."
+    metadata:
+      title: "Cookie protection explicitly disabled"
+      cwe: ["CWE-614"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: medium
+      remediation: "Set HttpOnly = true, Secure = true and SameSite = SameSiteMode.Lax."
+      references:
+        - https://cwe.mitre.org/data/definitions/614.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    pattern-either:
+      - pattern: "new CookieOptions { ..., HttpOnly = false, ... }"
+      - pattern: "new CookieOptions { ..., Secure = false, ... }"
+      - pattern: $O.Cookie.HttpOnly = false
+      - pattern: $O.Cookie.SecurePolicy = CookieSecurePolicy.None
+
+
+  - id: wdr-cs-cors-any-origin-credentials
+    languages: [csharp]
+    severity: ERROR
+    message: "Every origin is accepted together with credentials. Any website a logged-in user visits can read private responses from this API."
+    metadata:
+      title: "CORS allows every origin with credentials"
+      cwe: ["CWE-942"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: HIGH
+      severity: high
+      remediation: "List the trusted origins with WithOrigins(\"https://app.example.com\")."
+      references:
+        - https://cwe.mitre.org/data/definitions/942.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html
+    pattern-either:
+      - pattern: $B. ... .SetIsOriginAllowed($O => true). ... .AllowCredentials()
+      - pattern: $B. ... .AllowCredentials(). ... .SetIsOriginAllowed($O => true)
+
+
+  - id: wdr-cs-developer-exception-page
+    languages: [csharp]
+    severity: WARNING
+    message: "The developer exception page is enabled without an environment check. It shows source code, headers and cookies to every visitor."
+    metadata:
+      title: "Developer exception page in every environment"
+      cwe: ["CWE-489"]
+      owasp: "A02:2025 - Security Misconfiguration"
+      confidence: MEDIUM
+      severity: medium
+      remediation: "Call UseDeveloperExceptionPage only inside if (app.Environment.IsDevelopment())."
+      references:
+        - https://cwe.mitre.org/data/definitions/489.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html
+    patterns:
+      - pattern: $APP.UseDeveloperExceptionPage(...)
+      - pattern-not-inside: |
+          if (<... $ENV.IsDevelopment() ...>) { ... }
+      - pattern-not-inside: |
+          if (<... $ENV.IsDevelopment() ...>) $CALL;

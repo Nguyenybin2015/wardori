@@ -1,0 +1,356 @@
+// Package report renders a model.Report for people and for other tools. Every
+// string in a report comes from scanned code or a vulnerability database and is
+// treated as hostile: see clean, safeURL and the escaping in each format.
+package report
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/Nguyenybin2015/wardori/internal/model"
+)
+
+// Formats lists the values Write accepts.
+var Formats = []string{"table", "json", "sarif", "html", "markdown"}
+
+type Options struct {
+	Color bool // ANSI colours, table only
+	// Verbose adds descriptions, links, ignored findings and scanner details to
+	// the table, and lifts its default limit.
+	Verbose bool
+	// Limit caps the findings listed per kind in a table, or in total in
+	// markdown. 0 picks a default. The other formats are always complete.
+	Limit int
+	// Known is the number of open findings left out because a baseline has them.
+	Known int
+}
+
+// Write renders r in one of Formats.
+func Write(w io.Writer, format string, r *model.Report, opt Options) error {
+	var buf bytes.Buffer
+	var err error
+	switch format {
+	case "table":
+		writeTable(&buf, r, opt)
+	case "json":
+		err = writeJSON(&buf, r)
+	case "sarif":
+		err = writeSARIF(&buf, r)
+	case "html":
+		err = writeHTML(&buf, r)
+	case "markdown":
+		writeMarkdown(&buf, r, opt)
+	default:
+		return fmt.Errorf("unknown report format %q, use one of %s", format, strings.Join(Formats, ", "))
+	}
+	if err != nil {
+		return fmt.Errorf("%s report: %w", format, err)
+	}
+	_, err = buf.WriteTo(w)
+	return err
+}
+
+func writeJSON(w io.Writer, r *model.Report) error {
+	out := *r
+	// Consumers expect arrays, not null.
+	out.Scanners = append([]model.ScannerRun{}, r.Scanners...)
+	out.Packages = append([]model.Package{}, r.Packages...)
+	out.Findings = append([]model.Finding{}, r.Findings...)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}
+
+var severities = []model.Severity{model.Critical, model.High, model.Medium, model.Low, model.Unknown}
+
+var kinds = []struct {
+	Kind  model.Kind
+	Title string
+}{
+	{model.KindSCA, "Dependencies"},
+	{model.KindContainer, "Container packages"},
+	{model.KindCode, "Code"},
+	{model.KindSecret, "Secrets"},
+	{model.KindIaC, "Infrastructure as code"},
+	{model.KindLicense, "Licences"},
+}
+
+func kindTitle(k model.Kind) string {
+	for _, e := range kinds {
+		if e.Kind == k {
+			return e.Title
+		}
+	}
+	return clean(string(k))
+}
+
+type group struct {
+	Title    string
+	Findings []model.Finding
+}
+
+type summary struct {
+	Active  []model.Finding // by score, highest first
+	Ignored []model.Finding
+	Counts  map[model.Severity]int
+	KEV     int
+	Fixable int
+	Failed  []model.ScannerRun
+	Skipped []model.ScannerRun
+	NoneRan bool               // no scanner completed
+	Partial []model.ScannerRun // completed, but could not check everything
+}
+
+func summarize(r *model.Report) summary {
+	s := summary{Counts: map[model.Severity]int{}, NoneRan: true}
+	for _, f := range r.Findings {
+		if f.Ignored {
+			s.Ignored = append(s.Ignored, f)
+			continue
+		}
+		s.Active = append(s.Active, f)
+		s.Counts[normalSeverity(f.Severity)]++
+		if f.KEV {
+			s.KEV++
+		}
+		if fixedVersion(&f) != "" {
+			s.Fixable++
+		}
+	}
+	for _, run := range r.Scanners {
+		switch run.Status {
+		case "ok":
+			// Enrichment and coverage steps have no kinds: they check nothing.
+			s.NoneRan = s.NoneRan && len(run.Kinds) == 0
+			if run.Error != "" {
+				s.Partial = append(s.Partial, run)
+			}
+		case "skipped":
+			s.Skipped = append(s.Skipped, run)
+		default: // an unknown status is not a success
+			s.Failed = append(s.Failed, run)
+		}
+	}
+	byScore := func(a, b model.Finding) int {
+		return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(b.Severity.Rank(), a.Severity.Rank()),
+			cmp.Compare(a.RuleID, b.RuleID), cmp.Compare(a.Location.File, b.Location.File))
+	}
+	slices.SortStableFunc(s.Active, byScore)
+	slices.SortStableFunc(s.Ignored, byScore)
+	return s
+}
+
+func (s *summary) incomplete() bool { return len(s.Failed) > 0 || s.NoneRan }
+
+func (s *summary) groups() []group {
+	byKind := map[model.Kind][]model.Finding{}
+	var order []model.Kind
+	for _, k := range kinds {
+		order = append(order, k.Kind)
+	}
+	for _, f := range s.Active {
+		if !slices.Contains(order, f.Kind) {
+			order = append(order, f.Kind)
+		}
+		byKind[f.Kind] = append(byKind[f.Kind], f)
+	}
+	var out []group
+	for _, k := range order {
+		if len(byKind[k]) > 0 {
+			out = append(out, group{kindTitle(k), byKind[k]})
+		}
+	}
+	return out
+}
+
+func normalSeverity(s model.Severity) model.Severity {
+	if slices.Contains(severities, s) {
+		return s
+	}
+	return model.Unknown
+}
+
+func countText(counts map[model.Severity]int) string {
+	var parts []string
+	for _, s := range severities {
+		if n := counts[s]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, s))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return strconv.Itoa(n) + " " + word + "s"
+}
+
+func fixedVersion(f *model.Finding) string {
+	if f.Package == nil {
+		return ""
+	}
+	return clean(f.Package.FixedVersion)
+}
+
+func packageText(p *model.Package) string {
+	if p == nil {
+		return ""
+	}
+	return strings.TrimSpace(clean(p.Name) + " " + clean(p.Version))
+}
+
+func locationText(f *model.Finding) string {
+	file := f.Location.File
+	if file == "" && f.Package != nil {
+		file = f.Package.File
+	}
+	s := clean(file)
+	if s != "" && f.Location.StartLine > 0 {
+		s += ":" + strconv.Itoa(f.Location.StartLine)
+	}
+	if res := clean(f.Location.Resource); res != "" {
+		s = strings.TrimSpace(s + " (" + res + ")")
+	}
+	return s
+}
+
+// pathText shows how a transitive dependency gets in, or "" for a direct one.
+func pathText(p *model.Package) string {
+	if p == nil || len(p.Path) < 2 {
+		return ""
+	}
+	parts := make([]string, len(p.Path))
+	for i, s := range p.Path {
+		parts[i] = clean(s)
+	}
+	if n := len(parts); n > 5 {
+		parts = slices.Concat(parts[:2], []string{fmt.Sprintf("(%d more)", n-4)}, parts[n-2:])
+	}
+	return strings.Join(parts, " > ")
+}
+
+func epssText(p float64) string {
+	switch {
+	case p <= 0:
+		return ""
+	case p < 0.001:
+		return "EPSS <0.1%"
+	case p < 0.1:
+		return fmt.Sprintf("EPSS %.1f%%", p*100)
+	}
+	return fmt.Sprintf("EPSS %.0f%%", p*100)
+}
+
+func reachText(r model.Reachability) string {
+	switch r {
+	case model.ReachCalled:
+		return "vulnerable code is called"
+	case model.ReachImported:
+		return "imported by your code"
+	case model.ReachNotImported:
+		return "no import found"
+	case model.ReachNotCalled:
+		return "no call found"
+	}
+	return ""
+}
+
+func scannerError(run model.ScannerRun) string {
+	return cmp.Or(clean(run.Error), "status "+strconv.Quote(clean(run.Status)))
+}
+
+func kindList(ks []model.Kind) string {
+	var out []string
+	for _, k := range ks {
+		out = append(out, strings.ToLower(kindTitle(k)))
+	}
+	return strings.Join(out, ", ")
+}
+
+func revision(r *model.Report) string {
+	commit := clean(r.Commit)
+	if len(commit) > 12 {
+		commit = strings.ToValidUTF8(commit[:12], "")
+	}
+	return strings.Trim(clean(r.Branch)+"@"+commit, "@")
+}
+
+func duration(r *model.Report) string {
+	d := r.FinishedAt.Sub(r.StartedAt)
+	if r.StartedAt.IsZero() || d <= 0 {
+		return ""
+	}
+	return d.Round(100 * time.Millisecond).String()
+}
+
+var ansi = regexp.MustCompile("(?:\x1b\\[|\u009b)[0-?]*[ -/]*[@-~]|(?:\x1b[\\]PX^_]|\u009d)[^\x07\x1b]*(?:\x07|\x1b\\\\)?|\x1b.?")
+
+// clean makes s safe for one line of output: no escape sequences, control
+// characters or invisible formatting such as bidirectional overrides.
+func clean(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	if strings.ContainsAny(s, "\x1b\u009b\u009d") {
+		s = ansi.ReplaceAllString(s, "")
+	}
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return strings.TrimSpace(string(r[:n-1])) + "…"
+}
+
+// safeURL returns a normalised http(s) address, or "". Credentials are removed.
+func safeURL(s string) string {
+	u, err := url.Parse(strings.TrimSpace(s))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(s) > 1000 {
+		return ""
+	}
+	u.User = nil
+	var b strings.Builder
+	for _, c := range []byte(u.String()) {
+		if c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || strings.IndexByte("-._~:/?#&=%+,;@[]", c) >= 0 {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
+
+func links(refs []string) []string {
+	var out []string
+	for _, ref := range refs {
+		if u := safeURL(ref); u != "" && !slices.Contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
