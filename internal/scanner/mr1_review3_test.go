@@ -90,6 +90,78 @@ func TestV7Review3DockerfileEnvContinuationsAndTruncatedBackslash(t *testing.T) 
 	})
 }
 
+func TestRedactRawStringTripleInLiteralAndEnvContinuationSpace(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		in      string
+		secrets []string
+	}{
+		{
+			name:    "csharp raw string four quotes",
+			in:      `var password = """"prefix """ mytopsecret123"""";`,
+			secrets: []string{"mytopsecret123"},
+		},
+		{
+			name:    "csharp raw string five quotes",
+			in:      `var password = """""prefix """" mytopsecret123""""";`,
+			secrets: []string{"mytopsecret123"},
+		},
+		{
+			name:    "csharp raw string truncated",
+			in:      `var password = """"prefix """ mytopsecret123`,
+			secrets: []string{"mytopsecret123"},
+		},
+		{
+			name:    "triple quote inside single quoted string",
+			in:      "note = '\"\"\"'\npassword = \"\"\"mytopsecret123\"\"\"",
+			secrets: []string{"mytopsecret123"},
+		},
+		{
+			name:    "dockerfile env continuation blank after backslash",
+			in:      "ENV DB_PASSWORD firstsecret \\ \ncontinuedsecret",
+			secrets: []string{"firstsecret", "continuedsecret"},
+		},
+		{
+			name:    "dockerfile env continuation tab after backslash",
+			in:      "ENV DB_PASSWORD firstsecret \\\t\ncontinuedsecret",
+			secrets: []string{"firstsecret", "continuedsecret"},
+		},
+		{
+			name:    "dockerfile env second continuation blank after backslash",
+			in:      "ENV DB_PASSWORD firstsecret \\\n  secondsecret \\  \n  continuedsecret",
+			secrets: []string{"firstsecret", "secondsecret", "continuedsecret"},
+		},
+	} {
+		for _, fn := range []struct {
+			name string
+			f    func(string) string
+		}{{"redact", redact}, {"redactLiterals", redactLiterals}} {
+			t.Run(fn.name+"/"+tc.name, func(t *testing.T) {
+				out := fn.f(tc.in)
+				if !strings.Contains(out, mask) {
+					t.Errorf("%s(%q) = %q, want %q", fn.name, tc.in, out, mask)
+				}
+				for _, secret := range tc.secrets {
+					if strings.Contains(out, secret) {
+						t.Errorf("%s(%q) = %q, leaked %q", fn.name, tc.in, out, secret)
+					}
+				}
+			})
+		}
+	}
+
+	for _, in := range []string{
+		`var note = """"hello """ world"""";`,
+		"ENV APP_NAME my \\ \n  cool app",
+	} {
+		t.Run("control/"+in, func(t *testing.T) {
+			if out := redact(in); out != in {
+				t.Errorf("redact(%q) = %q, want unchanged", in, out)
+			}
+		})
+	}
+}
+
 func TestV8Review3CoverNestedUnreadableAndDoubleStarStar(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root can read everything")

@@ -51,9 +51,13 @@ func runGovulncheck(ctx context.Context, t *tree, modules map[string]*goModule, 
 			errs = append(errs, fmt.Errorf("govulncheck in %s: %w", dir, err))
 			continue
 		}
+		// The scan ran with CGO_ENABLED=0, so code behind cgo — in this
+		// module or in a dependency — is invisible to it. Only trust the
+		// absence of a call when no such code can exist. Dependencies are
+		// checked after the run, when the modules it loaded are in the cache.
+		trustAbsence := !m.cgoRisk && !depsCgoRisk(t, m)
 		for _, f := range findings {
-			// Code behind cgo is invisible when no C compiler is installed.
-			res.apply(f, !m.usesCgo)
+			res.apply(f, trustAbsence)
 		}
 	}
 	return errors.Join(errs...)
