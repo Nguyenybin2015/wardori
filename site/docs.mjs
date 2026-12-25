@@ -2,16 +2,31 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { Marked } from 'marked';
+import { head, writeIndexes } from './seo.mjs';
 
 const REPO = 'https://github.com/Nguyenybin2015/wardori';
 const PAGES = [
-  { file: 'README.md', path: '', name: 'Overview', group: 'Start' },
-  { file: 'install.md', path: 'install/', name: 'Install the command line', group: 'Start' },
-  { file: 'self-hosting.md', path: 'self-hosting/', name: 'Self-hosting', group: 'Run the server' },
-  { file: 'sign-in.md', path: 'sign-in/', name: 'Sign-in and access', group: 'Run the server' },
-  { file: 'ci.md', path: 'ci/', name: 'Run in CI', group: 'Use it' },
-  { file: 'configuration.md', path: 'configuration/', name: 'Configuration', group: 'Use it' },
-  { file: 'install.vi.md', path: 'vi/', name: 'Cài đặt (tiếng Việt)', group: 'Other languages', lang: 'vi' },
+  { file: 'README.md', title: 'Wardori documentation: scan, host and configure',
+    description: 'How to install the Wardori security scanner, host its dashboard with Docker, connect single sign-on, run it in CI and set the policy.',
+    path: '', name: 'Overview', group: 'Start' },
+  { file: 'install.md', title: 'Install the Wardori CLI on Linux and macOS',
+    description: 'Install the open source Wardori scanner with one line, run the first scan of your code, dependencies, secrets and containers, and read the result.',
+    path: 'install/', name: 'Install the command line', group: 'Start' },
+  { file: 'self-hosting.md', title: 'Self-host Wardori with Docker Compose',
+    description: 'Run your own application security dashboard: Docker Compose setup, TLS with Caddy or nginx, backup, restore, upgrades, monitoring and hardening.',
+    path: 'self-hosting/', name: 'Self-hosting', group: 'Run the server' },
+  { file: 'sign-in.md', title: 'Single sign-on and access control in Wardori',
+    description: 'Connect Google Workspace, Microsoft Entra ID, Okta or Keycloak over OpenID Connect, and grant roles by project and environment.',
+    path: 'sign-in/', name: 'Sign-in and access', group: 'Run the server' },
+  { file: 'ci.md', title: 'Security scans in GitHub Actions and GitLab CI | Wardori',
+    description: 'Scan every pull request with the Wardori GitHub Action or GitLab template. Exit codes, SARIF output, baselines and safe settings for forks.',
+    path: 'ci/', name: 'Run in CI', group: 'Use it' },
+  { file: 'configuration.md', title: 'Wardori configuration and .wardori.yml policy',
+    description: 'Every environment variable of the server and command line, and the policy file: what fails a build, ignore rules with an end date, licence rules.',
+    path: 'configuration/', name: 'Configuration', group: 'Use it' },
+  { file: 'install.vi.md', title: 'Cài đặt Wardori: quét bảo mật mã nguồn mở, tự host',
+    description: 'Hướng dẫn tiếng Việt: cài Wardori bằng một dòng lệnh, chạy dashboard bằng Docker, đăng nhập SSO, phân quyền theo dự án và quét tự động trong CI.',
+    path: 'vi/', name: 'Cài đặt (tiếng Việt)', group: 'Other languages', lang: 'vi' },
 ];
 const here = new URL('./', import.meta.url);
 const logo = readFileSync(new URL('src/sections/nav.html', here), 'utf8').match(/<svg[\s\S]*?<\/svg>/)[0];
@@ -59,7 +74,7 @@ export function buildDocs() {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${page.path ? `${page.name} | Wardori docs` : 'Wardori documentation'}</title>
+  ${head({ ...page, path: `docs/${page.path}`, crumb: page.name })}
   <meta name="theme-color" content="#0b2027">
   <link rel="icon" href="${deep}favicon.svg" type="image/svg+xml">
   <script type="module" src="/src/docs.js"></script>
@@ -85,5 +100,6 @@ export function buildDocs() {
     mkdirSync(new URL(`docs/${page.path}`, here), { recursive: true });
     writeFileSync(new URL(`docs/${page.path}index.html`, here), html);
   });
+  writeIndexes(PAGES.map((p) => ({ ...p, path: `docs/${p.path}` })), new URL('public/', here));
   return PAGES.map((p) => new URL(`docs/${p.path}index.html`, here).pathname);
 }

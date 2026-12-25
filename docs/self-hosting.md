@@ -68,8 +68,8 @@ export WARDORI_TOKEN=wdr_paste_your_key
 wardori scan . --push
 ```
 
-A key for one project can only send results to that project and environment. It is shown once. See
-[CI](ci.md) for pipelines.
+A key for one project can only send results to that project and environment. It is shown once. For pipelines see
+[running Wardori in CI](ci.md).
 
 **On every push to GitHub.** Set `WARDORI_GITHUB_WEBHOOK_SECRET` in `.env` to a random value, run
 `docker compose up -d`, and add a webhook to the repository: address `https://wardori.example.com/api/webhooks/github`,
@@ -184,7 +184,7 @@ wardori serve
 ```
 
 Run it as a user of its own that can read nothing else: it clones and reads code you may not trust. The container
-does this for you, so prefer it when you can. All variables: [configuration](configuration.md).
+does this for you, so prefer it when you can. Every variable is in the [configuration reference](configuration.md).
 
 ## Harden
 

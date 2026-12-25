@@ -10,3 +10,6 @@ reduced motion on, everything stays readable. `src/base.css` holds colours and t
 
     (cd ../web && npm run build && PORT=5303 node mock/server.mjs) &   # sample data
     node film/capture.mjs && node film/render.mjs
+
+`seo.mjs` holds the address of the site, titles and structured data; `404.html` needs the same path. The link
+preview `public/og.png` is a 1200x630 screenshot of `film/og.html`.

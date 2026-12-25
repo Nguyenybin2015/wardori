@@ -7,6 +7,8 @@ Self-hosted application security. Wardori runs proven open source scanners,
 merges their results into one list without duplicates, ranks it by real-world
 risk, and tracks it in a dashboard.
 
+[Website and demo](https://nguyenybin2015.github.io/wardori/) | [Documentation](https://nguyenybin2015.github.io/wardori/docs/) | [Self-hosting](https://nguyenybin2015.github.io/wardori/docs/self-hosting/)
+
 ![Overview](docs/screenshots/overview.png)
 
 ## What it does
