@@ -1,0 +1,22 @@
+# Wardori hooks for pre-commit (https://pre-commit.com).
+# Wardori must be installed first, including its scanners:
+#   curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
+#   wardori tools install
+# Wardori scans a directory, not a file list, so both hooks ignore the
+# filenames pre-commit passes and run once per invocation.
+- id: wardori-secrets
+  name: Wardori secrets scan
+  description: Fail the commit when a leaked password or key is found in the working tree.
+  entry: wardori scan --only secret
+  language: system
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]
+- id: wardori-scan
+  name: Wardori full scan
+  description: Scan dependencies, code, infrastructure and secrets before pushing.
+  entry: wardori scan
+  language: system
+  pass_filenames: false
+  always_run: true
+  stages: [pre-push, manual]

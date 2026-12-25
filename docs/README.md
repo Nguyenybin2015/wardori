@@ -12,6 +12,8 @@ your team.
 | Host the dashboard for your team | [Self-hosting](self-hosting.md) |
 | Sign in with Google, Entra ID, Okta or Keycloak, and limit who sees what | [Sign-in and access](sign-in.md) |
 | Check every pull request | [Run in CI](ci.md) |
+| Let an AI coding agent run the scan | [AI coding agents](ai-agents.md) |
+| Compare with Snyk, Aikido or DefectDojo | [vs Snyk](vs-snyk.md), [vs Aikido](vs-aikido.md), [vs DefectDojo](vs-defectdojo.md) |
 | Look up a setting or write the policy | [Configuration](configuration.md) |
 
 Try it now:

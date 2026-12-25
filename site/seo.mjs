@@ -1,5 +1,5 @@
 // Everything search engines and link previews read. Change SITE when the site gets its own domain.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 export const SITE = 'https://nguyenybin2015.github.io/wardori/';
 const REPO = 'https://github.com/Nguyenybin2015/wardori';
@@ -38,10 +38,17 @@ export function head({ path, title, description, lang = 'en', crumb }) {
   ${data.map(jsonLd).join('\n  ')}`;
 }
 
-export function writeIndexes(pages, dir) {
+export function writeIndexes(pages, dir, docsDir) {
   const urls = [HOME, ...pages].map(({ path: p }) => `  <url><loc>${SITE}${p}</loc></url>`).join('\n');
   writeFileSync(new URL('sitemap.xml', dir), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   writeFileSync(new URL('robots.txt', dir), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
   // The short index that language models look for: https://llmstxt.org
-  writeFileSync(new URL('llms.txt', dir), `# Wardori\n\n> ${HOME.description}\n\nSource: ${REPO}\n\n## Docs\n\n${pages.map((p) => `- [${p.name}](${SITE}${p.path}): ${p.description}`).join('\n')}\n`);
+  writeFileSync(new URL('llms.txt', dir), `# Wardori\n\n> ${HOME.description}\n\nSource: ${REPO}\nFull text of the documentation: ${SITE}llms-full.txt\n\n## Docs\n\n${pages.map((p) => `- [${p.name}](${SITE}${p.path}): ${p.description}`).join('\n')}\n`);
+  // The full documentation in one file, generated from the same ../docs/*.md
+  // sources as the HTML pages, so the two can never disagree.
+  const full = pages.map((p) => {
+    const text = readFileSync(new URL(p.file, docsDir), 'utf8').trim();
+    return `---\n\n# ${p.name}\n\nSource: ${SITE}${p.path}\nRepository file: ${REPO}/blob/main/docs/${p.file}\n\n${text}\n`;
+  }).join('\n');
+  writeFileSync(new URL('llms-full.txt', dir), `# Wardori documentation (full text)\n\n> ${HOME.description}\n\nSource: ${REPO}\n\n${full}`);
 }
