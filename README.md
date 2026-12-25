@@ -52,10 +52,11 @@ govulncheck), `--with checkov`, `--offline` (after `wardori tools update-db .`).
 
     git clone https://github.com/Nguyenybin2015/wardori && cd wardori
     cp .env.example .env          # set POSTGRES_PASSWORD
-    docker compose up -d --build
+    docker compose up -d          # pulls the prebuilt ghcr.io image, no build
     docker compose exec -T wardori wardori user create you@example.com --org default <<< 'a long password'
 
-Open http://localhost:8686, create an API token under Settings, then:
+The image is `ghcr.io/nguyenybin2015/wardori`; pin a release by setting `WARDORI_VERSION=v0.2.0` in `.env`
+instead of floating on `latest`. Open http://localhost:8686, create an API token under Settings, then:
 
     WARDORI_URL=http://localhost:8686 WARDORI_TOKEN=wdr_... wardori scan . --push
 

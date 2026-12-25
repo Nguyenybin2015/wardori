@@ -68,6 +68,38 @@ those cases exit with 2 as well.
 To scan without a network: scan once online, run `wardori tools update-db .`, then use
 `wardori scan . --offline`.
 
+## Verify a download
+
+Release archives and the container image are built by the release workflow in this repository and covered by a
+build provenance attestation; the image is also signed with Cosign (keyless, through Sigstore). Replace
+`v0.2.0` below with the version you downloaded.
+
+The image, with Cosign:
+
+```bash
+cosign verify \
+  --certificate-identity-regexp '^https://github\.com/Nguyenybin2015/wardori/\.github/workflows/release\.yml@refs/tags/v.*$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/nguyenybin2015/wardori:v0.2.0
+```
+
+The image, with the GitHub CLI:
+
+```bash
+gh attestation verify oci://ghcr.io/nguyenybin2015/wardori:v0.2.0 --repo Nguyenybin2015/wardori
+```
+
+A release archive you downloaded from the releases page, with the GitHub CLI, and against `checksums.txt`
+from the same release:
+
+```bash
+gh attestation verify wardori_linux_amd64.tar.gz --repo Nguyenybin2015/wardori
+sha256sum --check --ignore-missing checksums.txt
+```
+
+A verification failure means the file or image was not produced by this repository's release workflow.
+Do not run it; download it again from the release page, and report it if it still fails.
+
 ## Next
 
 - [Run it in CI](ci.md) on every pull request.

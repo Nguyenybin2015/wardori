@@ -32,7 +32,9 @@ The action also writes a SARIF file; its path is the output `sarif`.
 ## GitLab
 
 Copy [`deploy/gitlab-ci.yml`](../deploy/gitlab-ci.yml) into your project, include it, and set the CI variable
-`WARDORI_IMAGE` to the image you built from the `Dockerfile`. Merge requests use the policy of the default branch.
+`WARDORI_IMAGE` to a pinned release image, for example `ghcr.io/nguyenybin2015/wardori:v0.2.0`. Pin a version
+instead of `latest`, so a new release cannot change your pipeline by itself. Merge requests use the policy of
+the default branch.
 
 ## Any other system
 

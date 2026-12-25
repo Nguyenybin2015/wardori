@@ -15,7 +15,10 @@ services:
       retries: 12
     restart: unless-stopped
   wardori:
-    build: .
+    # Prebuilt image; pin a release with WARDORI_VERSION in .env, for
+    # example WARDORI_VERSION=v0.2.0. To build from source instead, see
+    # docker-compose.override.yml.example.
+    image: ghcr.io/nguyenybin2015/wardori:${WARDORI_VERSION:-latest}
     depends_on:
       db: {condition: service_healthy}
     environment:
