@@ -6,7 +6,8 @@ projects. Nothing is sent to us: there is no account, no licence key and no tele
 
 ## Requirements
 
-- Linux with Docker Engine and the Compose plugin (`docker compose version`), git and OpenSSL
+- Linux with Docker Engine and the Compose plugin (`docker compose version`), git and OpenSSL; the prebuilt
+  image covers linux/amd64 and linux/arm64
 - 10 GB of free disk space: about 1 GB for the image, 2 GB for vulnerability data, the rest for your findings and
   cloned repositories
 - 4 GB of memory is a good start. The server needs little when idle; scans of large repositories need the most.
@@ -30,11 +31,25 @@ chmod 600 .env
 sed -i.bak "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|; s|^WARDORI_SECRET_KEY=.*|WARDORI_SECRET_KEY=$(openssl rand -base64 32)|" .env && rm .env.bak
 ```
 
-Build and start. The first build takes a few minutes, because it downloads the scanners:
+Pull the prebuilt image and start. Nothing is built on your machine:
 
 ```bash
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
+
+The image is `ghcr.io/nguyenybin2015/wardori`, for linux/amd64 and linux/arm64. By default Compose uses the
+`latest` tag; to pin a release, set `WARDORI_VERSION` in `.env`, for example `WARDORI_VERSION=v0.2.0`, and run
+the command again. Pinning is the better default for a server. You can check who built the image before you
+run it: see [verify a download](install.md#verify-a-download).
+
+To build the image from this source tree instead, copy the example override file and build:
+
+```bash
+cp docker-compose.override.yml.example docker-compose.override.yml
+docker compose up --build -d --wait
+```
+
+Delete `docker-compose.override.yml` to go back to the prebuilt image.
 
 Create the first administrator (12 characters or more; the password is visible while you type):
 
@@ -137,23 +152,23 @@ what the database holds now:
 docker compose stop wardori
 docker compose up -d --wait db
 gunzip -c wardori-2026-12-25.sql.gz | docker compose exec -T db psql -q -v ON_ERROR_STOP=1 --single-transaction -U wardori wardori > /dev/null
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
 
 Try it once on another machine before you need it.
 
 ## Upgrade
 
-Make a backup, then:
+Make a backup, set `WARDORI_VERSION` in `.env` to the release you want, then:
 
 ```bash
-git pull
-docker compose up -d --build --wait
+docker compose pull wardori
+docker compose up -d --wait
 ```
 
 The server updates its database when it starts. An older version may not run on a newer database, so to go back,
-restore the backup as well. What changed is in the [changelog](../CHANGELOG.md). To stay on releases instead of
-the main branch, use `git fetch --tags && git checkout v0.1.0` with the version you want.
+restore the backup as well. What changed is in the [changelog](../CHANGELOG.md). If you build from source with
+the override file instead, `git pull` first and build again as in the quick start.
 
 Upgrades bring newer scanners too. Vulnerability data is refreshed by the scans themselves.
 

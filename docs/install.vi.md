@@ -91,7 +91,7 @@ cd wardori
 cp .env.example .env
 chmod 600 .env
 sed -i.bak "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|; s|^WARDORI_SECRET_KEY=.*|WARDORI_SECRET_KEY=$(openssl rand -base64 32)|" .env && rm .env.bak
-docker compose up -d --build
+docker compose up -d
 docker compose ps
 ```
 
@@ -224,7 +224,7 @@ Danh sách đầy đủ các biến cấu hình: [configuration.md](configuratio
 ```bash
 docker compose logs -f wardori                                                                                                             # xem log
 bash -euo pipefail -c 'umask 077; docker compose exec -T db pg_dump -U wardori --clean --if-exists wardori | gzip > backup.sql.gz.tmp && gzip -t backup.sql.gz.tmp && mv -f backup.sql.gz.tmp backup.sql.gz && install -m 600 .env backup.env'  # sao lưu
-git pull && docker compose up -d --build --wait                                                                                            # cập nhật
+docker compose pull wardori && docker compose up -d --wait                                                                                 # cập nhật
 docker compose down                                                                                                                        # dừng, giữ dữ liệu
 ```
 

@@ -1,4 +1,5 @@
-# include this file, and set WARDORI_IMAGE to the image you built from the Dockerfile.
+# Include this file, and set WARDORI_IMAGE to a pinned release image, for
+# example ghcr.io/nguyenybin2015/wardori:v0.2.0.
 wardori:
   stage: test
   image: {name: "$WARDORI_IMAGE", entrypoint: [""]}
