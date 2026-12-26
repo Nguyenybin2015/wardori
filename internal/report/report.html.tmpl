@@ -34,7 +34,7 @@
 <section class="counts" aria-label="Open findings by severity">{{range .Counts}}
   <div class="count {{.Severity}}{{if not .N}} zero{{end}}"><b>{{.N}}</b><span>{{.Severity}}</span></div>{{end}}
 </section>
-<p class="meta">{{len .Summary.Active}} open · {{.Summary.KEV}} known exploited · {{.Summary.Fixable}} fixable by an upgrade · {{len .Summary.Ignored}} ignored · {{len .Report.Packages}} packages checked</p>
+<p class="meta">{{len .Summary.Active}} open · {{.Summary.KEV}} known exploited · {{.Summary.FixableText}} · {{len .Summary.Ignored}} ignored · {{len .Report.Packages}} packages checked</p>
 {{if .Rows}}
 <form id="filters" hidden>
   <input id="q" type="search" placeholder="Filter by id, package, file or text" aria-label="Filter findings">

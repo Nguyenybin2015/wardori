@@ -145,6 +145,9 @@ func writeTableFinding(line func(string, ...any), p painter, f *model.Finding, v
 	if f.Package != nil && f.Package.Dev {
 		facts = append(facts, "dev dependency")
 	}
+	if f.Test {
+		facts = append(facts, "test code")
+	}
 	if where != "" {
 		facts = append(facts, p.dim(where))
 	}
@@ -204,7 +207,7 @@ func writeTableSummary(line func(string, ...any), p painter, r *model.Report, s 
 		extra = append(extra, p.paint("1;31", fmt.Sprintf("%d known exploited", s.KEV)))
 	}
 	if s.Fixable > 0 {
-		extra = append(extra, fmt.Sprintf("%d fixable by an upgrade", s.Fixable))
+		extra = append(extra, s.FixableText())
 	}
 	if n := len(s.Ignored); n > 0 {
 		extra = append(extra, fmt.Sprintf("%d ignored", n))

@@ -140,6 +140,12 @@ app.post('/login', async (req, res) => {
   await User.updateOne({ _id: session.userId }, { name: req.body.name });
   // ok: wdr-js-nosql-injection
   const hit = items.find((i) => i.id === req.body.id);
+  // ok: wdr-js-nosql-injection
+  await service.deleteMany(req.body);
+  // ok: wdr-js-nosql-injection
+  await this.userService.findOne({ email: req.body.email });
+  // ruleid: wdr-js-nosql-injection
+  await db.collection('users').deleteMany(req.body);
 });
 
 app.post('/tpl', (req, res) => {

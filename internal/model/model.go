@@ -90,7 +90,8 @@ type Finding struct {
 	Location     Location     `json:"location"`
 	Sources      []string     `json:"sources"` // scanners that reported it
 	Reachability Reachability `json:"reachability,omitempty"`
-	Score        int          `json:"score"` // priority 0..1000
+	Score        int          `json:"score"`          // priority 0..1000
+	Test         bool         `json:"test,omitempty"` // code or infrastructure finding that is in test code, or needs it
 	Ignored      bool         `json:"ignored,omitempty"`
 	IgnoreReason string       `json:"ignoreReason,omitempty"`
 	IgnoreUntil  *time.Time   `json:"ignoreUntil,omitempty"`
@@ -123,6 +124,7 @@ type NoiseSummary struct {
 	Unreachable  int `json:"unreachable,omitempty"`
 	Unverified   int `json:"unverified,omitempty"`
 	LowRiskNoFix int `json:"lowRiskNoFix,omitempty"`
+	Test         int `json:"test,omitempty"`
 	Ignored      int `json:"ignored,omitempty"`
 }
 

@@ -55,6 +55,14 @@ func (s *store) create(w http.ResponseWriter, r *http.Request) {
 	s.db.Exec("DELETE FROM users WHERE name = $1", in.Name)
 }
 
+func (s *store) ginExec(c *gin.Context) {
+	ctx := c.Get("ctx")
+	// ok: wdr-go-sql-injection
+	db.Exec(ctx, "UPDATE users SET seen = 1 WHERE id = ?", 1)
+	// ruleid: wdr-go-sql-injection
+	db.Exec(ctx, "DELETE FROM users WHERE name = '"+c.Query("name")+"'")
+}
+
 func (s *store) ginList(c *gin.Context) {
 	// ruleid: wdr-go-sql-injection
 	s.db.Query("SELECT id FROM users WHERE name = '" + c.Query("name") + "'")

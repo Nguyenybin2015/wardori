@@ -101,6 +101,8 @@ rules:
                       - pattern: $DB.Get($DEST, $SQL, ...)
                       - pattern: $DB.Select($DEST, $SQL, ...)
                   - metavariable-regex: {metavariable: $DEST, regex: '^&'}
+          # db.Exec(ctx, "...", args): the context is not the statement.
+          - metavariable-regex: {metavariable: $SQL, regex: '^(?!(\w+\.)*\w*([cC]tx|[cC]ontext)$|.*\.Context\(\)$|context\.)'}
           - focus-metavariable: $SQL
       # Plain strings given to these GORM methods are raw SQL.
       - patterns:

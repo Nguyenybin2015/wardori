@@ -40,6 +40,9 @@ type Policy struct {
 	// not_imported; unknown reachability fails closed. Secrets, SAST, IaC and
 	// other kinds still fail per fail_on.
 	FailOnReachableOnly bool `yaml:"fail_on_reachable_only"`
+	// FailOnTests makes code and infrastructure findings in test code fail
+	// like any other. Secrets always do: real ones are often in tests.
+	FailOnTests bool `yaml:"fail_on_tests"`
 	// VerifyCmd is the build/test command run by `wardori fix --apply --verify`
 	// to validate dependency upgrades before keeping them.
 	VerifyCmd string       `yaml:"verify_cmd"`
@@ -222,6 +225,9 @@ func (p *Policy) Violations(fs []model.Finding) []model.Finding {
 			continue
 		}
 		if !f.KEV && f.Severity.Rank() < threshold.Rank() {
+			continue
+		}
+		if f.Test && !p.FailOnTests {
 			continue
 		}
 		vulnerablePackage := f.Kind == model.KindSCA || f.Kind == model.KindContainer

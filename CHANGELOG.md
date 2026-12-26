@@ -2,6 +2,19 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Changed
+- Code and infrastructure findings in test code no longer fail the build. They are still reported, marked as test
+  code, with half the score. The same goes for a finding in shipped code when Wardori only finds a path to it
+  through a test. Secrets and dependencies in test code still fail. Set `fail_on_tests: true` in `.wardori.yml` for
+  the old behaviour
+- Reports say how many packages to upgrade, not only how many findings an upgrade fixes
+
+### Fixed
+- `wdr-go-sql-injection` took the context argument of `db.Exec(ctx, "...", id)` for the statement
+- `wdr-js-nosql-injection` reported calls to services and repositories, which are not MongoDB collections
+
 ## 0.4.1 - 2026-12-27
 
 ### Fixed

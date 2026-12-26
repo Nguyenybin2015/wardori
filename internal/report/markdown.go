@@ -78,7 +78,7 @@ func writeMarkdown(w io.Writer, r *model.Report, opt Options) {
 		facts = append(facts, fmt.Sprintf("**%d known exploited**", s.KEV))
 	}
 	if s.Fixable > 0 {
-		facts = append(facts, fmt.Sprintf("%d fixable by an upgrade", s.Fixable))
+		facts = append(facts, s.FixableText())
 	}
 	if n := len(s.Ignored); n > 0 {
 		facts = append(facts, fmt.Sprintf("%d ignored by policy", n))

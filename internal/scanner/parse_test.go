@@ -161,7 +161,7 @@ func TestParseOpengrep(t *testing.T) {
 	var r opengrepReport
 	load(t, "opengrep.json", &r)
 	j := testJob(TargetDirectory)
-	j.parseOpengrep(&r)
+	j.parseOpengrep(&r, nil)
 	if len(j.findings) != 3 {
 		t.Fatalf("%d findings", len(j.findings))
 	}

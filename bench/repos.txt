@@ -1,0 +1,12 @@
+gitea go-gitea/gitea v28.5.0
+traefik traefik/traefik v3.8.3
+directus directus/directus v12.8.0
+umami umami-software/umami v3.5.1
+paperless-ngx paperless-ngx/paperless-ngx v3.6.3
+netbox netbox-community/netbox v4.7.8
+memos usememos/memos v0.31.0
+caddy caddyserver/caddy v2.11.9
+documenso documenso/documenso v2.23.1
+uptime-kuma louislam/uptime-kuma 2.5.13
+mealie mealie-recipes/mealie v3.33.0
+healthchecks healthchecks/healthchecks v5.1

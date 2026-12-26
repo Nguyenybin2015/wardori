@@ -45,11 +45,19 @@ Scanners get only a short list of variables: proxies, certificates, cache direct
 | `fail_on` | `critical`, `high` (default), `medium`, `low`, `unknown`, or `none` (CISA KEV findings fail regardless of threshold unless ignored or `fail_on: none`) |
 | `fail_on_fixable_only` | Dependencies without a fix do not fail the build |
 | `fail_on_reachable_only` | Skip SCA failures only when proven `not_called` or `not_imported` (`unknown` reachability fails closed; non-SCA findings like secrets, SAST, and IaC still fail per `fail_on`) |
+| `fail_on_tests` | Code and infrastructure findings in test code also fail the build (default `false`, see below) |
 | `verify_cmd` | Shell command run by `wardori fix --apply --verify` (or override with `--verify-cmd`) to verify tests/builds, see below |
 | `ignore` | Rules with `id`, `path` or `package`, a required `reason`, and an optional `expires` date (expired rules stop applying automatically) |
 | `exclude` | Globs that are not scanned at all. Every report states how many files were excluded. |
 | `licenses` | `deny` and `allow` lists of SPDX IDs |
 | `scanners` | Optional scanners to run: `checkov`, `grype` |
+
+Test code is a directory named `test`, `tests`, `__tests__`, `testdata`, `__mocks__`, `fixtures` or `e2e`, or a file named
+like a Go, Python, Ruby or JavaScript test. Code and infrastructure findings there are reported with half the score and
+do not fail the build, and neither does a finding in shipped code when
+the only path from user input that Wardori finds goes through a test. Secrets and
+dependencies in test code still fail it. Set `fail_on_tests: true` if you do not trust who names the files, for
+example a coding agent that works without review.
 
 `--policy-ref <commit>` reads the file from another commit. The CI templates use it so a pull request cannot relax
 its own check.

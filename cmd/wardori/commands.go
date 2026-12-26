@@ -391,6 +391,8 @@ fail_on: high
 fail_on_fixable_only: false
 # Set to true to fail SCA findings only when reachable (called or imported).
 fail_on_reachable_only: false
+# Set to true to also fail on code and infrastructure findings in test code. Secrets there always fail.
+fail_on_tests: false
 # Optional shell command run by "wardori fix --apply --verify" (edits are kept only if it passes with the upgraded dependencies installed).
 # verify_cmd: "go test ./..."
 

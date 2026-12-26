@@ -54,4 +54,16 @@ func TestComputeNoiseSummary(t *testing.T) {
 	if ns2.Raw != 4 || ns2.Actionable != 2 || ns2.Unreachable != 0 || ns2.Unverified != 0 || ns2.Deduplicated != 1 || ns2.Ignored != 1 {
 		t.Fatalf("unexpected reachable-only summary: %+v", ns2)
 	}
+
+	fs3 := []model.Finding{
+		{Kind: model.KindCode, Severity: model.High, Test: true},
+		{Kind: model.KindIaC, Severity: model.Low, Test: true},
+		{Kind: model.KindSecret, Severity: model.High},
+	}
+	if ns := computeNoiseSummary(3, 0, fs3, policy.Default()); ns.Test != 1 || ns.LowRiskNoFix != 1 || ns.Actionable != 1 {
+		t.Errorf("unexpected test code summary: %+v", ns)
+	}
+	if ns := computeNoiseSummary(3, 0, fs3, &policy.Policy{FailOn: model.High, FailOnTests: true}); ns.Test != 0 || ns.Actionable != 2 {
+		t.Errorf("unexpected fail_on_tests summary: %+v", ns)
+	}
 }

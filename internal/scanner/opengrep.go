@@ -27,9 +27,19 @@ func runOpengrep(ctx context.Context, j *job) error {
 }
 
 func (j *job) opengrep(ctx context.Context, ruleDir string) error {
-	report := j.path("opengrep.json")
+	r, out, err := j.runOpengrep(ctx, ruleDir, "opengrep.json")
+	if err != nil {
+		return err
+	}
+	viaTests := j.markTestFlows(ctx, ruleDir, r)
+	j.parseOpengrep(r, viaTests)
+	return j.opengrepErrors(r, out)
+}
+
+func (j *job) runOpengrep(ctx context.Context, ruleDir, name string, extra ...string) (*opengrepReport, output, error) {
+	report := j.path(name)
 	args := []string{
-		"scan", "--config=" + ruleDir, "--no-rewrite-rule-ids", "--json", "--quiet", "--output=" + report,
+		"scan", "--config=" + ruleDir, "--no-rewrite-rule-ids", "--json", "--quiet", "--dataflow-traces", "--output=" + report,
 		// No interfile depth limit: the default stops taint chains at depth 3
 		// and reports the truncation as a warning, which --strict rightly
 		// treats as unchecked. The timeout still bounds the search.
@@ -43,36 +53,108 @@ func (j *job) opengrep(ctx context.Context, ruleDir string) error {
 	for _, p := range dirGlobs(thirdPartyDirs(j.opts.Target), j.opts.Exclude) {
 		args = append(args, "--exclude=/"+bracket.Replace(p)+"/")
 	}
-	out, err := j.exec(ctx, nil, append(args, "--", j.opts.Target)...)
+	out, err := j.exec(ctx, nil, slices.Concat(args, extra, []string{"--", j.opts.Target})...)
 	if err != nil {
-		return err
+		return nil, out, err
 	}
 	var r opengrepReport
 	if err := decode(report, &r); err != nil {
 		if out.code != 0 {
-			return j.failExit(out)
+			return nil, out, j.failExit(out)
 		}
-		return err
+		return nil, out, err
 	}
-	j.parseOpengrep(&r)
-	return j.opengrepErrors(&r, out)
+	return &r, out, nil
+}
+
+// markTestFlows returns the results in shipped code that exist only because
+// test code passes data to it. Opengrep shows one flow per result, so a flow
+// that starts in a test may hide one that does not: a second scan without the
+// tests tells them apart. Results stay as they are when it saw less.
+func (j *job) markTestFlows(ctx context.Context, ruleDir string, r *opengrepReport) map[resultKey]bool {
+	viaTests := map[resultKey]bool{}
+	for i := range r.Results {
+		m := &r.Results[i]
+		if IsTestPath(j.rel(m.Path)) {
+			continue
+		}
+		if m.Extra.Trace.any(func(file string) bool { return IsTestPath(j.rel(file)) }) {
+			viaTests[m.key()] = true
+		}
+	}
+	if len(viaTests) == 0 {
+		return nil
+	}
+	without, out, err := j.runOpengrep(ctx, ruleDir, "opengrep-without-tests.json", testExcludes()...)
+	if err != nil || out.code != 0 || len(without.Paths.Scanned) == 0 {
+		return nil
+	}
+	known := map[opengrepError]bool{}
+	for _, e := range r.Errors {
+		known[e] = true
+	}
+	for _, e := range without.Errors {
+		if !known[e] {
+			return nil
+		}
+	}
+	scanned := map[string]bool{}
+	for _, p := range without.Paths.Scanned {
+		scanned[p] = true
+	}
+	for k := range viaTests {
+		if !scanned[k.path] {
+			delete(viaTests, k)
+		}
+	}
+	for i := range without.Results {
+		delete(viaTests, without.Results[i].key())
+	}
+	return viaTests
 }
 
 type opengrepReport struct {
-	Results []struct {
-		CheckID    string `json:"check_id"`
-		Path       string
-		Start, End struct{ Line int }
-		Extra      struct {
-			Message, Severity, Lines string
-			Metadata                 struct {
-				Title, Confidence, Severity, Remediation string
-				CWE, References                          stringList
-			}
+	Results []opengrepResult
+	Errors  []opengrepError
+	Paths   struct{ Scanned []string }
+}
+
+type opengrepResult struct {
+	CheckID    string `json:"check_id"`
+	Path       string
+	Start, End struct{ Line, Col int }
+	Extra      struct {
+		Message, Severity, Lines string
+		Metadata                 struct {
+			Title, Confidence, Severity, Remediation string
+			CWE, References                          stringList
+		}
+		Trace flowTrace `json:"dataflow_trace"`
+	}
+}
+
+type resultKey struct {
+	rule, path                           string
+	startLine, startCol, endLine, endCol int
+}
+
+func (m *opengrepResult) key() resultKey {
+	return resultKey{m.CheckID, m.Path, m.Start.Line, m.Start.Col, m.End.Line, m.End.Col}
+}
+
+// flowTrace lists the steps from the source of the data to its use.
+type flowTrace []struct {
+	Location struct{ Path string }
+	Children flowTrace
+}
+
+func (t flowTrace) any(match func(file string) bool) bool {
+	for _, step := range t {
+		if match(step.Location.Path) || step.Children.any(match) {
+			return true
 		}
 	}
-	Errors []opengrepError
-	Paths  struct{ Scanned []string }
+	return false
 }
 
 type opengrepError struct {
@@ -87,7 +169,7 @@ var (
 	credentialCWEs = []string{"CWE-798", "CWE-259", "CWE-321", "CWE-522", "CWE-547"}
 )
 
-func (j *job) parseOpengrep(r *opengrepReport) {
+func (j *job) parseOpengrep(r *opengrepReport, viaTests map[resultKey]bool) {
 	for _, m := range r.Results {
 		meta := m.Extra.Metadata
 		var cwes []string
@@ -110,6 +192,7 @@ func (j *job) parseOpengrep(r *opengrepReport) {
 		j.findings = append(j.findings, model.Finding{
 			Kind: model.KindCode, RuleID: m.CheckID, Title: title, Description: message, Remediation: meta.Remediation,
 			Severity: codeSeverity(m.Extra.Severity, meta.Severity, meta.Confidence), CWE: cwes, References: meta.References,
+			Test: viaTests[m.key()],
 			Location: model.Location{
 				File: j.rel(m.Path), StartLine: m.Start.Line, EndLine: m.End.Line, Snippet: snippet(clean(m.Extra.Lines)),
 			},

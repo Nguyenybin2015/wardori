@@ -85,7 +85,7 @@ tracks it over time in a self-hosted dashboard.
 
     base = CVSS*70, or critical 680 / high 540 / medium 350 / low 150 / unknown 200
     +150 KEV, +150*EPSS, +50 fix available, +100 called, +40 imported
-    then x0.5 not_called, x0.7 not_imported, x0.6 dev dependency; clamp 0..1000
+    then x0.5 not_called, x0.7 not_imported, x0.6 dev dependency, x0.5 test code; clamp 0..1000
 
 ## REST API
 

@@ -446,6 +446,9 @@ rules:
               - pattern: $MODEL.countDocuments($FILTER, ...)
           # {where: ...} is the Sequelize/Prisma call shape, an arrow is Array.find.
           - metavariable-regex: {metavariable: $FILTER, regex: '^(?!\s*\{\s*where\b)(\s*\{|req(uest)?\.(body|query)$|\w*(filter|query|where|cond)\w*$)'}
+          # A service or repository layer is not a MongoDB collection. If it
+          # passes the value on to one, that call is the finding.
+          - metavariable-regex: {metavariable: $MODEL, regex: '(?i)^(?!.*(service|repository|repo|knex|prisma)$)'}
           - focus-metavariable: $FILTER
 
 

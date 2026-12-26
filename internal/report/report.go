@@ -102,19 +102,21 @@ type group struct {
 }
 
 type summary struct {
-	Active  []model.Finding // by score, highest first
-	Ignored []model.Finding
-	Counts  map[model.Severity]int
-	KEV     int
-	Fixable int
-	Failed  []model.ScannerRun
-	Skipped []model.ScannerRun
-	NoneRan bool               // no scanner completed
-	Partial []model.ScannerRun // completed, but could not check everything
+	Active   []model.Finding // by score, highest first
+	Ignored  []model.Finding
+	Counts   map[model.Severity]int
+	KEV      int
+	Fixable  int
+	Upgrades int // packages to upgrade for all of Fixable
+	Failed   []model.ScannerRun
+	Skipped  []model.ScannerRun
+	NoneRan  bool               // no scanner completed
+	Partial  []model.ScannerRun // completed, but could not check everything
 }
 
 func summarize(r *model.Report) summary {
 	s := summary{Counts: map[model.Severity]int{}, NoneRan: true}
+	upgrades := map[[3]string]bool{}
 	for _, f := range r.Findings {
 		if f.Ignored {
 			s.Ignored = append(s.Ignored, f)
@@ -127,8 +129,10 @@ func summarize(r *model.Report) summary {
 		}
 		if fixedVersion(&f) != "" {
 			s.Fixable++
+			upgrades[[3]string{f.Package.Ecosystem, f.Package.Name, f.Package.Version}] = true
 		}
 	}
+	s.Upgrades = len(upgrades)
 	for _, run := range r.Scanners {
 		switch run.Status {
 		case "ok":
@@ -160,6 +164,11 @@ func summarize(r *model.Report) summary {
 	slices.SortStableFunc(s.Active, byScore)
 	slices.SortStableFunc(s.Ignored, byScore)
 	return s
+}
+
+// FixableText counts packages too: one upgrade often fixes many findings.
+func (s summary) FixableText() string {
+	return fmt.Sprintf("%d fixable by upgrading %s", s.Fixable, plural(s.Upgrades, "package"))
 }
 
 func (s *summary) incomplete() bool { return len(s.Failed) > 0 || s.NoneRan }
@@ -297,6 +306,9 @@ func NoiseReductionLine(ns *model.NoiseSummary) string {
 	}
 	if ns.LowRiskNoFix > 0 {
 		reasons = append(reasons, fmt.Sprintf("%d low-risk/no-fix", ns.LowRiskNoFix))
+	}
+	if ns.Test > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d in test code", ns.Test))
 	}
 	if ns.Ignored > 0 {
 		reasons = append(reasons, fmt.Sprintf("%d ignored", ns.Ignored))

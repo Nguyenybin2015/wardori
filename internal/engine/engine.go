@@ -90,6 +90,9 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 	}
 
 	for i := range fs {
+		if k := fs[i].Kind; opts.TargetType == scanner.TargetDirectory && (k == model.KindCode || k == model.KindIaC) {
+			fs[i].Test = fs[i].Test || scanner.IsTestPath(fs[i].Location.File)
+		}
 		fs[i].Score = score(&fs[i])
 	}
 	pkgsForPolicy := r.Packages
@@ -121,7 +124,7 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 
 // computeNoiseSummary partitions all raw scanner findings into actionable vs.
 // reduced buckets (deduplicated, unreachable, unverified, low-risk/no-fix,
-// ignored) so that the buckets sum to Raw.
+// test code, ignored) so that the buckets sum to Raw.
 func computeNoiseSummary(raw, deduplicated int, fs []model.Finding, pol *policy.Policy) *model.NoiseSummary {
 	ns := &model.NoiseSummary{
 		Raw:          raw,
@@ -141,6 +144,8 @@ func computeNoiseSummary(raw, deduplicated int, fs []model.Finding, pol *policy.
 			ns.LowRiskNoFix++
 		case (f.Kind == model.KindSCA || f.Kind == model.KindContainer) && (f.Package == nil || f.Package.FixedVersion == ""):
 			ns.LowRiskNoFix++
+		case f.Test && (pol == nil || !pol.FailOnTests):
+			ns.Test++
 		default:
 			ns.Actionable++
 		}
@@ -250,6 +255,9 @@ func score(f *model.Finding) int {
 	}
 	if f.Package != nil && f.Package.Dev {
 		s *= 0.6
+	}
+	if f.Test {
+		s *= 0.5
 	}
 	return int(math.Round(min(max(s, 0), 1000)))
 }
