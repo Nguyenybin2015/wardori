@@ -225,12 +225,24 @@ func verifyCommandString(base string) string {
 	return "wardori verify --format agent"
 }
 
+// claudeVerifyCommandString wraps verifyCommandString so Claude Code Stop hooks
+// block on both policy violations (exit 1 -> 2) and incomplete/failed scans (exit != 0 -> 2),
+// printing a clear message distinguishing the two cases.
+func claudeVerifyCommandString(base string) string {
+	cmd := verifyCommandString(base)
+	return fmt.Sprintf(
+		`%s; rc=$?; if [ "$rc" -eq 1 ]; then echo "wardori: policy violations found (exit 1 -> 2 to block Claude Code)" >&2; exit 2; elif [ "$rc" -ne 0 ]; then echo "wardori: verification incomplete or scanner failed (exit $rc, fail-closed)" >&2; exit 2; fi`,
+		cmd,
+	)
+}
+
 func installHooks(ctx context.Context, dir string, targets []string, base string, dryRun bool) ([]hookInstallResult, error) {
 	validBase, err := validateHookBaseRef(base)
 	if err != nil {
 		return nil, err
 	}
 	verifyCmdStr := verifyCommandString(validBase)
+	claudeCmdStr := claudeVerifyCommandString(validBase)
 	var results []hookInstallResult
 	for _, t := range targets {
 		var (
@@ -241,7 +253,7 @@ func installHooks(ctx context.Context, dir string, targets []string, base string
 		case "git":
 			res, err = installGitPreCommit(ctx, dir, verifyCmdStr, dryRun)
 		case "claude":
-			res, err = installClaudeHook(dir, verifyCmdStr, dryRun)
+			res, err = installClaudeHook(dir, claudeCmdStr, dryRun)
 		case "cursor":
 			res, err = installCursorRule(dir, verifyCmdStr, dryRun)
 		}

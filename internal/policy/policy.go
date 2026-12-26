@@ -36,8 +36,9 @@ type Policy struct {
 	// FailOnFixableOnly limits failures of vulnerable packages to those with a
 	// fixed version. Other kinds have no such notion and are not affected.
 	FailOnFixableOnly bool `yaml:"fail_on_fixable_only"`
-	// FailOnReachableOnly limits SCA failures to findings proven called or
-	// imported. Secrets, SAST, IaC and other kinds still fail per fail_on.
+	// FailOnReachableOnly skips SCA failures only when proven not_called or
+	// not_imported; unknown reachability fails closed. Secrets, SAST, IaC and
+	// other kinds still fail per fail_on.
 	FailOnReachableOnly bool `yaml:"fail_on_reachable_only"`
 	// VerifyCmd is the build/test command run by `wardori fix --apply --verify`
 	// to validate dependency upgrades before keeping them.
@@ -217,14 +218,17 @@ func (p *Policy) Violations(fs []model.Finding) []model.Finding {
 	}
 	var out []model.Finding
 	for _, f := range fs {
-		if f.Ignored || f.Severity.Rank() < threshold.Rank() {
+		if f.Ignored {
+			continue
+		}
+		if !f.KEV && f.Severity.Rank() < threshold.Rank() {
 			continue
 		}
 		vulnerablePackage := f.Kind == model.KindSCA || f.Kind == model.KindContainer
 		if p.FailOnFixableOnly && vulnerablePackage && (f.Package == nil || f.Package.FixedVersion == "") {
 			continue
 		}
-		if p.FailOnReachableOnly && f.Kind == model.KindSCA && f.Reachability != model.ReachCalled && f.Reachability != model.ReachImported {
+		if p.FailOnReachableOnly && f.Kind == model.KindSCA && (f.Reachability == model.ReachNotCalled || f.Reachability == model.ReachNotImported) {
 			continue
 		}
 		out = append(out, f)

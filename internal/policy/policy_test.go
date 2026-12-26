@@ -197,32 +197,41 @@ func TestViolationsReachableOnly(t *testing.T) {
 		{RuleID: "sca-not-imported", Kind: model.KindSCA, Severity: model.High, Reachability: model.ReachNotImported, Package: &model.Package{FixedVersion: "2.0"}},
 		{RuleID: "sca-unknown", Kind: model.KindSCA, Severity: model.High, Reachability: model.ReachUnknown, Package: &model.Package{FixedVersion: "2.0"}},
 		{RuleID: "sca-empty-reach", Kind: model.KindSCA, Severity: model.High, Package: &model.Package{FixedVersion: "2.0"}},
+		{RuleID: "kev-medium", Kind: model.KindSCA, Severity: model.Medium, KEV: true, Reachability: model.ReachCalled, Package: &model.Package{FixedVersion: "2.0"}},
+		{RuleID: "kev-medium-ignored", Kind: model.KindSCA, Severity: model.Medium, KEV: true, Ignored: true, Reachability: model.ReachCalled, Package: &model.Package{FixedVersion: "2.0"}},
 		{RuleID: "secret-high", Kind: model.KindSecret, Severity: model.High},
 		{RuleID: "sast-high", Kind: model.KindCode, Severity: model.High},
 		{RuleID: "iac-critical", Kind: model.KindIaC, Severity: model.Critical},
 		{RuleID: "sast-medium", Kind: model.KindCode, Severity: model.Medium},
 		{RuleID: "iac-low", Kind: model.KindIaC, Severity: model.Low},
 	}
-	// Default (false) keeps backward compatibility: all High/Critical findings fail.
+	// Default (false): all High/Critical findings plus non-ignored KEV findings fail.
 	def := Default()
 	var defGot []string
 	for _, f := range def.Violations(fs) {
 		defGot = append(defGot, f.RuleID)
 	}
-	wantDef := "sca-called sca-imported sca-not-called sca-not-imported sca-unknown sca-empty-reach secret-high sast-high iac-critical"
+	wantDef := "sca-called sca-imported sca-not-called sca-not-imported sca-unknown sca-empty-reach kev-medium secret-high sast-high iac-critical"
 	if got := strings.Join(defGot, " "); got != wantDef {
 		t.Errorf("default policy: got %q, want %q", got, wantDef)
 	}
 
-	// Enabled (true): only called/imported SCA fail, while secret/SAST/IaC still fail per fail_on.
+	// Enabled (true): skips only proven not_called/not_imported SCA findings;
+	// unknown reachability fails closed, and KEV fails regardless of severity.
 	reachPol := Policy{FailOn: model.High, FailOnReachableOnly: true}
 	var reachGot []string
 	for _, f := range reachPol.Violations(fs) {
 		reachGot = append(reachGot, f.RuleID)
 	}
-	wantReach := "sca-called sca-imported secret-high sast-high iac-critical"
+	wantReach := "sca-called sca-imported sca-unknown sca-empty-reach kev-medium secret-high sast-high iac-critical"
 	if got := strings.Join(reachGot, " "); got != wantReach {
 		t.Errorf("fail_on_reachable_only: got %q, want %q", got, wantReach)
+	}
+
+	// fail_on: none still disables all failures.
+	nonePol := Policy{FailOn: FailNever, FailOnReachableOnly: true}
+	if got := nonePol.Violations(fs); len(got) != 0 {
+		t.Errorf("fail_on: none returned %d violations, want 0", len(got))
 	}
 }
 

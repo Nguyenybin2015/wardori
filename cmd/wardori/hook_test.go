@@ -213,8 +213,13 @@ func TestHookInstallRejectsUnsafeBaseRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(claudeBytes), wantCmd) {
-		t.Errorf("claude settings.json missing single-quoted command %q:\n%s", wantCmd, claudeBytes)
+	claudeText := string(claudeBytes)
+	if !strings.Contains(claudeText, wantCmd) {
+		t.Errorf("claude settings.json missing single-quoted command %q:\n%s", wantCmd, claudeText)
+	}
+	if !strings.Contains(claudeText, `if [ \"$rc\" -eq 1 ]; then`) || !strings.Contains(claudeText, "exit 2") ||
+		!strings.Contains(claudeText, "policy violations found") || !strings.Contains(claudeText, "verification incomplete or scanner failed") {
+		t.Errorf("claude settings.json missing exit 1 -> 2 blocking adapter:\n%s", claudeText)
 	}
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -53,7 +54,7 @@ func verifyCmd() *cobra.Command {
 	fl.StringSliceVar(&f.only, "only", nil, "limit to kinds: sca, code, iac, secret, license")
 	fl.StringSliceVar(&f.exclude, "exclude", nil, "glob to skip, relative to the directory (repeatable)")
 	fl.StringVar(&f.config, "policy-dir", "", "directory holding .wardori.yml (default: target directory)")
-	fl.StringVar(&f.policyRef, "policy-ref", "", "read .wardori.yml from this git commit or branch")
+	fl.StringVar(&f.policyRef, "policy-ref", "", "read .wardori.yml from this git commit or branch (default: --base / HEAD)")
 	fl.BoolVar(&f.offline, "offline", false, "no network access; uses cached databases")
 	fl.BoolVar(&f.untrusted, "untrusted", false, "never contact hosts named by scanned code")
 	fl.IntVar(&f.jobs, "jobs", 4, "parallel jobs per scanner")
@@ -110,16 +111,29 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 	slices.Sort(changed)
 
 	policyDir := f.config
-	if policyDir == "" {
-		policyDir = dir
-	}
-	if f.policyRef != "" {
+	if policyDir == "" && f.policyRef != "" {
 		tmp, cleanup, err := policyAt(ctx, dir, f.policyRef)
 		if err != nil {
 			return nil, err
 		}
 		defer cleanup()
 		policyDir = tmp
+	} else if policyDir == "" {
+		if resolvedBase != "INDEX" {
+			tmp, cleanup, err := policyAt(ctx, dir, resolvedBase)
+			if err != nil {
+				return nil, err
+			}
+			defer cleanup()
+			policyDir = tmp
+		} else {
+			tmp, err := os.MkdirTemp("", "wardori-policy-")
+			if err != nil {
+				return nil, err
+			}
+			defer os.RemoveAll(tmp)
+			policyDir = tmp
+		}
 	}
 	cfg, err := scanConfig(dir, scanner.TargetDirectory, policyDir)
 	if err != nil {

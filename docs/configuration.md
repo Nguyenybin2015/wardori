@@ -42,9 +42,9 @@ Scanners get only a short list of variables: proxies, certificates, cache direct
 
 | Key | Meaning |
 |---|---|
-| `fail_on` | `critical`, `high` (default), `medium`, `low`, `unknown`, or `none` |
+| `fail_on` | `critical`, `high` (default), `medium`, `low`, `unknown`, or `none` (CISA KEV findings fail regardless of threshold unless ignored or `fail_on: none`) |
 | `fail_on_fixable_only` | Dependencies without a fix do not fail the build |
-| `fail_on_reachable_only` | Only reachable dependency findings (plus non-SCA findings like secrets, SAST, and IaC) fail the build; unreachable CVEs are still reported |
+| `fail_on_reachable_only` | Skip SCA failures only when proven `not_called` or `not_imported` (`unknown` reachability fails closed; non-SCA findings like secrets, SAST, and IaC still fail per `fail_on`) |
 | `verify_cmd` | Shell command run by `wardori fix --apply --verify` (or override with `--verify-cmd`) to verify tests/builds; non-zero exit rolls back lockfile changes automatically |
 | `ignore` | Rules with `id`, `path` or `package`, a required `reason`, and an optional `expires` date (expired rules stop applying automatically) |
 | `exclude` | Globs that are not scanned at all. Every report states how many files were excluded. |

@@ -25,6 +25,7 @@ const govulncheckTimeout = 10 * time.Minute
 type vulnResult struct {
 	symbolLevel bool
 	ids         map[string][]string        // OSV id -> itself and its aliases
+	related     map[string][]string        // OSV id -> related vulnerability IDs
 	called      map[string]map[string]bool // OSV id -> module -> a vulnerable symbol is called
 }
 
@@ -75,6 +76,21 @@ func (r *vulnResult) apply(f *model.Finding, trustAbsence bool) {
 		// unaffected, which contradicts the scanner: leave the finding alone.
 		if c, ok := r.called[id][f.Package.Name]; ok {
 			matched, called = true, called || c
+		}
+	}
+	if !called {
+		for id, names := range r.related {
+			if !slices.ContainsFunc(names, func(n string) bool {
+				return strings.EqualFold(n, f.RuleID) || slices.ContainsFunc(f.Aliases, func(a string) bool { return strings.EqualFold(a, n) })
+			}) {
+				continue
+			}
+			// A related-only match can prove a call path exists (fail-closed)
+			// but never proves the related vulnerability is not called.
+			if c, ok := r.called[id][f.Package.Name]; ok && c {
+				called = true
+				break
+			}
 		}
 	}
 	switch {
@@ -153,7 +169,11 @@ func govulncheck(ctx context.Context, bin, dir string) (*vulnResult, error) {
 }
 
 func parseGovulncheck(r io.Reader) (*vulnResult, error) {
-	res := &vulnResult{ids: map[string][]string{}, called: map[string]map[string]bool{}}
+	res := &vulnResult{
+		ids:     map[string][]string{},
+		related: map[string][]string{},
+		called:  map[string]map[string]bool{},
+	}
 	dec := json.NewDecoder(r)
 	for {
 		var msg struct {
@@ -164,6 +184,7 @@ func parseGovulncheck(r io.Reader) (*vulnResult, error) {
 			OSV *struct {
 				ID      string   `json:"id"`
 				Aliases []string `json:"aliases"`
+				Related []string `json:"related"`
 			} `json:"osv"`
 			Finding *struct {
 				OSV   string `json:"osv"`
@@ -183,6 +204,9 @@ func parseGovulncheck(r io.Reader) (*vulnResult, error) {
 		}
 		if o := msg.OSV; o != nil {
 			res.ids[o.ID] = append([]string{o.ID}, o.Aliases...)
+			if len(o.Related) > 0 {
+				res.related[o.ID] = slices.Clone(o.Related)
+			}
 		}
 		// The first frame is the vulnerable symbol. It has a function only when
 		// a call path from first-party code was found.

@@ -402,3 +402,70 @@ func TestJSNoFalseAbsence(t *testing.T) {
 		}
 	}
 }
+
+func TestFileCgoRiskIgnoresBuildIgnore(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want bool
+	}{
+		{"go:build ignore with import C", "//go:build ignore\n\npackage main\nimport \"C\"\nfunc main() {}\n", false},
+		{"+build ignore with import C", "// +build ignore\n\npackage main\nimport \"C\"\nfunc main() {}\n", false},
+		{"go:build cgo with import C", "//go:build cgo\n\npackage main\nimport \"C\"\nfunc main() {}\n", true},
+		{"go:build linux || ignore with import C", "//go:build linux || ignore\n\npackage main\nimport \"C\"\nfunc main() {}\n", true},
+	}
+	for _, tc := range cases {
+		if got := fileCgoRisk([]byte(tc.src)); got != tc.want {
+			t.Errorf("%s: fileCgoRisk = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestGovulncheckRelatedMatching(t *testing.T) {
+	calledJSON := `
+{"config":{"scan_level":"symbol","scan_mode":"source"}}
+{"osv":{"id":"GO-2023-2102","aliases":["CVE-2023-39325"],"related":["CVE-2023-44487"]}}
+{"finding":{"osv":"GO-2023-2102","trace":[{"module":"golang.org/x/net","function":"http2.Server.ServeConn"}]}}
+`
+	res, err := parseGovulncheck(strings.NewReader(calledJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fRelated := model.Finding{
+		Kind:    model.KindSCA,
+		RuleID:  "CVE-2023-44487",
+		Package: &model.Package{Ecosystem: "go", Name: "golang.org/x/net", File: "go.mod"},
+	}
+	res.apply(&fRelated, true)
+	if fRelated.Reachability != model.ReachCalled {
+		t.Errorf("related CVE when symbol called: got %q, want %q", fRelated.Reachability, model.ReachCalled)
+	}
+
+	uncalledJSON := `
+{"config":{"scan_level":"symbol","scan_mode":"source"}}
+{"osv":{"id":"GO-2023-2102","aliases":["CVE-2023-39325"],"related":["CVE-2023-44487"]}}
+{"finding":{"osv":"GO-2023-2102","trace":[{"module":"golang.org/x/net","function":""}]}}
+`
+	res2, err := parseGovulncheck(strings.NewReader(uncalledJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fDirect := model.Finding{
+		Kind:    model.KindSCA,
+		RuleID:  "CVE-2023-39325",
+		Package: &model.Package{Ecosystem: "go", Name: "golang.org/x/net", File: "go.mod"},
+	}
+	fRelated2 := model.Finding{
+		Kind:    model.KindSCA,
+		RuleID:  "CVE-2023-44487",
+		Package: &model.Package{Ecosystem: "go", Name: "golang.org/x/net", File: "go.mod"},
+	}
+	res2.apply(&fDirect, true)
+	res2.apply(&fRelated2, true)
+	if fDirect.Reachability != model.ReachNotCalled {
+		t.Errorf("direct alias when symbol not called: got %q, want %q", fDirect.Reachability, model.ReachNotCalled)
+	}
+	if fRelated2.Reachability != "" {
+		t.Errorf("related-only CVE when symbol not called must not be marked not_called: got %q", fRelated2.Reachability)
+	}
+}

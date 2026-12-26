@@ -42,7 +42,7 @@ fail_on_reachable_only: true
 verify_cmd: "go test ./..."
 ```
 
-- `fail_on_reachable_only: true` — fail CI only on findings whose dependency is confirmed reachable (or where reachability does not apply, such as secrets, SAST, or IaC). Unreachable transitive CVEs are still reported in the dashboard and JSON output without blocking merges. Note: call-graph reachability is Go-only (`--deep` via `govulncheck`); JS/TS and Python use import-level reachability.
+- `fail_on_reachable_only: true` — skip SCA failures only when a dependency finding is proven `not_called` or `not_imported`. Findings with `unknown` reachability fail closed, and non-SCA findings (secrets, SAST, IaC) still fail per `fail_on`. CISA KEV findings fail regardless of severity threshold unless ignored or `fail_on: none`. Note: call-graph reachability is Go-only (`--deep` via `govulncheck`); JS/TS and Python use import-level reachability.
 - `verify_cmd` — command executed by `wardori fix . --apply --verify` (or override with `--verify-cmd`) to confirm tests/builds still pass after dependency upgrades. A non-zero exit rolls back the manifest and lockfile edits automatically.
 
 See [Configuration](configuration.md#policy-wardoriyml) for the full policy reference.

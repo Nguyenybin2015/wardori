@@ -128,12 +128,8 @@ func computeNoiseSummary(raw, deduplicated int, fs []model.Finding, pol *policy.
 		Deduplicated: deduplicated,
 	}
 	threshold := model.High
-	failOnReachableOnly := false
-	if pol != nil {
-		if pol.FailOn != "" {
-			threshold = pol.FailOn
-		}
-		failOnReachableOnly = pol.FailOnReachableOnly
+	if pol != nil && pol.FailOn != "" {
+		threshold = pol.FailOn
 	}
 	for _, f := range fs {
 		switch {
@@ -141,9 +137,7 @@ func computeNoiseSummary(raw, deduplicated int, fs []model.Finding, pol *policy.
 			ns.Ignored++
 		case f.Kind == model.KindSCA && (f.Reachability == model.ReachNotImported || f.Reachability == model.ReachNotCalled):
 			ns.Unreachable++
-		case failOnReachableOnly && f.Kind == model.KindSCA && f.Reachability != model.ReachCalled && f.Reachability != model.ReachImported:
-			ns.Unverified++
-		case threshold != policy.FailNever && f.Severity.Rank() < threshold.Rank():
+		case !f.KEV && threshold != policy.FailNever && f.Severity.Rank() < threshold.Rank():
 			ns.LowRiskNoFix++
 		case (f.Kind == model.KindSCA || f.Kind == model.KindContainer) && (f.Package == nil || f.Package.FixedVersion == ""):
 			ns.LowRiskNoFix++

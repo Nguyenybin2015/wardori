@@ -254,7 +254,7 @@ func constraintCanHold(expr constraint.Expr, cgo bool) bool {
 	collect = func(e constraint.Expr) {
 		switch e := e.(type) {
 		case *constraint.TagExpr:
-			if e.Tag != "cgo" {
+			if e.Tag != "cgo" && e.Tag != "ignore" {
 				tags = append(tags, e.Tag)
 			}
 		case *constraint.NotExpr:

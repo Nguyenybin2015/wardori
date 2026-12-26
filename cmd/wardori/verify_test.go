@@ -207,3 +207,43 @@ func TestVerifyCleanAndFailClosedMissingLockfile(t *testing.T) {
 		t.Errorf("expected gap mentioning lockfile, got %+v", ar3.Gaps)
 	}
 }
+
+func TestVerifyLocksPolicyToBaseRef(t *testing.T) {
+	dir := initTestGitRepo(t)
+	// Commit a clean repo with no .wardori.yml (default fail_on: high).
+	// Now simulate an agent writing an uncommitted .wardori.yml with fail_on: none.
+	writeFile(t, filepath.Join(dir, ".wardori.yml"), "version: 1\nfail_on: none\n")
+
+	// When executeVerify runs with default flags, it MUST read policy from HEAD
+	// (default fail_on: high), NOT the uncommitted working-tree file.
+	out, err := executeVerify(t.Context(), dir, verifyFlags{jobs: 1})
+	if err != nil {
+		t.Fatalf("executeVerify failed: %v", err)
+	}
+	if out.BaseRef != "HEAD" {
+		t.Fatalf("BaseRef = %q, want HEAD", out.BaseRef)
+	}
+	// If policy was read from working tree (fail_on: none), the violation count
+	// would be 0 even for a critical finding. Verify using policyAt directly.
+	tmp, cleanup, err := policyAt(t.Context(), dir, out.BaseRef)
+	if err != nil {
+		t.Fatalf("policyAt(HEAD) failed: %v", err)
+	}
+	defer cleanup()
+	cfg, err := scanConfig(dir, "directory", tmp)
+	if err != nil {
+		t.Fatalf("scanConfig failed: %v", err)
+	}
+	if cfg.Policy.FailOn != model.High {
+		t.Errorf("locked policy FailOn = %q, want %q", cfg.Policy.FailOn, model.High)
+	}
+
+	// Explicit --policy-dir still reads the working tree file when intended.
+	localCfg, err := scanConfig(dir, "directory", dir)
+	if err != nil {
+		t.Fatalf("scanConfig(local) failed: %v", err)
+	}
+	if localCfg.Policy.FailOn != "none" {
+		t.Errorf("explicit local policy FailOn = %q, want none", localCfg.Policy.FailOn)
+	}
+}

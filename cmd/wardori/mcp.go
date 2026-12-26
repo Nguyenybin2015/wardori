@@ -140,7 +140,8 @@ func buildMCPServer() *mcp.Server {
 	srv.Register(mcp.Tool{
 		Name: "wardori_verify",
 		Description: "Fast, fail-closed verification of git-changed files (compared to HEAD or base ref) " +
-			"with optional baseline diffing. Returns token-minimal findings (file, line, ruleId, score, " +
+			"with optional baseline diffing. Reads .wardori.yml from base (default HEAD) so uncommitted edits " +
+			"cannot relax the policy. Returns token-minimal findings (file, line, ruleId, score, " +
 			"reachability, why, exactFix) and sets incomplete=true if any scanner fails or a lockfile is missing.",
 		InputSchema: map[string]any{
 			"type": "object",

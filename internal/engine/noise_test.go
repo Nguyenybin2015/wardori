@@ -43,7 +43,7 @@ func TestComputeNoiseSummary(t *testing.T) {
 		t.Errorf("partition mismatch: %d != %d", sum, ns.Raw)
 	}
 
-	// With fail_on_reachable_only: true, unknown-reachability SCA counts as unverified, not unreachable.
+	// With fail_on_reachable_only: true, unknown-reachability SCA stays Actionable (fail-closed).
 	pol := &policy.Policy{Version: 1, FailOn: model.High, FailOnReachableOnly: true}
 	fs2 := []model.Finding{
 		{Kind: model.KindSCA, Severity: model.High, Reachability: model.ReachUnknown, Package: &model.Package{FixedVersion: "1.0"}},
@@ -51,7 +51,7 @@ func TestComputeNoiseSummary(t *testing.T) {
 		{Kind: model.KindSecret, Severity: model.High, Ignored: true},
 	}
 	ns2 := computeNoiseSummary(4, 1, fs2, pol)
-	if ns2.Raw != 4 || ns2.Actionable != 1 || ns2.Unreachable != 0 || ns2.Unverified != 1 || ns2.Deduplicated != 1 || ns2.Ignored != 1 {
+	if ns2.Raw != 4 || ns2.Actionable != 2 || ns2.Unreachable != 0 || ns2.Unverified != 0 || ns2.Deduplicated != 1 || ns2.Ignored != 1 {
 		t.Fatalf("unexpected reachable-only summary: %+v", ns2)
 	}
 }
