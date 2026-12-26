@@ -28,5 +28,6 @@ RUN wardori tools install && mkdir -p /home/wardori/.cache
 VOLUME /home/wardori/.cache
 EXPOSE 8686
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8686 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
+LABEL io.modelcontextprotocol.server.name="io.github.Nguyenybin2015/wardori"
 ENTRYPOINT ["wardori"]
 CMD ["serve"]
