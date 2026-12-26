@@ -18,7 +18,7 @@ You can connect Wardori in three complementary ways:
 | `wardori_container_scan` | Scan a container image directly and return 0–1000 ranked findings with fix versions (rejects flag-like image refs starting with `-`). |
 | `wardori_explain` | Inspect a specific finding by `rule_id` or `fingerprint` (CVSS, EPSS, CISA KEV, reachability, aliases, remediation). |
 | `wardori_fix_plan` | Compute a read-only dependency upgrade plan (automatic and manual upgrades) without modifying files; fails closed to `Manual` when a package CLI is missing. |
-| `wardori_verify` | Fast fail-closed verification of git-changed files relative to `base` / `HEAD` with optional `baseline` report diffing (`directory`, `base`, `baseline`, `only`, `offline`, `untrusted`, `limit`), returning token-minimal findings and setting `incomplete: true` if any scanner fails or a lockfile is missing. |
+| `wardori_verify` | Fast fail-closed verification of git-changed files since the branch left the default branch (or `base`), committed or not, with optional `baseline` report diffing (`directory`, `base`, `baseline`, `only`, `offline`, `untrusted`, `limit`), returning token-minimal findings and setting `incomplete: true` if any scanner fails or a lockfile is missing. |
 | `wardori_tools_status` | Report which pinned, SHA-256-verified scanners are installed locally. |
 
 Add this entry to your MCP client configuration (Claude Code `.mcp.json`, Cursor `.cursor/mcp.json`, Gemini CLI `settings.json`, or Codex config):
@@ -48,7 +48,9 @@ After the agent edits code or upgrades dependencies, verify the fix instead of a
 wardori verify --baseline before.json .
 ```
 
-`wardori verify` re-runs the relevant checks fail-closed (`exit 2` if any scanner errors), confirms target findings are gone, and flags any newly introduced findings. For dependency upgrades, combine with `wardori fix . --apply --verify` so Wardori runs `verify_cmd` from `.wardori.yml` and automatically rolls back the lockfile changes if tests or builds fail.
+`wardori verify` re-runs the relevant checks fail-closed (`exit 2` if any scanner errors), confirms target findings are gone, and flags any newly introduced findings. It checks every file that changed since the branch left the default branch, committed or not, and reads `.wardori.yml` from that commit. Use `--base <ref>` to compare with another commit and `--staged` to check what is staged instead of the working tree. In a repository whose default branch is checked out and has no remote, commits cannot be told apart: only uncommitted changes are checked and the report says so.
+
+For dependency upgrades, combine with `wardori fix . --apply --verify` so Wardori installs the upgrades in a temporary copy of the project, runs `verify_cmd` from `.wardori.yml` there, and changes your manifests and lockfiles only if it passes.
 
 ## 3. Install local agent hooks (`wardori hook install`)
 
@@ -58,7 +60,7 @@ To run Wardori automatically inside your agent loop without relying on the model
 wardori hook install
 ```
 
-`wardori hook install` configures local security hooks for supported coding agents (such as Claude Code and Cursor) so secret checks, targeted scans, or post-edit verification run automatically and fail closed when a scanner crashes. Preview changes with `wardori hook install --dry-run`, or inspect and remove installed hooks directly in the generated files (`.git/hooks/pre-commit`, `.claude/settings.json`, `.cursor/rules/wardori-verify.mdc`).
+`wardori hook install` configures local security hooks for supported coding agents (such as Claude Code and Cursor) so secret checks, targeted scans, or post-edit verification run automatically and fail closed when a scanner crashes. The git hook checks the staged files. Local hooks can be skipped (`git commit --no-verify`), so keep the same check in CI. Preview changes with `wardori hook install --dry-run`, or inspect and remove installed hooks directly in the generated files (`.git/hooks/pre-commit`, `.claude/settings.json`, `.cursor/rules/wardori-verify.mdc`).
 
 ## 4. Install the Agent Skill
 

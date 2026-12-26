@@ -92,9 +92,9 @@ wardori verify --baseline before.json .    # verify patched findings are gone wi
 (`package-lock.json`), `pnpm` (`pnpm-lock.yaml`), `yarn` (`yarn.lock` Classic
 v1 & Berry v2+), Go modules, pinned `requirements.txt`, `pyproject.toml`,
 `poetry.lock`, and `uv.lock` (failing closed to `Manual` if the ecosystem CLI
-is missing; Bun lockfiles remain manual). Adding `--verify` runs `verify_cmd`
-from `.wardori.yml` and automatically rolls back the changes if verification
-fails. `--verify` (and `--verify-cmd` to override `verify_cmd`) is supported
+is missing; Bun lockfiles remain manual). Adding `--verify` installs
+the upgrades in a temporary copy, runs `verify_cmd` from `.wardori.yml` there
+and edits the project only if it passes. Install the dependencies afterwards. `--verify` (and `--verify-cmd` to override `verify_cmd`) is supported
 only with `--apply` (for example `wardori fix . --apply --verify`), not with
 `--pr`.
 

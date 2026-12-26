@@ -139,15 +139,15 @@ func buildMCPServer() *mcp.Server {
 
 	srv.Register(mcp.Tool{
 		Name: "wardori_verify",
-		Description: "Fast, fail-closed verification of git-changed files (compared to HEAD or base ref) " +
-			"with optional baseline diffing. Reads .wardori.yml from base (default HEAD) so uncommitted edits " +
+		Description: "Fast, fail-closed verification of files changed since the branch left the default branch, committed or not (or since base) " +
+			"with optional baseline diffing. Reads .wardori.yml from that commit so edits " +
 			"cannot relax the policy. Returns token-minimal findings (file, line, ruleId, score, " +
 			"reachability, why, exactFix) and sets incomplete=true if any scanner fails or a lockfile is missing.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"directory": map[string]any{"type": "string", "description": "Directory to verify (default: current working directory)"},
-				"base":      map[string]any{"type": "string", "description": "Git ref to diff against (default: HEAD)"},
+				"base":      map[string]any{"type": "string", "description": "Git ref to diff against (default: where HEAD left the default branch)"},
 				"baseline":  map[string]any{"type": "string", "description": "Optional path to a baseline Wardori JSON report"},
 				"only": map[string]any{
 					"type":        "array",
@@ -589,6 +589,7 @@ type mcpVerifyResult struct {
 	NewFindings     int                   `json:"newFindings"`
 	KnownCount      int                   `json:"knownCount,omitempty"`
 	Truncated       bool                  `json:"truncated,omitempty"`
+	Notes           []string              `json:"notes,omitempty"`
 	Findings        []report.AgentFinding `json:"findings"`
 }
 
@@ -653,6 +654,7 @@ func handleMCPVerify(ctx context.Context, raw json.RawMessage) (any, error) {
 		NewFindings:     openCount(outcome.FilteredReport),
 		KnownCount:      outcome.Known,
 		Truncated:       ar.Truncated,
+		Notes:           ar.Notes,
 		Findings:        ar.Findings,
 	}, nil
 }

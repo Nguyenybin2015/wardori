@@ -79,7 +79,7 @@ func TestHookInstallPreservesExistingHooksAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitText := string(gitBytes)
-	if !strings.Contains(gitText, `echo "existing user hook"`) || !strings.Contains(gitText, gitHookStartMarker) || !strings.Contains(gitText, "wardori verify --format agent") {
+	if !strings.Contains(gitText, `echo "existing user hook"`) || !strings.Contains(gitText, gitHookStartMarker) || !strings.Contains(gitText, "wardori verify --staged --format agent") {
 		t.Errorf("git pre-commit corrupted or missing content:\n%s", gitText)
 	}
 
@@ -206,8 +206,8 @@ func TestHookInstallRejectsUnsafeBaseRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(gitBytes), wantCmd) {
-		t.Errorf("git pre-commit missing single-quoted command %q:\n%s", wantCmd, gitBytes)
+	if want := "wardori verify --staged --base 'origin/main' --format agent"; !strings.Contains(string(gitBytes), want) {
+		t.Errorf("git pre-commit missing single-quoted command %q:\n%s", want, gitBytes)
 	}
 	claudeBytes, err := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
 	if err != nil {
@@ -298,5 +298,17 @@ func TestHookInstallRejectsSymlinks(t *testing.T) {
 	}
 	if string(data) != "untouched" {
 		t.Errorf("symlink target was modified: %q", string(data))
+	}
+}
+
+func TestGitHookSnippetReplacesOldBlock(t *testing.T) {
+	old := "#!/bin/sh\nbefore\n\n" + gitPreCommitSnippet("wardori verify --format agent") + "after\n"
+	want := "#!/bin/sh\nbefore\n\n" + gitPreCommitSnippet("wardori verify --staged --format agent") + "after\n"
+	got, err := withGitHookSnippet(old, gitPreCommitSnippet("wardori verify --staged --format agent"))
+	if err != nil || got != want {
+		t.Errorf("got %q, %v", got, err)
+	}
+	if _, err := withGitHookSnippet(gitHookStartMarker+"\n", "x"); err == nil {
+		t.Error("block without an end was accepted")
 	}
 }

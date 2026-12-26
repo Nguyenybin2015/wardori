@@ -47,6 +47,14 @@ func writeFixFixtureReport(t *testing.T, dir string) string {
 }
 
 func TestFixVerifyCLI(t *testing.T) {
+	// demo-pkg does not exist, so pretend to install it.
+	bin := t.TempDir()
+	fake := "#!/bin/sh\nmkdir -p \"$3/bin\"\nprintf '#!/bin/sh\\n' > \"$3/bin/python\"\nchmod +x \"$3/bin/python\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	t.Run("policy verify_cmd passes and keeps changes", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "requirements.txt"), []byte("demo-pkg==1.0.0\n"), 0o644); err != nil {

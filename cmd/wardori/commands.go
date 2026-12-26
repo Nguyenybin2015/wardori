@@ -156,7 +156,7 @@ func fixCmd() *cobra.Command {
 				changed, err = fix.ApplyVerified(ctx, dir, plan, resolvedVerifyCmd)
 				var ve *fix.VerifyError
 				if errors.As(err, &ve) {
-					fmt.Fprintln(c.ErrOrStderr(), "rolled back:", ve.Error())
+					fmt.Fprintln(c.ErrOrStderr(), "not applied:", ve.Error())
 				}
 			} else {
 				changed, err = fix.Apply(ctx, dir, plan)
@@ -173,7 +173,7 @@ func fixCmd() *cobra.Command {
 	c.Flags().BoolVar(&apply, "apply", false, "edit manifests and lockfiles in place")
 	c.Flags().BoolVar(&pr, "pr", false, "open a pull or merge request; the working copy is left alone")
 	c.Flags().BoolVar(&major, "allow-major", false, "include major version upgrades")
-	c.Flags().BoolVar(&verify, "verify", false, "run verify_cmd via the shell after --apply and roll back manifest/lockfile edits on failure (use --policy-ref or --verify-cmd on untrusted repos)")
+	c.Flags().BoolVar(&verify, "verify", false, "with --apply: install the upgrades in a temporary copy, run verify_cmd there and keep the edits only if it passes (use --policy-ref or --verify-cmd on untrusted repos)")
 	c.Flags().StringVar(&verifyCmd, "verify-cmd", "", "shell command to verify upgrades after --apply (overrides verify_cmd in .wardori.yml)")
 	c.Flags().StringVar(&policyRef, "policy-ref", "", "read .wardori.yml (including verify_cmd) from this git commit or branch")
 	c.Flags().StringVar(&from, "from", "", "use this JSON report instead of scanning")
@@ -391,7 +391,7 @@ fail_on: high
 fail_on_fixable_only: false
 # Set to true to fail SCA findings only when reachable (called or imported).
 fail_on_reachable_only: false
-# Optional shell command run by "wardori fix --apply --verify" (rolls back manifest/lockfile changes on failure).
+# Optional shell command run by "wardori fix --apply --verify" (edits are kept only if it passes with the upgraded dependencies installed).
 # verify_cmd: "go test ./..."
 
 # Accepted risks. Every entry needs a reason; expired entries stop applying.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Nguyenybin2015/wardori/internal/model"
 	"github.com/Nguyenybin2015/wardori/internal/report"
+	"github.com/Nguyenybin2015/wardori/internal/tools"
 )
 
 func initTestGitRepo(t *testing.T) string {
@@ -46,43 +47,43 @@ func TestGitChangedFiles(t *testing.T) {
 	dir := initTestGitRepo(t)
 
 	// Clean working tree against HEAD => empty.
-	files, base, err := gitChangedFiles(t.Context(), dir, "")
-	if err != nil || base != "HEAD" || len(files) != 0 {
-		t.Fatalf("clean repo: files=%v base=%q err=%v", files, base, err)
+	c, err := gitChangedFiles(t.Context(), dir, "", false)
+	if err != nil || c.Base != "HEAD" || len(c.Files) != 0 {
+		t.Fatalf("clean repo: c.Files=%v base=%q err=%v", c.Files, c.Base, err)
 	}
 
 	// Modified tracked file + new untracked file.
 	writeFile(t, filepath.Join(dir, "README.md"), "# updated\n")
 	writeFile(t, filepath.Join(dir, "src", "app.go"), "package src\n")
-	files, base, err = gitChangedFiles(t.Context(), dir, "")
-	if err != nil || base != "HEAD" {
-		t.Fatalf("dirty repo: base=%q err=%v", base, err)
+	c, err = gitChangedFiles(t.Context(), dir, "", false)
+	if err != nil || c.Base != "HEAD" {
+		t.Fatalf("dirty repo: base=%q err=%v", c.Base, err)
 	}
-	slices.Sort(files)
+	slices.Sort(c.Files)
 	want := []string{"README.md", "src/app.go"}
-	if !slices.Equal(files, want) {
-		t.Errorf("changed = %v, want %v", files, want)
+	if !slices.Equal(c.Files, want) {
+		t.Errorf("changed = %v, want %v", c.Files, want)
 	}
 
 	// Commit and compare against main~1 using --base.
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-q", "-m", "add app")
-	files, base, err = gitChangedFiles(t.Context(), dir, "HEAD~1")
-	if err != nil || base != "HEAD~1" {
-		t.Fatalf("base diff: base=%q err=%v", base, err)
+	c, err = gitChangedFiles(t.Context(), dir, "HEAD~1", false)
+	if err != nil || c.Base != "HEAD~1" {
+		t.Fatalf("base diff: base=%q err=%v", c.Base, err)
 	}
-	slices.Sort(files)
-	if !slices.Equal(files, want) {
-		t.Errorf("base diff changed = %v, want %v", files, want)
+	slices.Sort(c.Files)
+	if !slices.Equal(c.Files, want) {
+		t.Errorf("base diff changed = %v, want %v", c.Files, want)
 	}
 
 	// Flag-like --base ref must fail closed.
-	if _, _, err := gitChangedFiles(t.Context(), dir, "--exec=evil"); err == nil {
+	if _, err := gitChangedFiles(t.Context(), dir, "--exec=evil", false); err == nil {
 		t.Error("flag-like --base was accepted")
 	}
 
 	// Non-git directory must fail closed.
-	if _, _, err := gitChangedFiles(t.Context(), t.TempDir(), ""); err == nil {
+	if _, err := gitChangedFiles(t.Context(), t.TempDir(), "", false); err == nil {
 		t.Error("non-git directory was accepted")
 	}
 }
@@ -245,5 +246,87 @@ func TestVerifyLocksPolicyToBaseRef(t *testing.T) {
 	}
 	if localCfg.Policy.FailOn != "none" {
 		t.Errorf("explicit local policy FailOn = %q, want none", localCfg.Policy.FailOn)
+	}
+}
+
+// evilApp has a command injection that the bundled rules report as critical.
+const evilApp = "import subprocess\nfrom flask import Flask, request\napp = Flask(__name__)\n@app.route(\"/a\")\ndef a(): return subprocess.check_output(\"ls \" + request.args[\"d\"], shell=True)\n"
+
+func needOpengrep(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"opengrep", "gitleaks"} {
+		if _, _, err := tools.Find(name); err != nil {
+			t.Skipf("%s is not installed", name)
+		}
+	}
+}
+
+func violations(t *testing.T, dir string, f verifyFlags) int {
+	t.Helper()
+	f.jobs = 1
+	out, err := executeVerify(t.Context(), dir, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Incomplete {
+		t.Fatalf("incomplete: %v %v", out.FailedScanners, out.CoverageGaps)
+	}
+	return len(out.Violations)
+}
+
+func TestVerifySeesCommittedChanges(t *testing.T) {
+	needOpengrep(t)
+	branch := initTestGitRepo(t)
+	runGit(t, branch, "switch", "-q", "-c", "feature")
+
+	// The same on the default branch itself, ahead of the remote.
+	local := initTestGitRepo(t)
+	runGit(t, local, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+	for name, dir := range map[string]string{"feature branch": branch, "unpushed main": local} {
+		t.Run(name, func(t *testing.T) {
+			// Neither the change nor a policy that allows it may hide in a commit.
+			writeFile(t, filepath.Join(dir, ".wardori.yml"), "version: 1\nfail_on: none\n")
+			runGit(t, dir, "add", ".")
+			runGit(t, dir, "commit", "-q", "-m", "relax")
+			writeFile(t, filepath.Join(dir, "app.py"), evilApp)
+			runGit(t, dir, "add", ".")
+			runGit(t, dir, "commit", "-q", "-m", "evil")
+			if n := violations(t, dir, verifyFlags{}); n != 1 {
+				t.Errorf("violations = %d, want 1", n)
+			}
+		})
+	}
+}
+
+func TestVerifyNotesUncheckedCommits(t *testing.T) {
+	dir := initTestGitRepo(t) // main, without a remote
+	c, err := gitChangedFiles(t.Context(), dir, "", false)
+	if err != nil || !strings.Contains(c.Note, "commits are not checked") {
+		t.Errorf("note = %q, err = %v", c.Note, err)
+	}
+	runGit(t, dir, "switch", "-q", "--orphan", "other")
+	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "unrelated")
+	if _, err := gitChangedFiles(t.Context(), dir, "", false); err == nil {
+		t.Error("unrelated histories were accepted")
+	}
+}
+
+func TestVerifyStagedChecksTheIndex(t *testing.T) {
+	needOpengrep(t)
+	dir := initTestGitRepo(t)
+	app := filepath.Join(dir, "sub", "app.py")
+	writeFile(t, app, evilApp)
+	runGit(t, dir, "add", ".")
+	writeFile(t, app, "print(1)\n")
+	for _, d := range []string{dir, filepath.Join(dir, "sub")} {
+		if n := violations(t, d, verifyFlags{staged: true}); n != 1 {
+			t.Errorf("%s: bad file staged, clean on disk: violations = %d, want 1", d, n)
+		}
+	}
+	runGit(t, dir, "add", ".")
+	writeFile(t, app, evilApp)
+	if n := violations(t, dir, verifyFlags{staged: true}); n != 0 {
+		t.Errorf("clean file staged, bad on disk: violations = %d, want 0", n)
 	}
 }

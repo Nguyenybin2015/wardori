@@ -88,66 +88,132 @@ func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) 
 	return out, nil
 }
 
-// gitChangedFiles returns slash-separated paths relative to dir that changed
-// compared to baseRef (or HEAD when baseRef is empty), plus untracked files.
+// defaultVerifyBase returns the commit to verify against when none was given:
+// where HEAD left the default branch. Comparing with HEAD would let a commit
+// hide a change, or a relaxed policy, from the check. The remote branch comes
+// first because commits can also be made on the local one. It returns "HEAD"
+// if nothing was committed since, and a note if there is no such branch or the
+// branch is only local and checked out, so that commits cannot be told apart.
+func defaultVerifyBase(ctx context.Context, dir string) (base, note string, err error) {
+	branch := git(ctx, dir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+	for _, ref := range []string{"refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
+		if branch != "" && git(ctx, dir, "rev-parse", "--verify", "--quiet", branch+"^{commit}") != "" {
+			break
+		}
+		branch = ref
+	}
+	const unchecked = "commits are not checked, only uncommitted changes; use --base to name a commit to compare with"
+	if git(ctx, dir, "rev-parse", "--verify", "--quiet", branch+"^{commit}") == "" {
+		return "HEAD", "no default branch found: " + unchecked, nil
+	}
+	if git(ctx, dir, "symbolic-ref", "--quiet", "HEAD") == branch {
+		return "HEAD", strings.TrimPrefix(branch, "refs/heads/") + " has no remote branch: " + unchecked, nil
+	}
+	fork := git(ctx, dir, "merge-base", "HEAD", branch)
+	if fork == "" {
+		return "", "", fmt.Errorf("HEAD and %s have no common commit; fetch more history or use --base", branch)
+	}
+	if fork == git(ctx, dir, "rev-parse", "HEAD") {
+		return "HEAD", "", nil
+	}
+	return fork, "", nil
+}
+
+// gitChanges is what differs from Base, a commit or "INDEX" before the first one.
+type gitChanges struct {
+	Files []string // slash-separated, relative to the directory
+	Base  string
+	Note  string // what the comparison cannot see
+}
+
+// gitChangedFiles lists the files below dir that changed compared to baseRef,
+// or to defaultVerifyBase if that is empty: those staged for commit, or with
+// staged unset, those in the working tree including untracked ones.
 // Fails closed if dir is not a git repository or baseRef cannot be resolved.
-func gitChangedFiles(ctx context.Context, dir, baseRef string) (files []string, resolvedBase string, err error) {
+func gitChangedFiles(ctx context.Context, dir, baseRef string, staged bool) (c gitChanges, err error) {
 	if strings.HasPrefix(baseRef, "-") {
-		return nil, "", fmt.Errorf("invalid --base ref %q", baseRef)
+		return c, fmt.Errorf("invalid --base ref %q", baseRef)
 	}
 	if _, err := gitOutput(ctx, dir, "rev-parse", "--show-toplevel"); err != nil {
-		return nil, "", fmt.Errorf("not a git repository: %w", err)
+		return c, fmt.Errorf("not a git repository: %w", err)
 	}
 
 	seen := map[string]bool{}
-	addNullSeparated := func(raw []byte) {
-		for _, part := range strings.Split(string(raw), "\x00") {
-			p := filepath.ToSlash(strings.TrimSpace(part))
-			p = strings.TrimPrefix(p, "./")
+	list := func(args ...string) error {
+		raw, err := gitOutput(ctx, dir, args...)
+		if err != nil {
+			return err
+		}
+		for part := range strings.SplitSeq(string(raw), "\x00") {
+			p := strings.TrimPrefix(filepath.ToSlash(part), "./")
 			if p == "" || seen[p] {
 				continue
 			}
 			seen[p] = true
-			files = append(files, p)
+			c.Files = append(c.Files, p)
 		}
+		return nil
 	}
 
-	if baseRef != "" {
-		commitOut, err := gitOutput(ctx, dir, "rev-parse", "--verify", "--quiet", "--end-of-options", baseRef+"^{commit}")
-		if err != nil || strings.TrimSpace(string(commitOut)) == "" {
-			return nil, "", fmt.Errorf("--base %q is not a valid commit in this repository", baseRef)
-		}
-		resolvedBase = baseRef
-		diffOut, err := gitOutput(ctx, dir, "diff", "--name-only", "-z", "--diff-filter=ACMR", "--relative", strings.TrimSpace(string(commitOut)), "--")
-		if err != nil {
-			return nil, "", err
-		}
-		addNullSeparated(diffOut)
-	} else {
-		headOut, headErr := gitOutput(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD")
-		if headErr == nil && strings.TrimSpace(string(headOut)) != "" {
-			resolvedBase = "HEAD"
-			diffOut, err := gitOutput(ctx, dir, "diff", "--name-only", "-z", "--diff-filter=ACMR", "--relative", "HEAD", "--")
-			if err != nil {
-				return nil, "", err
-			}
-			addNullSeparated(diffOut)
-		} else {
-			resolvedBase = "INDEX"
-			cachedOut, err := gitOutput(ctx, dir, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--relative", "--")
-			if err != nil {
-				return nil, "", err
-			}
-			addNullSeparated(cachedOut)
+	diff := []string{"diff", "--name-only", "-z", "--diff-filter=ACMRT", "--relative"}
+	c.Base = baseRef
+	if baseRef == "" {
+		if git(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD") == "" {
+			c.Base = "INDEX"
+		} else if c.Base, c.Note, err = defaultVerifyBase(ctx, dir); err != nil {
+			return c, err
 		}
 	}
+	if staged || c.Base == "INDEX" {
+		diff = append(diff, "--cached")
+	}
+	if c.Base != "INDEX" {
+		commit := git(ctx, dir, "rev-parse", "--verify", "--quiet", "--end-of-options", c.Base+"^{commit}")
+		if commit == "" {
+			return c, fmt.Errorf("--base %q is not a valid commit in this repository", c.Base)
+		}
+		diff = append(diff, commit)
+	}
+	if err := list(append(diff, "--")...); err != nil {
+		return c, err
+	}
+	if !staged {
+		err = list("ls-files", "--others", "--exclude-standard", "-z")
+	}
+	return c, err
+}
 
-	untrackedOut, err := gitOutput(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z")
+// exportIndex writes the files staged for commit to a temporary directory and
+// returns the one that corresponds to dir.
+func exportIndex(ctx context.Context, dir string) (string, func(), error) {
+	top, err := gitOutput(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return nil, "", err
+		return "", nil, err
 	}
-	addNullSeparated(untrackedOut)
-	return files, resolvedBase, nil
+	prefix, err := gitOutput(ctx, dir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return "", nil, err
+	}
+	tmp, err := os.MkdirTemp("", "wardori-staged-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { os.RemoveAll(tmp) }
+	fail := func(err error) (string, func(), error) {
+		cleanup()
+		return "", nil, fmt.Errorf("export staged files: %w", err)
+	}
+	if tmp, err = filepath.EvalSymlinks(tmp); err != nil { // scanners report real paths
+		return fail(err)
+	}
+	if _, err := gitOutput(ctx, strings.TrimRight(string(top), "\r\n"), "checkout-index", "--all", "--ignore-skip-worktree-bits", "--prefix="+tmp+"/"); err != nil {
+		return fail(err)
+	}
+	out := filepath.Join(tmp, filepath.FromSlash(strings.TrimRight(string(prefix), "\r\n")))
+	if err := os.MkdirAll(out, 0o700); err != nil { // nothing staged below dir
+		return fail(err)
+	}
+	return out, cleanup, nil
 }
 
 // gitHooksDir returns the active git hooks directory for dir (supporting worktrees

@@ -60,7 +60,7 @@ wardori scan . --only secret            # leaked passwords and keys only
 wardori container nginx:latest          # scan a container image
 wardori sbom . -o sbom.json             # CycloneDX / SPDX software bill of materials
 wardori fix .                           # show the dependency upgrade plan
-wardori fix . --apply --verify          # apply upgrades + run verify_cmd; rollback on failure
+wardori fix . --apply --verify          # keep upgrades only if verify_cmd passes with them
 wardori verify --baseline before.json . # confirm patched findings are gone without regressions
 wardori hook install                    # install local hooks for AI coding agents
 ```

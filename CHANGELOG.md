@@ -2,6 +2,18 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+- `wardori fix --apply --verify` tested npm, pnpm, yarn and Python upgrades with the versions that were already
+  installed. It now installs the upgraded lockfile in a temporary copy of the project, runs `verify_cmd` there and
+  writes the manifests and lockfiles back only if it passes. Files that `verify_cmd` creates stay in the copy
+- `wardori verify` compared with `HEAD`, so committing a change, or a relaxed `.wardori.yml`, hid it. The default is
+  now the commit where the branch left the default branch (`origin/HEAD`, else `main` or `master`). A note says so
+  when there is no such branch and commits cannot be checked
+- The git hook checked the working tree instead of what is being committed. It now runs `wardori verify --staged`;
+  run `wardori hook install` again to update an installed hook
+
 ## 0.4.0 - 2026-12-27
 
 ### Added

@@ -18,14 +18,13 @@ import (
 	"time"
 )
 
-// VerifyError reports that verify_cmd exited non-zero after Apply updated files
-// and that all changed files were atomically rolled back.
+// VerifyError reports that the upgraded dependencies could not be installed or
+// that verify_cmd failed with them. The project itself was not changed.
 type VerifyError struct {
-	Command    string
-	Upgrades   []Upgrade
-	RolledBack []string
-	Output     string
-	Err        error
+	Command  string
+	Upgrades []Upgrade
+	Output   string
+	Err      error
 }
 
 func (e *VerifyError) Error() string {
@@ -38,9 +37,7 @@ func (e *VerifyError) Error() string {
 		}
 		fmt.Fprintf(&b, " for %s", strings.Join(names, ", "))
 	}
-	if len(e.RolledBack) > 0 {
-		fmt.Fprintf(&b, "; rolled back %s", strings.Join(e.RolledBack, ", "))
-	}
+	b.WriteString("; no files were changed")
 	if e.Err != nil {
 		fmt.Fprintf(&b, ": %v", e.Err)
 	}
@@ -58,10 +55,11 @@ type fileSnapshot struct {
 	mode   fs.FileMode
 }
 
-// ApplyVerified runs Apply and then executes verifyCmd inside dir using a
-// sanitized environment (allowedEnv only). If verifyCmd exits non-zero, every
-// modified or newly created file is atomically restored to its exact pre-apply
-// state and a *VerifyError naming the affected upgrades is returned.
+// ApplyVerified applies p to a temporary copy of dir, installs the upgraded
+// dependencies there and runs verifyCmd in the copy with a sanitized
+// environment. Only if that succeeds are the changed manifests and lockfiles
+// written to dir. Otherwise dir stays as it was and the error holds a
+// *VerifyError naming the upgrades.
 func ApplyVerified(ctx context.Context, dir string, p Plan, verifyCmd string) (changedFiles []string, err error) {
 	verifyCmd = strings.TrimSpace(verifyCmd)
 	if verifyCmd == "" {
@@ -82,32 +80,71 @@ func ApplyVerified(ctx context.Context, dir string, p Plan, verifyCmd string) (c
 		return nil, fmt.Errorf("%s is not a directory", dir)
 	}
 
-	snapshots := snapshotPlanFiles(dir, p)
+	tmp, err := os.MkdirTemp("", "wardori-verify-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, removeAll(tmp)) }()
+	stage := filepath.Join(tmp, "project", filepath.Base(dir)) // some tools use the name of the directory
+	if err := copyProject(ctx, dir, stage, tmp, jsProjectDirs(p.Upgrades)); err != nil {
+		return nil, fmt.Errorf("copy project for verification: %w", err)
+	}
 
-	changed, applyErr := Apply(ctx, dir, p)
+	snapshots := snapshotPlanFiles(stage, p)
+	changed, applyErr := Apply(ctx, stage, p)
 	if len(changed) == 0 {
-		return changed, applyErr
+		return nil, applyErr
+	}
+	// Read the result now: the commands below may touch these files.
+	after := make(map[string][]byte, len(changed))
+	for _, rel := range changed {
+		if after[rel], err = readFile(stage, rel); err != nil {
+			return nil, errors.Join(applyErr, err)
+		}
 	}
 
 	failed := Failed(applyErr)
 	applied := slices.DeleteFunc(slices.Clone(p.Upgrades), func(u Upgrade) bool {
 		return slices.ContainsFunc(failed, func(f Upgrade) bool { return reflect.DeepEqual(u, f) })
 	})
-
-	out, verifyErr := runVerify(ctx, dir, verifyCmd)
-	if verifyErr == nil {
-		return changed, applyErr
+	env, err := installUpgraded(ctx, stage, filepath.Join(tmp, "venv"), applied)
+	if err != nil {
+		return nil, errors.Join(applyErr, &VerifyError{Command: verifyCmd, Upgrades: applied, Err: fmt.Errorf("install upgraded dependencies: %w", err)})
 	}
-
-	rolledBack, rbErr := rollbackFiles(dir, changed, snapshots)
-	ve := &VerifyError{
-		Command:    verifyCmd,
-		Upgrades:   applied,
-		RolledBack: rolledBack,
-		Output:     out,
-		Err:        verifyErr,
+	if out, err := runVerify(ctx, stage, verifyCmd, env); err != nil {
+		return nil, errors.Join(applyErr, &VerifyError{Command: verifyCmd, Upgrades: applied, Output: out, Err: err})
 	}
-	return nil, errors.Join(applyErr, ve, rbErr)
+	if err := writeVerified(dir, changed, after, snapshots); err != nil {
+		return nil, errors.Join(applyErr, err)
+	}
+	return changed, applyErr
+}
+
+// writeVerified writes the tested files to dir, all or none. It refuses if one
+// of them no longer is what the test started from.
+func writeVerified(dir string, changed []string, after map[string][]byte, before map[string]fileSnapshot) error {
+	for _, rel := range changed {
+		old, known := before[rel]
+		now, ok := captureSnapshot(dir, rel)
+		if !known || !ok || now.exists != old.exists || !bytes.Equal(now.data, old.data) {
+			return fmt.Errorf("%s changed during verification; no files were changed, run the command again", rel)
+		}
+	}
+	for i, rel := range changed {
+		dst, err := resolveRollbackTarget(dir, rel)
+		if err == nil {
+			mode := fs.FileMode(0o644)
+			if before[rel].exists {
+				mode = before[rel].mode
+			}
+			err = writeFileAtomic(dst, after[rel], mode)
+		}
+		if err != nil {
+			_, rbErr := rollbackFiles(dir, changed[:i], before)
+			return errors.Join(fmt.Errorf("write %s: %w", rel, err), rbErr)
+		}
+	}
+	return nil
 }
 
 func snapshotPlanFiles(dir string, p Plan) map[string]fileSnapshot {
@@ -257,7 +294,7 @@ func rollbackFiles(dir string, changed []string, snapshots map[string]fileSnapsh
 	return rolledBack, errors.Join(errs...)
 }
 
-func runVerify(ctx context.Context, dir, verifyCmd string) (string, error) {
+func runVerify(ctx context.Context, dir, verifyCmd string, env []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	var cmd *exec.Cmd
@@ -268,7 +305,7 @@ func runVerify(ctx context.Context, dir, verifyCmd string) (string, error) {
 	}
 	cmd.Dir = dir
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = sanitizedEnv(nil)
+	cmd.Env = sanitizedEnv(env)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

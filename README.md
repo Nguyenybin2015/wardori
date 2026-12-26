@@ -57,7 +57,7 @@ wardori scan . --only secret             # leaked passwords and keys only, fast
 wardori container alpine:latest          # container image scan
 wardori sbom . -o sbom.json              # CycloneDX / SPDX SBOM
 wardori fix .                            # show upgrade plan (touches nothing)
-wardori fix . --apply --verify           # apply upgrades + run verify_cmd; rollback on failure
+wardori fix . --apply --verify           # keep upgrades only if verify_cmd passes with them
 wardori verify                           # fail-closed verification of git-changed files
 wardori hook install                     # wire Wardori into local AI agent hooks
 ```

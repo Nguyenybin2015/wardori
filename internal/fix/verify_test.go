@@ -34,7 +34,22 @@ func listAllFiles(t *testing.T, dir string) []string {
 	return files
 }
 
+// fakePython puts a python3 on PATH whose virtual environments have a pip that
+// only records its arguments, in the file it returns.
+func fakePython(t *testing.T) (log string) {
+	t.Helper()
+	bin := t.TempDir()
+	log = filepath.Join(bin, "pip.log")
+	script := "#!/bin/sh\nmkdir -p \"$3/bin\"\nprintf '#!/bin/sh\\necho \"$@\" >> " + log + "\\n' > \"$3/bin/python\"\nchmod +x \"$3/bin/python\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
 func TestApplyVerifiedPassKeepsChanges(t *testing.T) {
+	fakePython(t)
 	dir := t.TempDir()
 	write(t, dir, map[string]string{
 		"requirements.txt":         "a==1.0\nb==2.0\n",
@@ -71,7 +86,8 @@ func TestApplyVerifiedPassKeepsChanges(t *testing.T) {
 	}
 }
 
-func TestApplyVerifiedFailRollsBackAtomically(t *testing.T) {
+func TestApplyVerifiedFailLeavesProjectAlone(t *testing.T) {
+	fakePython(t)
 	dir := t.TempDir()
 	origReq := "a==1.0\nb==2.0\n"
 	origDev := "c==1.0\n"
@@ -181,6 +197,7 @@ exit 0
 }
 
 func TestApplyVerifiedDoesNotLeakSecrets(t *testing.T) {
+	fakePython(t)
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"requirements.txt": "a==1.0\n"})
 
@@ -212,13 +229,14 @@ func TestApplyVerifiedDoesNotLeakSecrets(t *testing.T) {
 	if !strings.Contains(err.Error(), "PATH=") {
 		t.Errorf("expected allowed env PATH to be present in verify_cmd env, got: %v", err)
 	}
-	// File must be rolled back.
+	// File must be unchanged.
 	if got := read(t, dir, "requirements.txt"); got != "a==1.0\n" {
 		t.Errorf("requirements.txt not rolled back: %q", got)
 	}
 }
 
 func TestApplyVerifiedSymlinkAndTraversalSafety(t *testing.T) {
+	fakePython(t)
 	outside := t.TempDir()
 	outsideFile := filepath.Join(outside, "victim.txt")
 	write(t, outside, map[string]string{"victim.txt": "untouched\n"})
@@ -239,18 +257,18 @@ func TestApplyVerifiedSymlinkAndTraversalSafety(t *testing.T) {
 		t.Errorf("file modified despite invalid verify_cmd: %q", got)
 	}
 
-	// Case 2: If verify_cmd swaps requirements.txt with a symlink to outsideFile
-	// and fails, rollback atomically replaces the symlink without writing to outsideFile.
+	// Case 2: verify_cmd works on a copy, so swapping a file for a symlink there
+	// changes neither the project nor the target of the link.
 	cmd := "rm requirements.txt && ln -s " + outsideFile + " requirements.txt && exit 1"
 	if _, err := ApplyVerified(context.Background(), dir, plan, cmd); err == nil {
 		t.Fatal("expected error")
 	}
 	if got := read(t, outside, "victim.txt"); got != "untouched\n" {
-		t.Errorf("rollback wrote through symlink to outside file: %q", got)
+		t.Errorf("wrote through symlink to outside file: %q", got)
 	}
 	info, err := os.Lstat(filepath.Join(dir, "requirements.txt"))
 	if err != nil || !info.Mode().IsRegular() {
-		t.Errorf("requirements.txt should be restored as a regular file, got mode=%v err=%v", info.Mode(), err)
+		t.Errorf("requirements.txt should still be a regular file, got mode=%v err=%v", info.Mode(), err)
 	}
 	if got := read(t, dir, "requirements.txt"); got != "a==1.0\n" {
 		t.Errorf("requirements.txt not restored: %q", got)

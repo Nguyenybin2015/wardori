@@ -218,18 +218,22 @@ func parseHookTargets(raw []string) ([]string, error) {
 	return out, nil
 }
 
-func verifyCommandString(base string) string {
-	if base != "" {
-		return fmt.Sprintf("wardori verify --base %s --format agent", shellSingleQuote(base))
+func verifyCommandString(base string, staged bool) string {
+	cmd := "wardori verify"
+	if staged {
+		cmd += " --staged"
 	}
-	return "wardori verify --format agent"
+	if base != "" {
+		cmd += " --base " + shellSingleQuote(base)
+	}
+	return cmd + " --format agent"
 }
 
 // claudeVerifyCommandString wraps verifyCommandString so Claude Code Stop hooks
 // block on both policy violations (exit 1 -> 2) and incomplete/failed scans (exit != 0 -> 2),
 // printing a clear message distinguishing the two cases.
 func claudeVerifyCommandString(base string) string {
-	cmd := verifyCommandString(base)
+	cmd := verifyCommandString(base, false)
 	return fmt.Sprintf(
 		`%s; rc=$?; if [ "$rc" -eq 1 ]; then echo "wardori: policy violations found (exit 1 -> 2 to block Claude Code)" >&2; exit 2; elif [ "$rc" -ne 0 ]; then echo "wardori: verification incomplete or scanner failed (exit $rc, fail-closed)" >&2; exit 2; fi`,
 		cmd,
@@ -241,7 +245,7 @@ func installHooks(ctx context.Context, dir string, targets []string, base string
 	if err != nil {
 		return nil, err
 	}
-	verifyCmdStr := verifyCommandString(validBase)
+	verifyCmdStr := verifyCommandString(validBase, false)
 	claudeCmdStr := claudeVerifyCommandString(validBase)
 	var results []hookInstallResult
 	for _, t := range targets {
@@ -251,7 +255,7 @@ func installHooks(ctx context.Context, dir string, targets []string, base string
 		)
 		switch t {
 		case "git":
-			res, err = installGitPreCommit(ctx, dir, verifyCmdStr, dryRun)
+			res, err = installGitPreCommit(ctx, dir, verifyCommandString(validBase, true), dryRun)
 		case "claude":
 			res, err = installClaudeHook(dir, claudeCmdStr, dryRun)
 		case "cursor":
@@ -277,6 +281,24 @@ fi
 `, gitHookStartMarker, verifyCmdStr, gitHookEndMarker)
 }
 
+// withGitHookSnippet appends the Wardori block to a hook, or replaces the one
+// that an earlier version wrote.
+func withGitHookSnippet(hook, snippet string) (string, error) {
+	start := strings.Index(hook, gitHookStartMarker)
+	if start < 0 {
+		if hook != "" {
+			hook = strings.TrimSuffix(hook, "\n") + "\n\n"
+		}
+		return hook + snippet, nil
+	}
+	length := strings.Index(hook[start:], gitHookEndMarker)
+	if length < 0 {
+		return "", fmt.Errorf("the Wardori block has no end marker %q; remove the block and try again", gitHookEndMarker)
+	}
+	end := start + length + len(gitHookEndMarker)
+	return hook[:start] + strings.TrimSuffix(snippet, "\n") + hook[end:], nil
+}
+
 func installGitPreCommit(ctx context.Context, dir, verifyCmdStr string, dryRun bool) (hookInstallResult, error) {
 	if err := checkNotSymlink(filepath.Join(dir, ".git")); err != nil {
 		return hookInstallResult{}, fmt.Errorf("git pre-commit hook: %w", err)
@@ -297,19 +319,13 @@ func installGitPreCommit(ctx context.Context, dir, verifyCmdStr string, dryRun b
 	}
 
 	if err == nil {
-		if strings.Contains(string(existing), gitHookStartMarker) {
+		updated, err := withGitHookSnippet(string(existing), snippet)
+		if err != nil {
+			return hookInstallResult{}, fmt.Errorf("%s: %w", hookPath, err)
+		}
+		if updated == string(existing) {
 			return hookInstallResult{Target: "git", Path: hookPath, Action: "unchanged"}, nil
 		}
-		var b strings.Builder
-		b.Write(existing)
-		if len(existing) > 0 && !strings.HasSuffix(string(existing), "\n") {
-			b.WriteByte('\n')
-		}
-		if len(existing) > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(snippet)
-		updated := b.String()
 		if !dryRun {
 			mode := os.FileMode(0o755)
 			if st, statErr := os.Lstat(hookPath); statErr == nil {

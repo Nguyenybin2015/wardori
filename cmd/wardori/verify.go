@@ -20,7 +20,7 @@ import (
 type verifyFlags struct {
 	base, baseline, format, failOn, config, policyRef string
 	only, exclude                                     []string
-	offline, untrusted, noFail                        bool
+	offline, untrusted, noFail, staged                bool
 	jobs, limit                                       int
 }
 
@@ -29,8 +29,9 @@ func verifyCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "verify [directory]",
 		Short: "Fast fail-closed security verification of git-changed files for AI coding agents",
-		Long: "Scan only files changed relative to HEAD (or --base <ref>) and optionally compare " +
-			"against a baseline report so only newly introduced findings are reported. " +
+		Long: "Scan only files changed since the branch left the default branch (or --base <ref>), committed " +
+			"or not, and optionally compare against a baseline report so only newly introduced findings " +
+			"are reported. .wardori.yml is read from that commit, so a change cannot relax its own check. " +
 			"Always fails closed (exit code 2) if any scanner fails or a manifest lacks a lockfile.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
@@ -46,7 +47,8 @@ func verifyCmd() *cobra.Command {
 		},
 	}
 	fl := c.Flags()
-	fl.StringVar(&f.base, "base", "", "git ref to diff against (default: HEAD)")
+	fl.StringVar(&f.base, "base", "", "git ref to diff against (default: where HEAD left origin's default branch, or main)")
+	fl.BoolVar(&f.staged, "staged", false, "check what is staged for commit instead of the working tree")
 	fl.StringVar(&f.baseline, "baseline", "", "optional Wardori JSON report to compare with; only new findings are reported")
 	fl.StringVarP(&f.format, "format", "f", "agent", "stdout format: agent, table, json, sarif, html, markdown")
 	fl.StringVar(&f.failOn, "fail-on", "", "lowest severity that fails verification (overrides policy)")
@@ -104,10 +106,11 @@ func runVerify(c *cobra.Command, f verifyFlags, dir string) error {
 }
 
 func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutcome, error) {
-	changed, resolvedBase, err := gitChangedFiles(ctx, dir, f.base)
+	changes, err := gitChangedFiles(ctx, dir, f.base, f.staged)
 	if err != nil {
 		return nil, err
 	}
+	changed, resolvedBase := changes.Files, changes.Base
 	slices.Sort(changed)
 
 	policyDir := f.config
@@ -156,6 +159,18 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 	cfg.Exclude = append(cfg.Exclude, f.exclude...)
 	cfg.Offline, cfg.Untrusted, cfg.Jobs = f.offline, f.untrusted, f.jobs
 	describe(ctx, &cfg, scanFlags{})
+	if f.staged {
+		staged, cleanup, err := exportIndex(ctx, dir)
+		if err != nil {
+			return nil, err
+		}
+		defer cleanup()
+		cfg.Target = staged
+	}
+	var notes []string
+	if changes.Note != "" {
+		notes = append(notes, changes.Note)
+	}
 
 	var baseReport *model.Report
 	if strings.TrimSpace(f.baseline) != "" {
@@ -198,6 +213,7 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 			Scanners:      scanners,
 			Packages:      []model.Package{},
 			Findings:      []model.Finding{},
+			Notes:         notes,
 		}
 		return &verifyOutcome{
 			Project:        cfg.Project,
@@ -231,6 +247,8 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 			r.Scanners = append(r.Scanners, covRun)
 		}
 	}
+
+	r.Notes = append(r.Notes, notes...)
 
 	failed := failedScanners(r)
 	gaps := verifyCoverageGaps(r)

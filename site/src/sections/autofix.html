@@ -2,8 +2,8 @@
   <div class="wrap">
     <div class="head">
       <p class="kicker">Self-Verifying Auto-Fix</p>
-      <h2 id="autofix-title">Upgrade dependencies. Roll back if tests break.</h2>
-      <p>Blind version bumps break builds. Wardori stages lockfile updates in an isolated directory, checks that the real ecosystem CLI is available, and rolls back automatically if your verification command fails.</p>
+      <h2 id="autofix-title">Upgrade dependencies. Only if tests pass.</h2>
+      <p>Blind version bumps break builds. Wardori stages lockfile updates in an isolated directory, checks that the real ecosystem CLI is available, and changes your project only if your tests pass with the new versions installed.</p>
     </div>
 
     <div class="layout">
@@ -20,12 +20,12 @@
       <div class="flow">
         <h3>Verified fix workflow</h3>
         <pre tabindex="0"><code>wardori fix .                           # inspect plan; touches nothing
-wardori fix . --apply --verify          # apply + run verify_cmd; rollback on failure
+wardori fix . --apply --verify          # keep the upgrade only if verify_cmd passes
 wardori fix . --pr                      # open a pull or merge request with the plan</code></pre>
         <ol class="steps">
           <li><b>1. Plan</b><span>Separates safe automatic upgrades from manual breaking bumps.</span></li>
           <li><b>2. Stage &amp; apply</b><span>Runs the native package manager with a strict environment allowlist.</span></li>
-          <li><b>3. Verify or roll back</b><span>Runs <code>verify_cmd</code> from <code>.wardori.yml</code> (e.g. <code>go test ./...</code> or <code>pnpm test</code>). Non-zero exit restores the original lockfiles atomically.</span></li>
+          <li><b>3. Install and verify</b><span>Runs <code>verify_cmd</code> from <code>.wardori.yml</code> (e.g. <code>go test ./...</code> or <code>pnpm test</code>). It runs in a temporary copy with the upgrades installed. Your lockfiles change only if it passes.</span></li>
         </ol>
       </div>
     </div>
