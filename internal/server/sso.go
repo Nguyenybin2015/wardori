@@ -471,10 +471,10 @@ func readClaims(idt *oidc.IDToken, cfg *ssoConfig) (claims, error) {
 	if !validEmail(who.email) {
 		return who, fmt.Errorf("%w: no usable email claim", ssoNotAllowed)
 	}
-	// Some providers send a string. Absent is accepted, anything but true is not.
-	v, ok := all["email_verified"]
-	who.verified = string(v) == "true" || string(v) == `"true"`
-	if ok && !who.verified {
+	// Require an explicit verified email claim; absent, null, or false is rejected.
+	v := strings.TrimSpace(string(all["email_verified"]))
+	who.verified = v == "true" || v == `"true"`
+	if !who.verified {
 		return who, fmt.Errorf("%w: email is not verified", ssoNotAllowed)
 	}
 	domain := who.email[strings.LastIndexByte(who.email, '@')+1:]
@@ -563,14 +563,8 @@ func (s *server) signIn(r *http.Request, cfg *ssoConfig, who claims) (session st
 
 func linkUser(ctx context.Context, tx pgx.Tx, cfg *ssoConfig, who claims, existing int64) (int64, error) {
 	user, action := existing, "user.link"
-	if existing != 0 && !who.verified {
-		var role string
-		if err := tx.QueryRow(ctx, "SELECT role FROM users WHERE id = $1", existing).Scan(&role); err != nil {
-			return 0, err
-		}
-		if role == "admin" {
-			return 0, fmt.Errorf("%w: the provider does not say whether the email is verified, which is not enough to take over an admin", ssoNotAllowed)
-		}
+	if !who.verified {
+		return 0, fmt.Errorf("%w: email is not verified", ssoNotAllowed)
 	}
 	if user == 0 {
 		action = "user.create"

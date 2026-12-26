@@ -454,7 +454,11 @@ func TestSSOAdminNeedsVerifiedEmail(t *testing.T) {
 	if loc := e.browser().signIn(p); loc != landed {
 		t.Error(loc)
 	}
-	p.set(map[string]any{"email": "root@example.com", "email_verified": nil}) // linked by now
+	p.set(map[string]any{"email": "root@example.com", "email_verified": nil}) // linked, still requires verified email
+	if loc := e.browser().signIn(p); loc != "/login?sso_error=not_allowed" {
+		t.Error(loc)
+	}
+	p.set(map[string]any{"email": "root@example.com"})
 	if loc := e.browser().signIn(p); loc != landed {
 		t.Error(loc)
 	}

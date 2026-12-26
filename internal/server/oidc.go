@@ -192,14 +192,10 @@ func parseIssuer(raw string) (string, error) {
 	case u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
 		return bad("it must not contain credentials, a query or a fragment")
 	}
+	if err := validateHost(u, allowPrivateSSO()); err != nil {
+		return bad(err.Error())
+	}
 	host := strings.ToLower(u.Hostname())
-	ip, err := netip.ParseAddr(host)
-	if err != nil && !hostPattern.MatchString(host) {
-		return bad("invalid host")
-	}
-	if !allowPrivateSSO() && (host == "localhost" || err == nil && !publicAddr(ip)) {
-		return bad("the host is not on the public internet")
-	}
 	if strings.Contains(host, "microsoftonline") || strings.HasSuffix(host, "windows.net") {
 		for _, tenant := range strings.Split(strings.ToLower(u.Path), "/") {
 			// The last one is the id behind "consumers": all personal Microsoft accounts.

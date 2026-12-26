@@ -72,6 +72,7 @@ type server struct {
 	proxyWarning sync.Once
 	wake         chan struct{} // tells the worker that a scan was queued
 	notify       sync.WaitGroup
+	notifySem    chan struct{} // bounds concurrent Slack notifications
 	oidc         *oidcClient
 	aead         cipher.AEAD // nil without a secret key
 }
@@ -170,6 +171,7 @@ func newServer(ctx context.Context, cfg Config) (*server, error) {
 		loginDelay: 5 * time.Second,
 		proxies:    proxies,
 		wake:       make(chan struct{}, 1),
+		notifySem:  make(chan struct{}, 8),
 		oidc:       newOIDCClient(nil),
 		aead:       aead,
 	}, nil
@@ -181,8 +183,7 @@ type access int
 
 const (
 	public    access = iota
-	signedIn         // user or API token; the data is limited to the caller's scope
-	person           // user, but not an API token
+	person           // signed-in user, not an API token
 	adminOnly        // user with an organisation-wide admin role
 	tokenOnly        // API token
 )
@@ -203,21 +204,21 @@ func (s *server) routes() []route {
 		{"GET /api/sso/start", public, s.ssoStart},
 		{"GET /api/sso/callback/{org}", public, s.ssoCallback},
 
-		{"GET /api/me", signedIn, s.me},
+		{"GET /api/me", person, s.me},
 		{"POST /api/me/password", person, s.changePassword},
 		{"GET /api/environments", person, s.listEnvironments},
-		{"GET /api/overview", signedIn, s.overview},
-		{"GET /api/projects", signedIn, s.listProjects},
-		{"POST /api/projects", signedIn, s.createProject},
-		{"GET /api/projects/{id}", signedIn, s.getProject},
-		{"PATCH /api/projects/{id}", signedIn, s.updateProject},
-		{"DELETE /api/projects/{id}", signedIn, s.deleteProject},
-		{"POST /api/projects/{id}/scan", signedIn, s.scanProject},
-		{"GET /api/projects/{id}/scans", signedIn, s.listScans},
-		{"GET /api/projects/{id}/packages", signedIn, s.listPackages},
-		{"GET /api/findings", signedIn, s.listFindings},
-		{"GET /api/findings/{id}", signedIn, s.getFinding},
-		{"PATCH /api/findings/{id}", signedIn, s.triage},
+		{"GET /api/overview", person, s.overview},
+		{"GET /api/projects", person, s.listProjects},
+		{"POST /api/projects", person, s.createProject},
+		{"GET /api/projects/{id}", person, s.getProject},
+		{"PATCH /api/projects/{id}", person, s.updateProject},
+		{"DELETE /api/projects/{id}", person, s.deleteProject},
+		{"POST /api/projects/{id}/scan", person, s.scanProject},
+		{"GET /api/projects/{id}/scans", person, s.listScans},
+		{"GET /api/projects/{id}/packages", person, s.listPackages},
+		{"GET /api/findings", person, s.listFindings},
+		{"GET /api/findings/{id}", person, s.getFinding},
+		{"PATCH /api/findings/{id}", person, s.triage},
 		{"POST /api/ingest", tokenOnly, s.ingest},
 
 		{"GET /api/sso", adminOnly, s.getSSO},
@@ -278,7 +279,7 @@ func (s *server) endpoint(rt route) http.Handler {
 				return fail(http.StatusForbidden, "missing X-Wardori header")
 			}
 			switch rt.need {
-			case public, signedIn:
+			case public:
 			case person:
 				if c.token {
 					return errForbidden
@@ -443,7 +444,7 @@ func stripNUL(b []byte) []byte {
 
 func pathID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	if err != nil || id <= 0 {
 		return 0, errNotFound
 	}
 	return id, nil
