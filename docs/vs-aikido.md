@@ -20,8 +20,9 @@ Wardori is built for that and Aikido is not.
 | Account / API key | None for the CLI; dashboard accounts are yours | Account required; repositories and cloud accounts are connected to the platform |
 | Price model | Free, Apache-2.0; you pay for your own machine | Free Developer plan for 2 users and 10 repositories; paid plans are flat monthly bundles that include 10 users, starting at $300/month, with repository and asset limits per tier; Enterprise is custom |
 | Scan scope | Dependencies, code (SAST), containers, IaC, secrets, licences, SBOM, by running Trivy, OSV-Scanner, Opengrep, Gitleaks and Syft | SCA, SAST and AI SAST, secrets, IaC, containers, cloud posture, VMs, DAST and runtime protection, depending on plan |
-| Dashboard | Self-hosted, with OIDC single sign-on, per-project and per-environment roles, daily rescans | Hosted, with issue sync to tools such as Jira and Linear on paid plans |
-| Reachability | Call graph for Go; import analysis for JS/TS and Python; combined with CVSS, EPSS and CISA KEV into a 0–1000 priority score | Reachability engine that downgrades or suppresses findings whose vulnerable code path cannot be called, plus production-vs-tooling context |
+| Dashboard & SSO | Self-hosted on your own network, with OIDC single sign-on, group sync, per-project and per-environment roles, daily rescans — no user or repository cap | Hosted platform, with issue sync to Jira and Linear on paid plans; paid tiers bundle 10 users with repository caps |
+| Prioritisation & CI safety | Open, point-by-point 0–1000 score (CVSS, EPSS, CISA KEV, fixability, reachability) and fail-closed `exit 2` so broken scanners never pass CI | Reachability engine and production-vs-tooling noise suppression; proprietary scoring layer |
+| AI coding agents | Zero-account local `SKILL.md` for Claude Code / Cursor / Codex / Gemini CLI plus prompt-injection-escaped Markdown issue export | AI AutoFix and PR review hosted on paid plans |
 | Fixes | Upgrade plan, with automatic edits for npm, Go modules and pinned `requirements.txt`; can open a pull request | AI AutoFix suggestions and pull request security review on paid plans |
 
 ## When Aikido is the better choice

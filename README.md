@@ -1,11 +1,15 @@
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
-  <img src="docs/brand/logo-light.svg" alt="Wardori" width="320">
+  <img src="docs/brand/logo-light.svg" alt="Wardori" width="270">
 </picture>
 
 [![Release](https://img.shields.io/github/v/release/Nguyenybin2015/wardori)](https://github.com/Nguyenybin2015/wardori/releases)
 [![CI](https://github.com/Nguyenybin2015/wardori/actions/workflows/ci.yml/badge.svg)](https://github.com/Nguyenybin2015/wardori/actions/workflows/ci.yml)
 [![Licence: Apache-2.0](https://img.shields.io/github/license/Nguyenybin2015/wardori)](LICENSE)
+
+**Every scanner you would run. One list you will read.**
 
 Self-hosted application security. Wardori runs proven open source scanners,
 merges their results into one list without duplicates, ranks it by real-world
@@ -13,6 +17,8 @@ risk, and tracks it in a dashboard. No account, no API key: the command line
 works on its own, and the dashboard runs on your server.
 
 [Website and demo](https://nguyenybin2015.github.io/wardori/) | [Documentation](https://nguyenybin2015.github.io/wardori/docs/) | [Self-hosting](https://nguyenybin2015.github.io/wardori/docs/self-hosting/)
+
+</div>
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -66,6 +72,7 @@ Wardori's own limits are on the comparison pages.
 | Hosting | Your machine or server | Vendor cloud (Broker bridges private networks on Enterprise) | Self-hosted Community Edition; Pro cloud or on-premises |
 | Account / API key | None for the CLI | Required | Accounts in your instance |
 | Price | Free | Free with test limits; Team $25/developer/month (5–10 developers); Enterprise credits | Community free; Pro $100/month + $0.15 per finding |
+| SSO & risk scoring | OIDC SSO, per-project RBAC, and open EPSS/KEV/reachability 0–1000 score included | SSO/RBAC and SBOM on Enterprise; proprietary Priority Score | Community uses local accounts only; SSO, MFA, and EPSS/KEV prioritization are Pro-only |
 
 Also: [Wardori vs Aikido](docs/vs-aikido.md), a hosted code-to-cloud
 platform. Wardori has no IDE plugin, no DAST or cloud posture scanning and

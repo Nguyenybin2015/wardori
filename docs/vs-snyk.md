@@ -19,8 +19,10 @@ self-hosted edition of it.
 | Account / API key | None for the CLI; dashboard accounts are yours | Account and token required |
 | Price model | Free, Apache-2.0; you pay for your own machine | Free plan with monthly test limits (200 Open Source, 100 Code, 300 IaC, 100 Container tests); Team $25 per contributing developer per month, minimum 5 and maximum 10 developers; Enterprise is a prepaid credit subscription (1 credit = $1) drawn down per capability |
 | Scan scope | Dependencies, code (SAST), containers, IaC, secrets, licences, SBOM, by running Trivy, OSV-Scanner, Opengrep, Gitleaks and Syft | Open Source (SCA), Code (SAST), Container, IaC, plus Secrets and API/Web (DAST) on the Enterprise rate card |
-| Dashboard | Self-hosted, with OIDC single sign-on, per-project and per-environment roles, daily rescans | Hosted, with reporting, integrations and (on Enterprise) SSO and custom roles |
-| Reachability | Call graph for Go; import analysis for JS/TS and Python; combined with CVSS, EPSS and CISA KEV into a 0–1000 priority score | Documented call-graph reachability analysis that labels vulnerabilities reachable or no-path-found, feeding its risk score |
+| Dashboard & SSO | Self-hosted, with OIDC single sign-on, group sync, per-project and per-environment roles, daily rescans — all in Apache-2.0 | Hosted, with reporting and integrations; SSO, RBAC, SBOM and licence compliance are Enterprise-only |
+| Prioritisation & transparency | Explainable 0–1000 score showing exact points from CVSS, EPSS, CISA KEV, fix availability and reachability (Go call graph; JS/TS and Python imports) | Proprietary 0–1000 Priority Score and Risk Score with documented call-graph reachability |
+| CI & PR gating | Fail-closed (`exit 2` on scanner errors), `--baseline` for new findings only, base-branch `.wardori.yml` policy protection | Hosted PR checks and CLI tests; test counts are metered on Free and credit-drawn on Enterprise |
+| AI coding agents | Zero-account local `SKILL.md` for Claude Code / Cursor / Codex / Gemini CLI plus prompt-injection-escaped Markdown issue export | Snyk Studio MCP (requires Snyk account/auth and plan scan limits) |
 | Fixes | Upgrade plan, with automatic edits for npm, Go modules and pinned `requirements.txt`; can open a pull request | Fix pull requests and AI-assisted fixes, with a private vulnerability database behind them |
 | IDE / tickets | No IDE plugin, no Jira integration | IDE plugins; Jira integration on paid plans |
 
