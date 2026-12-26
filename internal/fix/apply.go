@@ -230,20 +230,26 @@ var allowedEnv = []string{
 	"GONOPROXY", "GONOSUMDB", "GOSUMDB", "GOINSECURE", "NETRC",
 }
 
+func sanitizedEnv(extraEnv []string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if slices.Contains(allowedEnv, strings.ToUpper(key)) {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:ssh")
+	env = append(env, extraEnv...)
+	return env
+}
+
 func run(ctx context.Context, dir string, extraEnv []string, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = 5 * time.Second
-	for _, kv := range os.Environ() {
-		key, _, _ := strings.Cut(kv, "=")
-		if slices.Contains(allowedEnv, strings.ToUpper(key)) {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:ssh")
-	cmd.Env = append(cmd.Env, extraEnv...)
+	cmd.Env = sanitizedEnv(extraEnv)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
