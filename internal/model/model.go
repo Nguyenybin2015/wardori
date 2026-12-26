@@ -120,6 +120,7 @@ type NoiseSummary struct {
 	Actionable   int `json:"actionable"`
 	Deduplicated int `json:"deduplicated,omitempty"`
 	Unreachable  int `json:"unreachable,omitempty"`
+	Unverified   int `json:"unverified,omitempty"`
 	LowRiskNoFix int `json:"lowRiskNoFix,omitempty"`
 	Ignored      int `json:"ignored,omitempty"`
 }

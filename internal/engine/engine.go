@@ -120,8 +120,8 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 }
 
 // computeNoiseSummary partitions all raw scanner findings into actionable vs.
-// reduced buckets (deduplicated, unreachable, low-risk/no-fix, ignored) so that
-// Actionable + Deduplicated + Unreachable + LowRiskNoFix + Ignored == Raw.
+// reduced buckets (deduplicated, unreachable, unverified, low-risk/no-fix,
+// ignored) so that the buckets sum to Raw.
 func computeNoiseSummary(raw, deduplicated int, fs []model.Finding, pol *policy.Policy) *model.NoiseSummary {
 	ns := &model.NoiseSummary{
 		Raw:          raw,
@@ -142,7 +142,7 @@ func computeNoiseSummary(raw, deduplicated int, fs []model.Finding, pol *policy.
 		case f.Kind == model.KindSCA && (f.Reachability == model.ReachNotImported || f.Reachability == model.ReachNotCalled):
 			ns.Unreachable++
 		case failOnReachableOnly && f.Kind == model.KindSCA && f.Reachability != model.ReachCalled && f.Reachability != model.ReachImported:
-			ns.Unreachable++
+			ns.Unverified++
 		case threshold != policy.FailNever && f.Severity.Rank() < threshold.Rank():
 			ns.LowRiskNoFix++
 		case (f.Kind == model.KindSCA || f.Kind == model.KindContainer) && (f.Package == nil || f.Package.FixedVersion == ""):

@@ -41,4 +41,18 @@ func TestNoiseReductionSummary(t *testing.T) {
 	if !strings.Contains(mdOut, "**Noise reduction:** "+want) {
 		t.Errorf("markdown PR comment missing noise reduction summary:\n%s", mdOut)
 	}
+
+	// Verify unverified reachability bucket is rendered and sums cleanly.
+	nsUnverified := &model.NoiseSummary{
+		Raw:          12,
+		Actionable:   2,
+		Unreachable:  4,
+		Unverified:   3,
+		Deduplicated: 2,
+		Ignored:      1,
+	}
+	wantUnverified := "12 raw -> 2 actionable (4 unreachable, 3 unverified reachability, 2 deduplicated, 1 ignored)"
+	if got := NoiseReductionLine(nsUnverified); got != wantUnverified {
+		t.Fatalf("NoiseReductionLine(unverified) = %q, want %q", got, wantUnverified)
+	}
 }

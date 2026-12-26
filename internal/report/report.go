@@ -287,6 +287,9 @@ func NoiseReductionLine(ns *model.NoiseSummary) string {
 	if ns.Unreachable > 0 {
 		reasons = append(reasons, fmt.Sprintf("%d unreachable", ns.Unreachable))
 	}
+	if ns.Unverified > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d unverified reachability", ns.Unverified))
+	}
 	if ns.Deduplicated > 0 {
 		reasons = append(reasons, fmt.Sprintf("%d deduplicated", ns.Deduplicated))
 	}
