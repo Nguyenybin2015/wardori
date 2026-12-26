@@ -31,6 +31,12 @@ type npmProject struct {
 }
 
 func applyNPM(ctx context.Context, dir, file string, ups []Upgrade) ([]string, error) {
+	switch path.Base(file) {
+	case "pnpm-lock.yaml":
+		return applyPNPM(ctx, dir, file, ups)
+	case "yarn.lock":
+		return applyYarn(ctx, dir, file, ups)
+	}
 	base := path.Dir(file)
 	p, err := loadNPM(dir, file)
 	if err != nil {
@@ -52,10 +58,8 @@ func applyNPM(ctx context.Context, dir, file string, ups []Upgrade) ([]string, e
 
 func loadNPM(dir, file string) (*npmProject, error) {
 	base := path.Dir(file)
-	for lock := range foreignNPMLocks {
-		if exists(dir, path.Join(base, lock)) {
-			return nil, fmt.Errorf("%s would become stale", lock)
-		}
+	if stale := otherJSLock(dir, base, path.Base(file)); stale != "" {
+		return nil, fmt.Errorf("%s would become stale", stale)
 	}
 	p := &npmProject{files: map[string][]byte{}, lock: path.Base(file)}
 	for _, name := range []string{npmManifest, p.lock} {
