@@ -67,7 +67,7 @@ func writeSampleReport(t *testing.T, path string, findings []map[string]any) {
 		"target":        ".",
 		"targetType":    "directory",
 		"scanners": []map[string]any{
-			{"name": "trivy", "status": "ok"},
+			{"name": "trivy", "status": "ok", "kinds": []string{"sca", "code"}},
 		},
 		"findings": findings,
 	}
