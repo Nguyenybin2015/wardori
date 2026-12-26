@@ -8,7 +8,7 @@ These two solve different problems. **DefectDojo does not scan anything.** It
 is a vulnerability management and ASPM hub: it imports results from more than
 500 security tools you already run, deduplicates them, and gives a SecOps team
 one place to triage, track SLAs, and manage risk acceptance. **Wardori
-(`v0.4.0`) is an AI-native, fail-closed AppSec engine** — it runs Trivy,
+(`v0.4.1`) is an AI-native, fail-closed AppSec engine** — it runs Trivy,
 OSV-Scanner, Opengrep, Gitleaks, and Syft directly, deduplicates and scores
 findings, plugs into AI coding agents over local stdio MCP (7 tools including
 `wardori_verify`), verifies auto-fixes with automatic rollback, and includes a
@@ -17,7 +17,7 @@ honest comparison is "developer-and-agent-first fail-closed scanner + minimal
 dashboard" against "SecOps findings warehouse for scanners you bring", and the
 two can complement each other.
 
-| | Wardori (`v0.4.0`) | DefectDojo |
+| | Wardori (`v0.4.1`) | DefectDojo |
 |---|---|---|
 | What it is | AI-native, fail-closed scanner + minimal governance dashboard; Apache-2.0 | Vulnerability management/ASPM hub; imports other tools' results. Community Edition is open source (BSD-3-Clause), Pro is commercial |
 | Hosting | Self-hosted CLI, zero-DB `wardori serve --local`, or Docker Compose + PostgreSQL | Community Edition self-hosted; Pro as cloud or on-premises |

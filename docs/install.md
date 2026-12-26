@@ -77,7 +77,7 @@ To scan without a network: scan once online, run `wardori tools update-db .`, th
 
 Release archives and the container image are built by the release workflow in this repository and covered by a
 build provenance attestation; the image is also signed with Cosign (keyless, through Sigstore). Replace
-`v0.4.0` below with the version you downloaded.
+`v0.4.1` below with the version you downloaded.
 
 The image, with Cosign:
 
@@ -85,13 +85,13 @@ The image, with Cosign:
 cosign verify \
   --certificate-identity-regexp '^https://github\.com/Nguyenybin2015/wardori/\.github/workflows/release\.yml@refs/tags/v.*$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/nguyenybin2015/wardori:v0.4.0
+  ghcr.io/nguyenybin2015/wardori:v0.4.1
 ```
 
 The image, with the GitHub CLI:
 
 ```bash
-gh attestation verify oci://ghcr.io/nguyenybin2015/wardori:v0.4.0 --repo Nguyenybin2015/wardori
+gh attestation verify oci://ghcr.io/nguyenybin2015/wardori:v0.4.1 --repo Nguyenybin2015/wardori
 ```
 
 A release archive you downloaded from the releases page, with the GitHub CLI, and against `checksums.txt`

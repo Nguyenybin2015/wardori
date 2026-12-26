@@ -32,7 +32,7 @@ The action also writes a SARIF file; its path is the output `sarif`, which is se
 
 ## Policy gating options (`.wardori.yml`)
 
-In `v0.4.0`, `.wardori.yml` supports tighter noise-control and verification rules directly in version control:
+Since `v0.4.0`, `.wardori.yml` supports tighter noise-control and verification rules directly in version control:
 
 ```yaml
 version: 1
@@ -50,7 +50,7 @@ See [Configuration](configuration.md#policy-wardoriyml) for the full policy refe
 ## GitLab
 
 Copy [`deploy/gitlab-ci.yml`](../deploy/gitlab-ci.yml) into your project, include it, and set the CI variable
-`WARDORI_IMAGE` to a pinned release image, for example `ghcr.io/nguyenybin2015/wardori:v0.4.0`. Pin a version
+`WARDORI_IMAGE` to a pinned release image, for example `ghcr.io/nguyenybin2015/wardori:v0.4.1`. Pin a version
 instead of `latest`, so a new release cannot change your pipeline by itself. Merge requests use the policy of
 the default branch.
 

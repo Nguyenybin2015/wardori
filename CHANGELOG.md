@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.4.1 - 2026-12-27
 
 ### Fixed
 - `wardori fix --apply --verify` tested npm, pnpm, yarn and Python upgrades with the versions that were already
@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 - `--deep` never marked CVE-2023-44487 (HTTP/2 rapid reset) as called: govulncheck does not report the `related`
   ids that 0.4.0 looked for. They now come from OSV-Scanner
 - The example score on the website is now the one that Wardori gives
+- 0.3.0 and 0.4.0 have no container image because the arm64 build never finished. Each platform is now built on
+  its own hardware, and a release is published only after its image
 
 ## 0.4.0 - 2026-12-27
 

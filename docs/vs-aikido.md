@@ -7,7 +7,7 @@ at the end is the source of truth.
 Aikido is a hosted, all-in-one code-to-cloud platform that goes well beyond
 code scanning: cloud posture, virtual machines, DAST, runtime protection, and
 hosted AI AutoFix sit next to SCA, SAST, secrets, and container scanning.
-Wardori (`v0.4.0`, Apache-2.0) takes the opposite, focused path: **AI-native,
+Wardori (`v0.4.1`, Apache-2.0) takes the opposite, focused path: **AI-native,
 fail-closed AppSec** that runs locally or on your own server with zero account
 or telemetry. Instead of a broad cloud platform, Wardori focuses on cutting
 scanner noise, giving local AI coding agents a verified scan-fix-verify loop
@@ -15,7 +15,7 @@ scanner noise, giving local AI coding agents a verified scan-fix-verify loop
 on scanner crashes (`exit 2`), and rolling back broken dependency upgrades
 automatically (`--verify` / `verify_cmd`).
 
-| | Wardori (`v0.4.0`) | Aikido |
+| | Wardori (`v0.4.1`) | Aikido |
 |---|---|---|
 | Hosting | Self-hosted CLI, zero-DB `wardori serve --local`, or Docker + Postgres; `--offline` scans with zero network access after DB sync | Hosted platform; local/on-prem scanning options exist on higher plans, the platform itself is hosted |
 | Account / API key | None for the CLI or local MCP; dashboard accounts are yours | Account required; repositories and cloud accounts are connected to the platform |

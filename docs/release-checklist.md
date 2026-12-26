@@ -1,8 +1,8 @@
 # Release checklist
 
-For the maintainer. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which builds the release
-archives, attests them, smoke-tests the container image, pushes it to `ghcr.io/nguyenybin2015/wardori` for
-linux/amd64 and linux/arm64, signs it with Cosign and attests its provenance. The steps below are manual and
+For the maintainer. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which smoke-tests the
+container image, pushes it to `ghcr.io/nguyenybin2015/wardori` for linux/amd64 and linux/arm64, signs it with
+Cosign and attests its provenance, then builds the release archives, attests them and publishes the release. The steps below are manual and
 cannot be automated from the workflow.
 
 ## Before tagging
@@ -33,7 +33,8 @@ cannot be automated from the workflow.
 
 ## Notes
 
-- The arm64 image is built under QEMU and the Dockerfile installs the scanners, so that part of the workflow
-  is slow. That is expected; a timeout there is not by itself a broken release.
-- If the image job fails after the archives were released (or the other way round), fix the cause and re-run
-  the failed job from the same tag. Do not move the tag.
+- Each platform's image is built on its own runner, not under QEMU: the arm64 build hung there and 0.3.0 and
+  0.4.0 have no image. CI builds both platforms on every push, so a broken image shows up before tagging.
+- The GitHub release is published only after the image is signed, so a failed image job means no release yet.
+- If a job fails for a passing reason, re-run the failed job from the same tag. If the workflow itself needs a
+  fix, release a new patch version. Do not move the tag.

@@ -6,7 +6,7 @@ change; the links at the end are the source of truth.
 Wardori and Snyk overlap on scanning dependencies, code, containers, and
 infrastructure as code. They differ on two architectural principles: **where
 the security loop runs** and **how it behaves for AI coding agents and CI**.
-Wardori (`v0.4.0`, Apache-2.0) is **AI-native and fail-closed**: it runs
+Wardori (`v0.4.1`, Apache-2.0) is **AI-native and fail-closed**: it runs
 entirely on your machine or server with no account, API key, or scan quota,
 gives coding agents 7 local stdio MCP tools (including `wardori_verify`) plus
 `--format agent` and `wardori hook install`, fails closed (`exit 2`) whenever a
@@ -16,7 +16,7 @@ an account, authenticate with a token, and scan under metered test or credit
 limits (Snyk Broker bridges private networks on Enterprise plans, but is not a
 self-hosted edition).
 
-| | Wardori (`v0.4.0`) | Snyk |
+| | Wardori (`v0.4.1`) | Snyk |
 |---|---|---|
 | Hosting | Self-hosted CLI, zero-DB `wardori serve --local`, or Docker + Postgres; `--offline` stops all external lookups | Hosted platform; Broker for private-network access on Enterprise plans |
 | Account / API key | None for the CLI or local MCP; dashboard accounts are yours | Account and token required |
