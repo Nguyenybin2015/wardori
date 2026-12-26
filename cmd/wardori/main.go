@@ -47,7 +47,7 @@ func rootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 	c.AddCommand(scanCmd(), containerCmd(), sbomCmd(), fixCmd(), diffCmd(), commentCmd(),
-		initCmd(), toolsCmd(), serveCmd(), userCmd(), licensesCmd(), mcpCmd())
+		initCmd(), toolsCmd(), serveCmd(), userCmd(), licensesCmd(), mcpCmd(), updateCmd())
 	return c
 }
 
