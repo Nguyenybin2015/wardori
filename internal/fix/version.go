@@ -18,8 +18,8 @@ type version struct {
 	sem string // "v" + semver
 	pep *pepVersion
 
-	epoch, major, minor int
-	pre                 bool
+	epoch, major, minor, patch int
+	pre                        bool
 }
 
 var (
@@ -44,12 +44,17 @@ func parseVersion(ecosystem, s string) (version, bool) {
 		parts := strings.SplitN(s, ".", 3)
 		major, err1 := strconv.Atoi(parts[0])
 		minor, err2 := strconv.Atoi(parts[1])
-		if err1 != nil || err2 != nil {
+		patchStr := parts[2]
+		if i := strings.IndexAny(patchStr, "-+"); i >= 0 {
+			patchStr = patchStr[:i]
+		}
+		patch, err3 := strconv.Atoi(patchStr)
+		if err1 != nil || err2 != nil || err3 != nil {
 			return version{}, false
 		}
 		// A Go pseudo-version is the normal way to name an untagged release.
 		pre := semver.Prerelease(sem) != "" && !(ecosystem == "go" && module.IsPseudoVersion(sem))
-		return version{raw: s, sem: sem, major: major, minor: minor, pre: pre}, true
+		return version{raw: s, sem: sem, major: major, minor: minor, patch: patch, pre: pre}, true
 	case "pypi":
 		return parsePEP440(s)
 	default:

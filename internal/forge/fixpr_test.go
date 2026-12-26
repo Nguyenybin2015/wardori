@@ -104,7 +104,7 @@ func TestOpenFixPR(t *testing.T) {
 		t.Errorf("temporary files left: %v", left)
 	}
 
-	branch := branchName(plan)
+	branch := branchName("main", plan)
 	if got := api.bodies[0]; got["head"] != branch || got["base"] != "main" || got["title"] != "fix(deps): upgrade django to 3.2.13" ||
 		!strings.Contains(got["body"].(string), "- flask 1.0 -> 1.1") {
 		t.Errorf("PR %v", got)
@@ -162,10 +162,10 @@ func TestOpenFixPRErrors(t *testing.T) {
 
 func TestBranchNameIgnoresOrder(t *testing.T) {
 	a, b := pin("a", "1", "2"), pin("b", "1", "2")
-	if branchName(fix.Plan{Upgrades: []fix.Upgrade{a, b}}) != branchName(fix.Plan{Upgrades: []fix.Upgrade{b, a}}) {
+	if branchName("main", fix.Plan{Upgrades: []fix.Upgrade{a, b}}) != branchName("main", fix.Plan{Upgrades: []fix.Upgrade{b, a}}) {
 		t.Error("order matters")
 	}
-	if branchName(fix.Plan{Upgrades: []fix.Upgrade{a}}) == branchName(fix.Plan{Upgrades: []fix.Upgrade{b}}) {
+	if branchName("main", fix.Plan{Upgrades: []fix.Upgrade{a}}) == branchName("main", fix.Plan{Upgrades: []fix.Upgrade{b}}) {
 		t.Error("collision")
 	}
 }
@@ -193,7 +193,7 @@ func TestGitAuthentication(t *testing.T) {
 	gitOut(t, work, "config", "http."+srv.URL+"/.extraHeader", "Authorization: Basic c3RhbGU=")
 	g := &git{dir: work}
 	g.authenticate(remote, repo, token)
-	_, err = g.run(context.Background(), "ls-remote", remote)
+	_, err = g.runNetwork(context.Background(), "ls-remote", remote)
 	if err == nil {
 		t.Fatal("redirect was followed")
 	}
@@ -201,7 +201,7 @@ func TestGitAuthentication(t *testing.T) {
 	if len(got) != 1 || got[0] != "Basic "+basic {
 		t.Errorf("sent %q", got)
 	}
-	_, _ = g.run(context.Background(), "ls-remote", other.URL+"/own/r.git")
+	_, _ = g.runNetwork(context.Background(), "ls-remote", other.URL+"/own/r.git")
 	if len(elsewhere) != 0 {
 		t.Errorf("token sent to another host: %q", elsewhere)
 	}
@@ -209,7 +209,7 @@ func TestGitAuthentication(t *testing.T) {
 	for _, remote := range []string{"git@github.com:o/r", "http://github.com/o/r", "ssh://git@github.com/o/r"} {
 		g := &git{}
 		g.authenticate(remote, Repo{Provider: GitHub, Host: "github.com"}, token)
-		if len(g.config) != 0 {
+		if len(g.authConfig) != 0 {
 			t.Errorf("%s: token configured", remote)
 		}
 	}

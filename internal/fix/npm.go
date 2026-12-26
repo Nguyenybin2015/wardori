@@ -195,11 +195,22 @@ func (p *npmProject) install(ctx context.Context, stage string, lockVersion int,
 	after := lock.versions()
 	var left []Upgrade
 	for _, u := range ups {
+		from, okFrom := parseVersion("npm", u.From)
 		to, _ := parseVersion("npm", u.To)
 		for v := range after[u.Name] {
 			got, ok := parseVersion("npm", v)
 			// Other versions that were there before have upgrades of their own.
-			if v == u.From || (!before[u.Name][v] && (!ok || got.compare(to) < 0)) {
+			// In a multi-version batch, ignore a new version only when it is
+			// older than current.From and belongs to another upgrade's release
+			// line for the same package.
+			if v == u.From {
+				left = append(left, u)
+				break
+			}
+			if !before[u.Name][v] && (!ok || got.compare(to) < 0) {
+				if ok && okFrom && got.compare(from) < 0 && explainedByBatch(ups, u, from, got) {
+					continue
+				}
 				left = append(left, u)
 				break
 			}
@@ -208,36 +219,153 @@ func (p *npmProject) install(ctx context.Context, stage string, lockVersion int,
 	return left, nil
 }
 
+func explainedByBatch(ups []Upgrade, current Upgrade, currentFrom, got version) bool {
+	for _, other := range ups {
+		if other.Name != current.Name || other.From == current.From {
+			continue
+		}
+		otherTo, ok := parseVersion("npm", other.To)
+		if ok && got.compare(otherTo) >= 0 && !otherTo.breaking("npm", got) && (!otherTo.sameMajor(currentFrom) || got.sameMinor(otherTo)) {
+			return true
+		}
+	}
+	return false
+}
+
 var (
 	npmRangeRE  = regexp.MustCompile(`^(\^|~|>=|=|v)?\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$`)
 	npmXRangeRE = regexp.MustCompile(`^[\^~]?(\d+)(?:\.(\d+|[xX*]))?(?:\.[xX*])?$`)
 )
 
+type npmRangeKind int
+
+const (
+	npmRangeExact npmRangeKind = iota
+	npmRangeTilde
+	npmRangeCaret
+	npmRangeGTE
+	npmRangeWildcard
+	npmRangeXMajor
+	npmRangeXMinor
+	npmRangeCaretMinor
+)
+
+type npmRange struct {
+	kind         npmRangeKind
+	prefix       string
+	base         version
+	hasBase      bool
+	baseStr      string
+	major, minor int
+}
+
+func parseNPMRange(rng string) (npmRange, bool) {
+	rng = strings.TrimSpace(rng)
+	if m := npmRangeRE.FindStringSubmatch(rng); m != nil {
+		base, ok := parseVersion("npm", m[2])
+		if !ok {
+			return npmRange{}, false
+		}
+		kind := npmRangeExact
+		switch m[1] {
+		case "^":
+			kind = npmRangeCaret
+		case "~":
+			kind = npmRangeTilde
+		case ">=":
+			kind = npmRangeGTE
+		}
+		return npmRange{kind: kind, prefix: m[1], base: base, hasBase: true, baseStr: m[2]}, true
+	}
+	if rng == "" || rng == "*" {
+		return npmRange{kind: npmRangeWildcard}, true
+	}
+	if m := npmXRangeRE.FindStringSubmatch(rng); m != nil {
+		maj, err := strconv.Atoi(m[1])
+		if err != nil {
+			return npmRange{}, false
+		}
+		if minVal, err := strconv.Atoi(m[2]); err == nil {
+			if rng[0] == '^' {
+				return npmRange{kind: npmRangeCaretMinor, major: maj, minor: minVal, baseStr: m[1] + ".0.0"}, true
+			}
+			return npmRange{kind: npmRangeXMinor, major: maj, minor: minVal, baseStr: m[1] + "." + m[2] + ".0"}, true
+		}
+		return npmRange{kind: npmRangeXMajor, major: maj, baseStr: m[1] + ".0.0"}, true
+	}
+	return npmRange{}, false
+}
+
+func (r npmRange) bump(to string) string {
+	switch r.kind {
+	case npmRangeWildcard, npmRangeGTE:
+		return ">=" + to
+	case npmRangeXMinor:
+		return "~" + to
+	case npmRangeXMajor, npmRangeCaretMinor:
+		return "^" + to
+	default:
+		return r.prefix + to
+	}
+}
+
+func (r npmRange) matches(v version) bool {
+	preOK := !v.pre || (r.hasBase && r.base.pre && v.major == r.base.major && v.minor == r.base.minor && v.patch == r.base.patch)
+	switch r.kind {
+	case npmRangeExact:
+		return v.compare(r.base) == 0
+	case npmRangeTilde:
+		return preOK && v.compare(r.base) >= 0 && v.major == r.base.major && v.minor == r.base.minor
+	case npmRangeCaret:
+		if !preOK || v.compare(r.base) < 0 {
+			return false
+		}
+		if r.base.major > 0 {
+			return v.major == r.base.major
+		}
+		if r.base.minor > 0 {
+			return v.major == 0 && v.minor == r.base.minor
+		}
+		return v.major == 0 && v.minor == 0 && v.patch == r.base.patch
+	case npmRangeGTE:
+		return preOK && v.compare(r.base) >= 0
+	case npmRangeWildcard:
+		return !v.pre
+	case npmRangeXMajor:
+		return !v.pre && v.major == r.major
+	case npmRangeXMinor:
+		return !v.pre && v.major == r.major && v.minor == r.minor
+	case npmRangeCaretMinor:
+		if v.pre || v.major != r.major {
+			return false
+		}
+		if r.major == 0 {
+			return v.minor == r.minor
+		}
+		return v.minor >= r.minor
+	}
+	return false
+}
+
 // bumpRange rewrites a declared range so that its lowest version is to. ok is
 // false for ranges that cannot be rewritten safely; base is the lowest version
 // the old range allowed, if it names one.
 func bumpRange(rng, to string) (bumped, base string, ok bool) {
-	rng = strings.TrimSpace(rng)
-	if m := npmRangeRE.FindStringSubmatch(rng); m != nil {
-		return m[1] + to, m[2], true
+	r, ok := parseNPMRange(rng)
+	if !ok {
+		return "", "", false
 	}
-	if rng == "" || rng == "*" {
-		return ">=" + to, "", true
-	}
-	if m := npmXRangeRE.FindStringSubmatch(rng); m != nil {
-		if _, err := strconv.Atoi(m[2]); err == nil && rng[0] != '^' {
-			return "~" + to, m[1] + "." + m[2] + ".0", true
-		}
-		return "^" + to, m[1] + ".0.0", true
-	}
-	return "", "", false
+	return r.bump(to), r.baseStr, true
 }
 
 // editDirect rewrites the declaration of u in every manifest that has one. It
 // returns false if none does, or if those declarations are about another copy.
 // Scanners do not always know what is direct, so u.Direct is only a hint.
 func (p *npmProject) editDirect(u Upgrade) (edited bool, err error) {
-	from, _ := parseVersion("npm", u.From)
+	from, okFrom := parseVersion("npm", u.From)
+	if !okFrom {
+		return false, fmt.Errorf("bad version %q", u.From)
+	}
 	for _, name := range slices.Sorted(maps.Keys(p.files)) {
 		if path.Base(name) != npmManifest {
 			continue
@@ -250,17 +378,17 @@ func (p *npmProject) editDirect(u Upgrade) (edited bool, err error) {
 			if !ok {
 				continue
 			}
-			bumped, base, ok := bumpRange(rng, u.To)
+			r, ok := parseNPMRange(rng)
 			if !ok && !u.Direct {
 				continue
 			}
 			if !ok {
 				return false, fmt.Errorf("%s: cannot rewrite the range %q of %s", name, rng, u.Name)
 			}
-			if b, ok := parseVersion("npm", base); ok && (b.compare(from) > 0 || (b.major != from.major && !strings.HasPrefix(rng, ">="))) {
+			if !r.matches(from) {
 				continue
 			}
-			if p.files[name], err = setNested(p.files[name], section, u.Name, bumped); err != nil {
+			if p.files[name], err = setNested(p.files[name], section, u.Name, r.bump(u.To)); err != nil {
 				return false, fmt.Errorf("%s: %w", name, err)
 			}
 			edited = true
@@ -296,9 +424,15 @@ func (p *npmProject) addOverride(u Upgrade, only bool) error {
 	}
 	// npm rejects an override that differs from the range of a direct
 	// dependency; "$name" refers to that range.
-	for _, section := range npmSections {
-		if rng, ok, err := nestedString(data, section, u.Name); err == nil && ok && strings.HasSuffix(rng, u.To) {
-			value = "$" + u.Name
+	if to, okTo := parseVersion("npm", u.To); okTo {
+		for _, section := range npmSections {
+			rng, ok, err := nestedString(data, section, u.Name)
+			if err != nil || !ok {
+				continue
+			}
+			if r, ok := parseNPMRange(rng); ok && r.hasBase && r.base.compare(to) == 0 && (r.kind != npmRangeGTE || only) {
+				value = "$" + u.Name
+			}
 		}
 	}
 	root, err := parseObject(data, 0, len(data))

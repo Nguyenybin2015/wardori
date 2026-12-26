@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,12 +79,57 @@ func statusOf(err error) int {
 	return 0
 }
 
+type scrubbedError struct {
+	msg   string
+	cause error
+}
+
+func (e *scrubbedError) Error() string { return e.msg }
+func (e *scrubbedError) Unwrap() error { return e.cause }
+
+func (c *Client) scrub(s string) string {
+	if c.token == "" {
+		return s
+	}
+	forms := []string{
+		c.token,
+		url.QueryEscape(c.token),
+		url.PathEscape(c.token),
+		base64.StdEncoding.EncodeToString([]byte(c.token)),
+		base64.StdEncoding.EncodeToString([]byte("x-access-token:" + c.token)),
+		base64.StdEncoding.EncodeToString([]byte("oauth2:" + c.token)),
+	}
+	for _, f := range forms {
+		if f != "" {
+			s = strings.ReplaceAll(s, f, "***")
+		}
+	}
+	return s
+}
+
 // do sends in as JSON and decodes the answer into out; both may be nil.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, in, out any) (err error) {
 	defer func() {
-		if err != nil {
-			err = fmt.Errorf("%s: %s %s: %w", c.repo.Provider, method, path, err)
+		if err == nil {
+			return
 		}
+		if ae, ok := errors.AsType[*apiError](err); ok {
+			ae.message = c.scrub(ae.message)
+			err = fmt.Errorf("%s: %s %s: %w", c.repo.Provider, method, path, ae)
+			return
+		}
+		if cleaned := c.scrub(err.Error()); cleaned != err.Error() {
+			var cause error
+			switch {
+			case errors.Is(err, context.Canceled):
+				cause = context.Canceled
+			case errors.Is(err, context.DeadlineExceeded):
+				cause = context.DeadlineExceeded
+			}
+			err = fmt.Errorf("%s: %s %s: %w", c.repo.Provider, method, path, &scrubbedError{msg: cleaned, cause: cause})
+			return
+		}
+		err = fmt.Errorf("%s: %s %s: %w", c.repo.Provider, method, path, err)
 	}()
 	var body io.Reader
 	if in != nil {
@@ -150,7 +196,7 @@ func (c *Client) errorMessage(data []byte) string {
 		}
 		msg = cmp.Or(strings.Join(parts, " "), msg)
 	}
-	return truncate(strings.ReplaceAll(msg, c.token, "***"), 500)
+	return truncate(c.scrub(msg), 500)
 }
 
 // truncate cuts s to at most n bytes without splitting a character.
@@ -173,9 +219,9 @@ func (c *Client) repoPath(format string, args ...any) string {
 }
 
 // CreatePR opens a pull or merge request. If one is already open for the head
-// branch its URL is returned instead.
+// and base branches its URL is returned instead.
 func (c *Client) CreatePR(ctx context.Context, pr PR) (string, error) {
-	if existing, err := c.findPR(ctx, pr.Head); err != nil || existing != "" {
+	if existing, err := c.findPR(ctx, pr.Head, pr.Base); err != nil || existing != "" {
 		return existing, err
 	}
 	var created struct {
@@ -193,7 +239,7 @@ func (c *Client) CreatePR(ctx context.Context, pr PR) (string, error) {
 	}
 	if s := statusOf(err); s == http.StatusConflict || s == http.StatusUnprocessableEntity {
 		// Somebody else may have opened it in the meantime.
-		if existing, findErr := c.findPR(ctx, pr.Head); findErr == nil && existing != "" {
+		if existing, findErr := c.findPR(ctx, pr.Head, pr.Base); findErr == nil && existing != "" {
 			return existing, nil
 		}
 	}
@@ -203,33 +249,43 @@ func (c *Client) CreatePR(ctx context.Context, pr PR) (string, error) {
 	return cmp.Or(created.HTMLURL, created.WebURL), nil
 }
 
-func (c *Client) findPR(ctx context.Context, head string) (string, error) {
+func (c *Client) findPR(ctx context.Context, head, base string) (string, error) {
 	if c.repo.Provider == GitHub {
 		var prs []struct {
 			HTMLURL string `json:"html_url"`
 			Head    struct {
 				Ref string `json:"ref"`
 			} `json:"head"`
+			Base struct {
+				Ref string `json:"ref"`
+			} `json:"base"`
 		}
-		err := c.do(ctx, http.MethodGet, c.repoPath("/pulls"),
-			url.Values{"state": {"open"}, "head": {c.repo.Owner + ":" + head}}, nil, &prs)
+		q := url.Values{"state": {"open"}, "head": {c.repo.Owner + ":" + head}}
+		if base != "" {
+			q.Set("base", base)
+		}
+		err := c.do(ctx, http.MethodGet, c.repoPath("/pulls"), q, nil, &prs)
 		for _, pr := range prs {
-			if pr.Head.Ref == head {
+			if pr.Head.Ref == head && (base == "" || pr.Base.Ref == base) {
 				return pr.HTMLURL, err
 			}
 		}
 		return "", err
 	}
 	var mrs []struct {
-		WebURL string `json:"web_url"`
-		Branch string `json:"source_branch"`
-		Source int64  `json:"source_project_id"`
-		Target int64  `json:"target_project_id"`
+		WebURL       string `json:"web_url"`
+		Branch       string `json:"source_branch"`
+		TargetBranch string `json:"target_branch"`
+		Source       int64  `json:"source_project_id"`
+		Target       int64  `json:"target_project_id"`
 	}
-	err := c.do(ctx, http.MethodGet, c.repoPath("/merge_requests"),
-		url.Values{"state": {"opened"}, "source_branch": {head}, "per_page": {fmt.Sprint(pageSize)}}, nil, &mrs)
+	q := url.Values{"state": {"opened"}, "source_branch": {head}, "per_page": {fmt.Sprint(pageSize)}}
+	if base != "" {
+		q.Set("target_branch", base)
+	}
+	err := c.do(ctx, http.MethodGet, c.repoPath("/merge_requests"), q, nil, &mrs)
 	for _, mr := range mrs {
-		if mr.Branch == head && mr.Source == mr.Target { // not a fork's branch
+		if mr.Branch == head && mr.Source == mr.Target && (base == "" || mr.TargetBranch == base) { // not a fork's branch
 			return mr.WebURL, err
 		}
 	}

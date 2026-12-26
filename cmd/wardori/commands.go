@@ -96,9 +96,17 @@ func fixCmd() *cobra.Command {
 				return nil
 			}
 			if pr {
-				token := forgeToken()
-				if token == "" {
-					return errors.New("--pr needs GITHUB_TOKEN or GITLAB_TOKEN")
+				remote := git(ctx, dir, "config", "--get", "remote.origin.url")
+				if remote == "" {
+					return errors.New("no remote named origin")
+				}
+				parsed, err := forge.ParseRemote(remote)
+				if err != nil {
+					return err
+				}
+				token, err := forgeToken(parsed)
+				if err != nil {
+					return err
 				}
 				if base == "" {
 					if base = gitInfo(ctx, dir).branch; base == "" {
@@ -169,24 +177,54 @@ func printPlan(c *cobra.Command, p fix.Plan) {
 	}
 }
 
+func cleanInline(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r == '\r' || r == '\n' || r == '\t':
+			b.WriteByte(' ')
+		case r < 0x20 || r == 0x7f:
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func prBody(p fix.Plan) string {
-	esc := strings.NewReplacer("|", "\\|", "\n", " ", "`", "", "@", "@\u200b", "<", "&lt;")
+	esc := strings.NewReplacer("\\", "\\\\", "|", "\\|", "`", "", "@", "@\u200b", "#", "#\u200b", "[", "\\[", "]", "\\]", "!", "\\!", "<", "&lt;", ">", "&gt;")
+	clean := func(s string) string { return esc.Replace(cleanInline(s)) }
 	var b strings.Builder
 	b.WriteString("Upgrades vulnerable dependencies to the lowest version that fixes every issue found in the current one. The new version is not scanned here.\n\n| Package | From | To | Fixes |\n|---|---|---|---|\n")
 	for _, u := range p.Upgrades {
-		fmt.Fprintf(&b, "| `%s` | `%s` | `%s` | %s |\n", esc.Replace(u.Name), esc.Replace(u.From), esc.Replace(u.To), esc.Replace(strings.Join(u.Fixes, ", ")))
+		fixes := make([]string, len(u.Fixes))
+		for i, f := range u.Fixes {
+			fixes[i] = clean(f)
+		}
+		fmt.Fprintf(&b, "| `%s` | `%s` | `%s` | %s |\n", clean(u.Name), clean(u.From), clean(u.To), strings.Join(fixes, ", "))
 	}
 	b.WriteString("\nRun your tests before merging: Wardori does not know how your code uses these packages.\n")
 	return b.String()
 }
 
-func forgeToken() string {
-	for _, k := range []string{"GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN"} {
-		if v := os.Getenv(k); v != "" {
-			return v
+func forgeToken(repo forge.Repo) (string, error) {
+	switch repo.Provider {
+	case forge.GitHub:
+		for _, k := range []string{"GITHUB_TOKEN", "GH_TOKEN"} {
+			if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+				return v, nil
+			}
 		}
+		return "", errors.New("GitHub access needs GITHUB_TOKEN or GH_TOKEN")
+	case forge.GitLab:
+		if v := strings.TrimSpace(os.Getenv("GITLAB_TOKEN")); v != "" {
+			return v, nil
+		}
+		return "", errors.New("GitLab access needs GITLAB_TOKEN")
+	default:
+		return "", fmt.Errorf("cannot tell whether %s runs GitHub or GitLab; set WARDORI_FORGE=github or gitlab", repo.Host)
 	}
-	return ""
 }
 
 func diffCmd() *cobra.Command {
@@ -248,13 +286,20 @@ func commentCmd() *cobra.Command {
 				r.Findings = added
 			}
 			if repo == "" {
-				repo = git(c.Context(), ".", "remote", "get-url", "origin")
+				repo = git(c.Context(), ".", "config", "--get", "remote.origin.url")
+				if repo == "" {
+					repo = git(c.Context(), ".", "remote", "get-url", "origin")
+				}
 			}
 			parsed, err := forge.ParseRemote(repo)
 			if err != nil {
 				return err
 			}
-			client, err := forge.New(parsed, forgeToken())
+			token, err := forgeToken(parsed)
+			if err != nil {
+				return err
+			}
+			client, err := forge.New(parsed, token)
 			if err != nil {
 				return err
 			}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 )
 
@@ -22,6 +23,9 @@ type object struct {
 
 func parseObject(data []byte, start, end int) (object, error) {
 	o := object{start: start, end: end}
+	if start < 0 || end < start || end > len(data) {
+		return o, errors.New("invalid JSON bounds")
+	}
 	dec := json.NewDecoder(bytes.NewReader(data[start:end]))
 	if t, err := dec.Token(); err != nil {
 		return o, err
@@ -29,20 +33,41 @@ func parseObject(data []byte, start, end int) (object, error) {
 		return o, errors.New("expected a JSON object")
 	}
 	body := start + int(dec.InputOffset())
+	if body > end {
+		return o, io.ErrUnexpectedEOF
+	}
 	o.sep = string(data[body : body+leadingSpace(data[body:end])])
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
 			return o, err
 		}
+		k, ok := key.(string)
+		if !ok {
+			return o, errors.New("expected a JSON object key")
+		}
 		pos := start + int(dec.InputOffset())
-		pos += leadingSpace(data[pos:end]) + 1 // the colon
+		if pos > end {
+			return o, io.ErrUnexpectedEOF
+		}
+		pos += leadingSpace(data[pos:end])
+		if pos >= end {
+			return o, io.ErrUnexpectedEOF
+		}
+		if data[pos] != ':' {
+			return o, errors.New("expected ':' after JSON object key")
+		}
+		pos++
 		pos += leadingSpace(data[pos:end])
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
 			return o, err
 		}
-		o.members = append(o.members, member{key.(string), pos, start + int(dec.InputOffset())})
+		valEnd := start + int(dec.InputOffset())
+		if valEnd < pos || valEnd > end {
+			return o, io.ErrUnexpectedEOF
+		}
+		o.members = append(o.members, member{k, pos, valEnd})
 	}
 	if _, err := dec.Token(); err != nil {
 		return o, err

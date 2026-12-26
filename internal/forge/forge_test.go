@@ -26,11 +26,11 @@ func TestParseRemote(t *testing.T) {
 		"https://user:s3cret@github.com/o/my.repo":         {GitHub, "github.com", "o", "my.repo"},
 		"git@github.com:o/r.git":                           {GitHub, "github.com", "o", "r"},
 		"ssh://git@ssh.github.com:443/o/r.git":             {GitHub, "github.com", "o", "r"},
-		"https://github.example.com/o/r":                   {GitHub, "github.example.com", "o", "r"},
+		"https://github.example.com/o/r":                   {"", "github.example.com", "o", "r"},
 		"https://acme.ghe.com/o/r":                         {GitHub, "acme.ghe.com", "o", "r"},
 		"git@gitlab.com:g/sub/deep/r.git":                  {GitLab, "gitlab.com", "g/sub/deep", "r"},
-		"https://oauth2:t@gitlab.example.com:8443/g/sub/r": {GitLab, "gitlab.example.com:8443", "g/sub", "r"},
-		"ssh://git@gitlab.example.com:2222/g/r.git":        {GitLab, "gitlab.example.com", "g", "r"},
+		"https://oauth2:t@gitlab.example.com:8443/g/sub/r": {"", "gitlab.example.com:8443", "g/sub", "r"},
+		"ssh://git@gitlab.example.com:2222/g/r.git":        {"", "gitlab.example.com", "g", "r"},
 		"https://git.example.com:443/o/r.git":              {"", "git.example.com", "o", "r"},
 	} {
 		if got, err := ParseRemote(in); err != nil || got != want {
@@ -159,14 +159,14 @@ func TestCreatePR(t *testing.T) {
 	}{
 		GitHub: {
 			"POST /repos/own/r/pulls",
-			map[string]any{"html_url": "https://old", "head": map[string]any{"ref": "h"}},
-			map[string]any{"html_url": "https://other", "head": map[string]any{"ref": "x"}},
+			map[string]any{"html_url": "https://old", "head": map[string]any{"ref": "h"}, "base": map[string]any{"ref": "main"}},
+			map[string]any{"html_url": "https://other", "head": map[string]any{"ref": "x"}, "base": map[string]any{"ref": "main"}},
 			map[string]any{"title": "T", "body": "B", "head": "h", "base": "main"},
 		},
 		GitLab: {
 			"POST /projects/own%2Fr/merge_requests",
-			map[string]any{"web_url": "https://old", "source_branch": "h", "source_project_id": 1, "target_project_id": 1},
-			map[string]any{"web_url": "https://fork", "source_branch": "h", "source_project_id": 2, "target_project_id": 1},
+			map[string]any{"web_url": "https://old", "source_branch": "h", "target_branch": "main", "source_project_id": 1, "target_project_id": 1},
+			map[string]any{"web_url": "https://fork", "source_branch": "h", "target_branch": "main", "source_project_id": 2, "target_project_id": 1},
 			map[string]any{"title": "T", "description": "B", "source_branch": "h", "target_branch": "main", "remove_source_branch": true},
 		},
 	} {

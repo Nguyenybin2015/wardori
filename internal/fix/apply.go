@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,23 +148,71 @@ func exists(dir, file string) bool {
 	return err == nil
 }
 
-// writeFiles replaces existing files. If one write fails all are put back.
+// writeFileAtomic replaces dst via a same-directory temporary file, preserving mode.
+func writeFileAtomic(dst string, data []byte, mode fs.FileMode) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".wardori-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer func() {
+		if err != nil {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err = tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err = tmp.Chmod(mode.Perm()); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err = tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, dst)
+}
+
+// writeFiles replaces existing files atomically while preserving file modes. If
+// one write fails all previously written files are put back.
 func writeFiles(dir string, before, after map[string][]byte) (changed []string, err error) {
-	for file, data := range after {
+	type writtenFile struct {
+		file string
+		path string
+		mode fs.FileMode
+	}
+	var written []writtenFile
+	for _, file := range slices.Sorted(maps.Keys(after)) {
+		data := after[file]
 		if bytes.Equal(before[file], data) {
 			continue
 		}
 		p, err := resolvePath(dir, file)
+		var mode fs.FileMode
 		if err == nil {
-			changed = append(changed, file)
-			err = os.WriteFile(p, data, 0o644)
+			var info fs.FileInfo
+			info, err = os.Lstat(p)
+			if err == nil && !info.Mode().IsRegular() {
+				err = fmt.Errorf("%q is not a regular file", file)
+			}
+			if err == nil {
+				mode = info.Mode().Perm()
+				err = writeFileAtomic(p, data, mode)
+			}
 		}
 		if err != nil {
-			for _, file := range changed {
-				err = errors.Join(err, os.WriteFile(filepath.Join(dir, filepath.FromSlash(file)), before[file], 0o644))
+			for _, wf := range written {
+				err = errors.Join(err, writeFileAtomic(wf.path, before[wf.file], wf.mode))
 			}
 			return nil, err
 		}
+		written = append(written, writtenFile{file: file, path: p, mode: mode})
+		changed = append(changed, file)
 	}
 	return changed, nil
 }

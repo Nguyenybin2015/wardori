@@ -28,6 +28,11 @@ func applyGo(ctx context.Context, dir, file string, ups []Upgrade) (changed []st
 	if err != nil {
 		return nil, err
 	}
+	modInfo, err := os.Lstat(modPath)
+	if err != nil {
+		return nil, err
+	}
+	modMode := modInfo.Mode().Perm()
 	oldMod, err := readFile(dir, file)
 	if err != nil {
 		return nil, err
@@ -37,21 +42,44 @@ func applyGo(ctx context.Context, dir, file string, ups []Upgrade) (changed []st
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
+	sumMode := fs.FileMode(0o644)
+	if hadSum {
+		if sumInfo, statErr := os.Lstat(filepath.Join(filepath.Dir(modPath), "go.sum")); statErr == nil {
+			sumMode = sumInfo.Mode().Perm()
+		}
+	}
 	mod, err := modfile.Parse(file, oldMod, nil)
 	if err != nil {
 		return nil, err
 	}
 
+	required := make(map[string]version, len(mod.Require))
+	for _, req := range mod.Require {
+		if v, ok := parseVersion("go", req.Mod.Version); ok {
+			if prev, exists := required[req.Mod.Path]; !exists || v.compare(prev) > 0 {
+				required[req.Mod.Path] = v
+			}
+		}
+	}
+
 	args := []string{"get"}
 	for _, u := range ups {
 		for _, r := range mod.Replace {
-			if r.Old.Path == u.Name {
+			if r.Old.Path == u.Name || r.New.Path == u.Name {
 				return nil, fmt.Errorf("%s has a replace directive", u.Name)
 			}
 		}
 		query, ok := goQuery(u)
 		if !ok {
 			return nil, fmt.Errorf("invalid module %q", u.Name)
+		}
+		cur, ok := required[u.Name]
+		if !ok {
+			return nil, fmt.Errorf("%s is not required in %s", u.Name, file)
+		}
+		to, ok := parseVersion("go", u.To)
+		if !ok || cur.compare(to) >= 0 {
+			return nil, fmt.Errorf("%s is already at %s (>= %s)", u.Name, cur.sem, u.To)
 		}
 		args = append(args, query)
 	}
@@ -63,9 +91,9 @@ func applyGo(ctx context.Context, dir, file string, ups []Upgrade) (changed []st
 			return
 		}
 		changed = nil
-		err = errors.Join(err, os.WriteFile(modPath, oldMod, 0o644))
+		err = errors.Join(err, writeFileAtomic(modPath, oldMod, modMode))
 		if hadSum {
-			err = errors.Join(err, os.WriteFile(sumPath, oldSum, 0o644))
+			err = errors.Join(err, writeFileAtomic(sumPath, oldSum, sumMode))
 		} else if rmErr := os.Remove(sumPath); !errors.Is(rmErr, fs.ErrNotExist) {
 			err = errors.Join(err, rmErr)
 		}
@@ -101,7 +129,7 @@ func applyGo(ctx context.Context, dir, file string, ups []Upgrade) (changed []st
 }
 
 func verifyGo(ctx context.Context, modDir string, ups []Upgrade) error {
-	args := []string{"list", "-m", "-json"}
+	args := []string{"list", "-m", "-json", "--"}
 	for _, u := range ups {
 		args = append(args, u.Name)
 	}
