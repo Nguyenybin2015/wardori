@@ -88,7 +88,7 @@ func BuildPlan(r *model.Report, allowMajor bool) Plan {
 			plan.Upgrades = append(plan.Upgrades, u)
 			continue
 		}
-		if ok && u.Major && !allowMajor {
+		if ok && u.Major {
 			// Take what the current major offers; only the rest needs a person.
 			if safe, rest, found := g.withinMajor(); found && editable(safe) {
 				plan.Upgrades = append(plan.Upgrades, safe)

@@ -30,12 +30,12 @@ var (
 var errRemote = errors.New("unsupported git remote: want an https or ssh URL of a GitHub or GitLab repository")
 
 // ParseRemote understands https, ssh and scp-like git remotes. Credentials are
-// dropped. Hosts whose name contains neither "github" nor "gitlab" are
-// recognised from the CI environment (GITHUB_SERVER_URL, CI_SERVER_URL) or from
-// WARDORI_FORGE=github|gitlab.
+// dropped. Self-managed hosts are recognised only from the CI environment
+// (GITHUB_SERVER_URL, CI_SERVER_URL) or from WARDORI_FORGE=github|gitlab.
 func ParseRemote(remote string) (Repo, error) {
 	remote = strings.TrimSpace(remote)
 	var host, path string
+	isHTTP := false
 	if strings.Contains(remote, "://") {
 		u, err := url.Parse(remote)
 		if err != nil {
@@ -44,6 +44,7 @@ func ParseRemote(remote string) (Repo, error) {
 		path = u.Path
 		switch u.Scheme {
 		case "https", "http":
+			isHTTP = true
 			host = u.Host
 			if (u.Scheme == "https" && u.Port() == "443") || (u.Scheme == "http" && u.Port() == "80") {
 				host = u.Hostname()
@@ -64,7 +65,7 @@ func ParseRemote(remote string) (Repo, error) {
 		host = "gitlab.com"
 	}
 	parts := strings.Split(strings.TrimSuffix(strings.Trim(path, "/"), ".git"), "/")
-	if !hostRE.MatchString(host) || len(parts) < 2 {
+	if !hostRE.MatchString(host) || strings.Contains(host, "..") || len(parts) < 2 {
 		return Repo{}, errRemote
 	}
 	for _, p := range parts {
@@ -73,36 +74,42 @@ func ParseRemote(remote string) (Repo, error) {
 		}
 	}
 	n := len(parts) - 1
-	r := Repo{Provider: provider(host), Host: host, Owner: strings.Join(parts[:n], "/"), Name: parts[n]}
+	r := Repo{Provider: provider(host, isHTTP), Host: host, Owner: strings.Join(parts[:n], "/"), Name: parts[n]}
 	if r.Provider == GitHub && n != 1 {
 		return Repo{}, errRemote
 	}
 	return r, nil
 }
 
-func provider(host string) string {
-	name := host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		name = h
+func provider(host string, isHTTP bool) string {
+	name, port := host, ""
+	if h, p, err := net.SplitHostPort(host); err == nil {
+		name, port = h, p
 	}
 	serves := func(env string) bool {
 		u, err := url.Parse(os.Getenv(env))
-		return err == nil && u.Hostname() != "" && strings.EqualFold(u.Hostname(), name)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || !strings.EqualFold(u.Hostname(), name) {
+			return false
+		}
+		if isHTTP {
+			envPort := u.Port()
+			if (u.Scheme == "https" && envPort == "443") || (u.Scheme == "http" && envPort == "80") {
+				envPort = ""
+			}
+			return envPort == port
+		}
+		return true
 	}
 	forced := os.Getenv("WARDORI_FORGE")
 	switch {
-	case name == "github.com" || strings.HasSuffix(name, ".ghe.com"):
+	case port == "" && (name == "github.com" || (strings.HasSuffix(name, ".ghe.com") && len(name) > len(".ghe.com"))):
 		return GitHub
-	case name == "gitlab.com":
+	case port == "" && name == "gitlab.com":
 		return GitLab
 	case serves("GITHUB_SERVER_URL"):
 		return GitHub
 	case serves("CI_SERVER_URL"):
 		return GitLab
-	case strings.Contains(name, "gitlab"):
-		return GitLab
-	case strings.Contains(name, "github"):
-		return GitHub
 	case forced == GitHub || forced == GitLab:
 		return forced
 	}
