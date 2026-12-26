@@ -155,20 +155,29 @@ func (s *server) aiMarkdown(w http.ResponseWriter, r *http.Request, c *caller) e
 		return fail(http.StatusBadRequest, "environment is too long")
 	}
 
-	var env *string
-	if environment != "" {
-		env = &environment
-	}
 	var items []issue
 	err := s.db.readTx(r.Context(), func(tx pgx.Tx) error {
-		var a args
-		where := "WHERE f.project_id IN (" + c.scope(&a, viewer, env) + ") AND f.org_id = " + a.add(c.org)
-		where += " AND " + effectiveOpenF
-		if projectID > 0 {
-			where += " AND f.project_id = " + a.add(projectID)
+		visible := make([]int64, 0)
+		projectRows, err := tx.Query(r.Context(), "SELECT id, name, environment FROM projects WHERE org_id = $1", c.org)
+		if err != nil {
+			return err
 		}
-		rows, err := tx.Query(r.Context(), fmt.Sprintf("%s %s ORDER BY f.score DESC, f.id DESC LIMIT %d",
-			issueQuery, where, aiMarkdownMaxIssues+1), a...)
+		var id int64
+		var name, projectEnvironment string
+		_, err = pgx.ForEachRow(projectRows, []any{&id, &name, &projectEnvironment}, func() error {
+			if c.roleOn(name, projectEnvironment) >= viewer {
+				visible = append(visible, id)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(r.Context(),
+			issueQuery+"WHERE f.org_id = $1 AND f.project_id = ANY($2) AND "+effectiveOpenF+
+				" AND ($3 = '' OR p.environment = $3) AND ($4 = 0 OR f.project_id = $4)"+
+				" ORDER BY f.score DESC, f.id DESC LIMIT "+strconv.Itoa(aiMarkdownMaxIssues+1),
+			c.org, visible, environment, projectID)
 		if err != nil {
 			return err
 		}
