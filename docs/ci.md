@@ -25,9 +25,10 @@ jobs:
 ```
 
 On a pull request `.wardori.yml` is read from the base branch, so a change cannot relax its own check. Leave out
-`url` and `token` if you have no dashboard. Otherwise the CI machine must reach it over https.
+`url` and `token` if you have no dashboard. On forked or Dependabot pull requests where `secrets.WARDORI_TOKEN` is
+unavailable, the action runs the scan normally and skips `--push`. Otherwise the CI machine must reach the server over https.
 
-The action also writes a SARIF file; its path is the output `sarif`.
+The action also writes a SARIF file; its path is the output `sarif`, which is set only when the file is produced.
 
 ## GitLab
 

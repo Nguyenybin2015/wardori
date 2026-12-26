@@ -116,7 +116,7 @@ export WARDORI_TOKEN=wdr_dan_key_vao_day
 wardori scan . --push
 ```
 
-Dashboard cũng tự clone và quét repo: **Projects > Add project**, dán địa chỉ `https://...`.
+Dashboard cũng tự clone và quét repo: **Projects > Add a project**, dán địa chỉ `https://...`.
 Repo riêng tư cần vai trò member trở lên cho cả tổ chức và `WARDORI_GIT_TOKEN` (chỉ quyền đọc) trong `.env`, rồi `docker compose up -d`.
 
 ### Key riêng cho từng project
@@ -125,6 +125,7 @@ Trong trang project, bấm **Create scan key**. Key chỉ đẩy được kết 
 trường đó; đẩy chỗ khác sẽ bị từ chối (403). Lưu key ngay vì chỉ hiện một lần.
 
 ```bash
+export WARDORI_URL=http://localhost:8686
 export WARDORI_TOKEN=wdr_dan_key_vao_day
 wardori scan . --project "acme/shop" --env production --push
 ```
@@ -141,13 +142,13 @@ Cần `WARDORI_SECRET_KEY` trong `.env` (khối lệnh ở phần 3 đã tạo s
 
    | Hệ thống | Issuer | Nhóm |
    |---|---|---|
-   | Google Workspace | `https://accounts.google.com` | Google không gửi nhóm; gán người dùng trong Wardori. Bắt buộc điền Allowed domains. |
+   | Google Workspace | `https://accounts.google.com` | Google không gửi nhóm; gán người dùng trong Wardori. Bắt buộc điền **Allowed email domains**. |
    | Microsoft Entra ID | `https://login.microsoftonline.com/TENANT_ID/v2.0` | Thêm groups claim, chọn "Groups assigned to the application". Claim chứa ID của nhóm. |
    | Okta | `https://YOUR-ORG.okta.com` | Thêm groups claim cho ứng dụng |
    | Keycloak | `https://keycloak.example.com/realms/TEN_REALM` | Thêm mapper "Group Membership", tắt "Full group path" |
 
-4. Để **Default role** là `none`, lưu, rồi đăng nhập thử bằng cửa sổ ẩn danh.
-5. Chỉ bật **Require SSO** sau khi thử thành công. Tài khoản admin có mật khẩu vẫn vào được, để
+4. Để **Role of new users** là `none`, lưu, rồi đăng nhập thử bằng cửa sổ ẩn danh.
+5. Chỉ bật **Require single sign-on** sau khi thử thành công. Tài khoản admin có mật khẩu vẫn vào được, để
    phòng khi SSO hỏng; hãy giữ ít nhất một tài khoản như vậy.
 
 Keycloak trong mạng nội bộ: đặt `WARDORI_ALLOW_PRIVATE_SSO=1` trong `.env` rồi `docker compose up -d`.
@@ -165,7 +166,7 @@ Keycloak trong mạng nội bộ: đặt `WARDORI_ALLOW_PRIVATE_SSO=1` trong `.e
 | Security | member | tất cả | tất cả |
 
 Người dùng cần có vai trò tổ chức là `none`; nếu không, vai trò đó áp dụng cho mọi project. Xem
-quyền thực tế của một người ở **Users > View access**. Chi tiết: [access.md](access.md).
+quyền thực tế của một người ở **Settings > Users > View access**. Chi tiết: [access.md](access.md).
 
 ## 7. CI
 
@@ -192,8 +193,9 @@ jobs:
 ```
 
 Với pull request, `.wardori.yml` được đọc từ nhánh gốc, nên một PR không thể tự nới lỏng phần kiểm tra của
-chính nó. Bỏ `url` và `token` nếu không dùng dashboard. Dashboard phải truy cập được từ máy chạy CI qua
-https. GitLab: xem `deploy/gitlab-ci.yml`.
+chính nó. Bỏ `url` và `token` nếu không dùng dashboard. Với PR từ fork hoặc Dependabot không có `secrets.WARDORI_TOKEN`,
+action vẫn quét bình thường và tự bỏ qua `--push`. Dashboard phải truy cập được từ máy chạy CI qua https.
+GitLab: xem `deploy/gitlab-ci.yml`.
 
 ## 8. Đưa lên máy chủ
 
@@ -210,7 +212,7 @@ wardori.example.com {
 hạn đăng nhập nhận đúng địa chỉ người dùng; lệnh này in ra giá trị cho `WARDORI_TRUSTED_PROXIES`:
 
 ```bash
-docker network inspect "$(docker compose ps -q wardori | xargs docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}}{{end}}')" -f '{{(index .IPAM.Config 0).Gateway}}/32'
+docker network inspect wardori_default -f '{{(index .IPAM.Config 0).Gateway}}/32'
 ```
 
 Điền giá trị vào `.env` rồi chạy `docker compose up -d`.
@@ -220,10 +222,10 @@ Danh sách đầy đủ các biến cấu hình: [configuration.md](configuratio
 ## 9. Vận hành
 
 ```bash
-docker compose logs -f wardori                                                  # xem log
-docker compose exec -T db pg_dump -U wardori wardori | gzip > backup.sql.gz   # sao lưu
-docker compose up -d --build                                                      # cập nhật
-docker compose down                                                               # dừng, giữ dữ liệu
+docker compose logs -f wardori                                                                                                             # xem log
+bash -euo pipefail -c 'umask 077; docker compose exec -T db pg_dump -U wardori --clean --if-exists wardori | gzip > backup.sql.gz.tmp && gzip -t backup.sql.gz.tmp && mv -f backup.sql.gz.tmp backup.sql.gz && install -m 600 .env backup.env'  # sao lưu
+git pull && docker compose up -d --build --wait                                                                                            # cập nhật
+docker compose down                                                                                                                        # dừng, giữ dữ liệu
 ```
 
 `docker compose down -v` **xóa toàn bộ dữ liệu**.

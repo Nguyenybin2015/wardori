@@ -18,12 +18,22 @@ runs:
   steps:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with: {go-version-file: "${{ github.action_path }}/go.mod", cache: false}
+    - id: manifest
+      shell: bash
+      run: |
+        file="$GITHUB_ACTION_PATH/internal/tools/manifest.json"
+        if command -v sha256sum >/dev/null 2>&1; then
+          hash=$(sha256sum "$file" | awk '{print $1}')
+        else
+          hash=$(shasum -a 256 "$file" | awk '{print $1}')
+        fi
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.local/share/wardori
           ~/.cache/trivy
-        key: wardori-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/internal/tools/manifest.json', github.action_path)) }}
+        key: wardori-${{ runner.os }}-${{ runner.arch }}-${{ steps.manifest.outputs.hash }}
     - shell: bash
       run: |
         cd "$GITHUB_ACTION_PATH" && go build -o "$RUNNER_TEMP/wardori" ./cmd/wardori
@@ -45,11 +55,15 @@ runs:
         REPO: ${{ github.server_url }}/${{ github.repository }}
       run: |
         ws="$RUNNER_TEMP/wardori"; out="$RUNNER_TEMP/wardori-report"
-        echo "sarif=$out.sarif" >> "$GITHUB_OUTPUT"
+        rm -f "$out.json" "$out.sarif" "$out.md"
         args=(-o "json=$out.json" -o "sarif=$out.sarif" -o "markdown=$out.md")
         [ -n "$FAIL_ON" ] && args+=(--fail-on "$FAIL_ON")
         [ "$STRICT" = true ] && args+=(--strict)
-        [ -n "$WARDORI_URL" ] && args+=(--push)
+        if [ -n "$WARDORI_URL" ] && [ -n "$WARDORI_TOKEN" ]; then
+          args+=(--push)
+        elif [ -n "$WARDORI_URL" ]; then
+          echo "::notice::WARDORI_TOKEN is not set; skipping --push"
+        fi
         # A pull request must not relax its own check, so its policy comes from the base branch.
         if [ -n "$BASE_SHA" ]; then
           git -C "$SCAN_PATH" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git -C "$SCAN_PATH" fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"
@@ -57,6 +71,7 @@ runs:
         fi
         [ -n "$PROJECT" ] && args+=(--project "$PROJECT")
         code=0; "$ws" scan "${args[@]}" -- "$SCAN_PATH" || code=$?
+        [ -f "$out.sarif" ] && echo "sarif=$out.sarif" >> "$GITHUB_OUTPUT"
         [ -f "$out.md" ] && cat "$out.md" >> "$GITHUB_STEP_SUMMARY"
         if [ "$COMMENT" = true ] && [ -n "$PR" ] && [ -f "$out.json" ]; then
           "$ws" comment --report "$out.json" --pr "$PR" --repo "$REPO" || echo "::warning::could not comment on the pull request"

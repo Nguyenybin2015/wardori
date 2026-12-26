@@ -4,6 +4,26 @@
 # WARDORI_VERSION=v0.1.0 picks a release, WARDORI_BIN the directory (default ~/.local/bin).
 set -eu
 
+tmp=""
+bin_tmp=""
+
+cleanup() {
+  if [ -n "$tmp" ]; then
+    rm -rf "$tmp"
+  fi
+  if [ -n "$bin_tmp" ]; then
+    rm -f "$bin_tmp"
+  fi
+}
+
+validate_version() {
+  ver=$1
+  case "$ver" in
+    *[!0-9A-Za-z.-]* | *..*) fail "invalid WARDORI_VERSION: $ver" ;;
+  esac
+  printf '%s\n' "$ver" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$' || fail "invalid WARDORI_VERSION: $ver"
+}
+
 main() {
   repo=https://github.com/Nguyenybin2015/wardori
   bin=${WARDORI_BIN:-$HOME/.local/bin}
@@ -18,17 +38,21 @@ main() {
     *) fail "no build for $(uname -m)" ;;
   esac
   if [ -n "${WARDORI_VERSION:-}" ]; then
+    validate_version "$WARDORI_VERSION"
     url=$repo/releases/download/$WARDORI_VERSION
   else
     url=$repo/releases/latest/download
   fi
   file=wardori_${os}_$arch.tar.gz
 
+  trap cleanup EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
   echo "Downloading $url/$file"
-  curl -fsSL --retry 3 -o "$tmp/$file" "$url/$file" || fail "download failed"
-  curl -fsSL --retry 3 -o "$tmp/checksums.txt" "$url/checksums.txt" || fail "download failed"
+  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$tmp/$file" "$url/$file" || fail "download failed"
+  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$tmp/checksums.txt" "$url/checksums.txt" || fail "download failed"
   want=$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/checksums.txt")
   if command -v sha256sum >/dev/null 2>&1; then
     got=$(sha256sum "$tmp/$file")
@@ -39,9 +63,13 @@ main() {
 
   tar -xzf "$tmp/$file" -C "$tmp" wardori
   mkdir -p "$bin"
-  # A new file and a rename, so that a running wardori is not overwritten.
-  install -m 755 "$tmp/wardori" "$bin/.wardori.new"
-  mv -f "$bin/.wardori.new" "$bin/wardori"
+  # A unique file and a rename, so that a running wardori is not overwritten
+  # and a pre-existing symlink at a fixed temp name cannot be followed.
+  bin_tmp=$(mktemp "$bin/.wardori.XXXXXX")
+  cp "$tmp/wardori" "$bin_tmp"
+  chmod 755 "$bin_tmp"
+  mv -f "$bin_tmp" "$bin/wardori"
+  bin_tmp=""
   "$bin/wardori" tools install
   "$bin/wardori" --version
   case :$PATH: in

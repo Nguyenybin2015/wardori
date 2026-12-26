@@ -19,6 +19,7 @@ Settings are environment variables. With Docker Compose they go in `.env`; run `
 | `WARDORI_ALLOW_PRIVATE_GIT` | | `1`: repositories may be on private addresses. Members can then make the server connect to your network. |
 | `WARDORI_GITHUB_WEBHOOK_SECRET` | | Turns on `POST /api/webhooks/github`. One secret for the whole server. |
 | `WARDORI_SLACK_WEBHOOK` | | Announces new findings. One address for the whole server. |
+| `WARDORI_ALLOW_PRIVATE_SLACK` | | `1`: allow `WARDORI_SLACK_WEBHOOK` to use `http://` or target a private network address (such as an internal relay). |
 
 ## Command line
 
@@ -28,7 +29,7 @@ Settings are environment variables. With Docker Compose they go in `.env`; run `
 | `WARDORI_ALLOW_HTTP` | `1`: send the token over plain http to another machine. Avoid it. |
 | `WARDORI_ENV` | Default for `--env` |
 | `WARDORI_HOME` | Where `tools install` keeps the scanners (default `~/.local/share/wardori`) |
-| `WARDORI_FORGE` | `github` or `gitlab`, when the host name does not tell |
+| `WARDORI_FORGE` | `github` or `gitlab` for self-hosted hosts when neither `GITHUB_SERVER_URL` nor `CI_SERVER_URL` matches |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITLAB_TOKEN` | For `fix --pr` and `comment` |
 
 Scanners get only a short list of variables: proxies, certificates, cache directories, database mirrors
