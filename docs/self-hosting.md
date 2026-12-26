@@ -37,10 +37,19 @@ Pull the prebuilt image and start. Nothing is built on your machine:
 docker compose up -d --wait
 ```
 
-The image is `ghcr.io/nguyenybin2015/wardori`, for linux/amd64 and linux/arm64. By default Compose uses the
-`latest` tag; to pin a release, set `WARDORI_VERSION` in `.env`, for example `WARDORI_VERSION=v0.2.0`, and run
-the command again. Pinning is the better default for a server. You can check who built the image before you
-run it: see [verify a download](install.md#verify-a-download).
+The image is `ghcr.io/nguyenybin2015/wardori`, published for `linux/amd64` and `linux/arm64` and signed with
+Cosign plus SLSA build provenance. You can pull a pinned release directly:
+
+```bash
+docker pull ghcr.io/nguyenybin2015/wardori:v0.2.0
+```
+
+By default Compose uses the `latest` tag; to pin a release, set `WARDORI_VERSION` in `.env`, for example
+`WARDORI_VERSION=v0.2.0`, and run `docker compose up -d --wait` again. For immutable digest pinning in
+production, pin by `@sha256:<digest>` from the GitHub Packages page or
+`docker buildx imagetools inspect ghcr.io/nguyenybin2015/wardori:v0.2.0` (do not pull `:sha256-...` tags,
+which are Cosign signature and attestation artifacts rather than runnable images). See
+[verify a download](install.md#verify-a-download) to verify who built the image before running it.
 
 To build the image from this source tree instead, copy the example override file and build:
 
