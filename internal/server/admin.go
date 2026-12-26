@@ -129,8 +129,8 @@ func (s *server) createGroup(w http.ResponseWriter, r *http.Request, c *caller) 
 
 func (s *server) updateGroup(w http.ResponseWriter, r *http.Request, c *caller) error {
 	id, err := pathID(r)
-	if err != nil {
-		return err
+	if err != nil || id <= 0 {
+		return errNotFound
 	}
 	return s.saveGroup(w, r, c, id)
 }

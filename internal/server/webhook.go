@@ -25,7 +25,16 @@ func (s *server) githubWebhook(w http.ResponseWriter, r *http.Request) error {
 	sig, ok := strings.CutPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256=")
 	got, err := hex.DecodeString(sig)
 	if !ok || err != nil || !hmac.Equal(got, mac.Sum(nil)) {
+		from := s.origin(r)
+		if !s.logins.allow("webhook "+from.ip, from.limit(10)) {
+			w.Header().Set("Retry-After", "900")
+			return fail(http.StatusTooManyRequests, "too many invalid webhook requests, try again later")
+		}
 		return fail(http.StatusUnauthorized, "invalid signature")
+	}
+	delivery := strings.TrimSpace(r.Header.Get("X-GitHub-Delivery"))
+	if delivery == "" || len(delivery) > 200 || strings.ContainsFunc(delivery, func(r rune) bool { return r < ' ' || r > '~' }) {
+		return fail(http.StatusBadRequest, "missing or invalid X-GitHub-Delivery header")
 	}
 	// The answer does not tell what was queued: the secret is shared by all organisations.
 	if r.Header.Get("X-GitHub-Event") != "push" {
@@ -48,12 +57,22 @@ func (s *server) githubWebhook(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "repository.clone_url is missing")
 	}
 	branch, isBranch := strings.CutPrefix(push.Ref, "refs/heads/")
+	if isBranch && branch != "" && !validBranch(branch) {
+		return fail(http.StatusBadRequest, "invalid branch name")
+	}
+	if push.Repository.DefaultBranch != "" && !validBranch(push.Repository.DefaultBranch) {
+		return fail(http.StatusBadRequest, "invalid default branch name")
+	}
 	var n int64
 	if isBranch && branch != "" && !push.Deleted && s.cfg.Scan != nil {
 		ctx := r.Context()
 		// A project may track another branch than the repository's default one.
-		err := s.db.conn(ctx, func(db *pgx.Conn) error {
-			tag, err := db.Exec(ctx, fmt.Sprintf(queueMany, "'webhook', $2",
+		err := s.db.tx(ctx, func(tx pgx.Tx) error {
+			seen, err := tx.Exec(ctx, "INSERT INTO webhook_deliveries (delivery_id) VALUES ($1) ON CONFLICT DO NOTHING", delivery)
+			if err != nil || seen.RowsAffected() == 0 {
+				return err
+			}
+			tag, err := tx.Exec(ctx, fmt.Sprintf(queueMany, "'webhook', $2",
 				"repo_key = $1 AND repo_key <> '' AND $2 = coalesce(nullif(branch, ''), $3)", maxQueued),
 				repoKey(u), branch, push.Repository.DefaultBranch)
 			n = tag.RowsAffected()

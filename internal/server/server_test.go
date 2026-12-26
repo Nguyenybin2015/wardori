@@ -35,7 +35,8 @@ const password = "correct horse battery"
 
 func TestMain(m *testing.M) {
 	bcryptCost = bcrypt.MinCost
-	os.Setenv("WARDORI_ALLOW_PRIVATE_SSO", "1") // the fake provider is on localhost
+	os.Setenv("WARDORI_ALLOW_PRIVATE_SSO", "1")   // the fake provider is on localhost
+	os.Setenv("WARDORI_ALLOW_PRIVATE_SLACK", "1") // the fake Slack endpoint is on localhost
 	os.Exit(m.Run())
 }
 
@@ -736,12 +737,15 @@ func TestFindingFilters(t *testing.T) {
 	}
 }
 
+var deliverySeq atomic.Int64
+
 func hook(e *env, secret, event, body string) (int, string) {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(body))
 	req, _ := http.NewRequest("POST", e.ts.URL+"/api/webhooks/github", strings.NewReader(body))
 	req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	req.Header.Set("X-GitHub-Event", event)
+	req.Header.Set("X-GitHub-Delivery", fmt.Sprintf("test-delivery-%d", deliverySeq.Add(1)))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		e.Fatal(err)

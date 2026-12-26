@@ -14,7 +14,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -27,7 +29,145 @@ const (
 var (
 	hostPattern   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
 	branchPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./#+=@,-]*$`)
+	gitVersionRe  = regexp.MustCompile(`git version (\d+)\.(\d+)`)
+	authHeaderRe  = regexp.MustCompile(`(?i)(authorization\s*:\s*(?:basic|bearer)\s+)\S+`)
+
+	gitVersionCache sync.Map // resolved git path -> error (nil when >= 2.37)
 )
+
+func validURLPort(u *url.URL) bool {
+	p := u.Port()
+	if p == "" {
+		return !strings.HasSuffix(u.Host, ":")
+	}
+	if p[0] == '0' {
+		return false
+	}
+	n, err := strconv.Atoi(p)
+	return err == nil && n >= 1 && n <= 65535
+}
+
+func looksLikeNumericHost(host string) bool {
+	labels := strings.Split(host, ".")
+	for _, lbl := range labels {
+		if lbl == "" {
+			return true
+		}
+	}
+	last := labels[len(labels)-1]
+	allDigits := true
+	for i := range len(last) {
+		if last[i] < '0' || last[i] > '9' {
+			allDigits = false
+			break
+		}
+	}
+	if allDigits {
+		return true
+	}
+	if len(last) >= 3 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X') {
+		for i := 2; i < len(last); i++ {
+			c := last[i]
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func validateHost(u *url.URL, allowPrivate bool) error {
+	if !validURLPort(u) {
+		return errors.New("invalid port")
+	}
+	host := strings.ToLower(u.Hostname())
+	ip, err := netip.ParseAddr(host)
+	if err == nil {
+		if ip.Zone() != "" {
+			return errors.New("invalid host")
+		}
+		if !allowPrivate && !publicAddr(ip) {
+			return errors.New("the host is not on the public internet")
+		}
+		return nil
+	}
+	if !hostPattern.MatchString(host) || strings.Contains(host, "..") || looksLikeNumericHost(host) {
+		return errors.New("invalid host")
+	}
+	if !allowPrivate && (host == "localhost" || strings.HasSuffix(host, ".localhost")) {
+		return errors.New("the host is not on the public internet")
+	}
+	return nil
+}
+
+func canonicalHTTPSHost(hostport string) string {
+	hostport = strings.TrimSpace(hostport)
+	if hostport == "" {
+		return ""
+	}
+	u, err := url.Parse("https://" + hostport)
+	if err != nil {
+		return strings.ToLower(hostport)
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if p := u.Port(); p != "" && p != "443" {
+		return host + ":" + p
+	}
+	return host
+}
+
+func gitSupportsResolve(ctx context.Context) error {
+	bin, err := exec.LookPath("git")
+	if err != nil {
+		return fail(0, "git is not installed on the server")
+	}
+	if v, ok := gitVersionCache.Load(bin); ok {
+		if v == nil {
+			return nil
+		}
+		return v.(error)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "--version").Output()
+	if err != nil {
+		return fail(0, "could not determine git version")
+	}
+	m := gitVersionRe.FindSubmatch(out)
+	if m == nil {
+		return fail(0, "could not determine git version")
+	}
+	major, _ := strconv.Atoi(string(m[1]))
+	minor, _ := strconv.Atoi(string(m[2]))
+	var res error
+	if major < 2 || (major == 2 && minor < 37) {
+		res = fail(0, "git 2.37 or newer is required to clone repositories safely")
+	}
+	gitVersionCache.Store(bin, res)
+	return res
+}
+
+func scrubGitError(msg, token string) string {
+	msg = authHeaderRe.ReplaceAllString(msg, "${1}***")
+	if token != "" {
+		for _, secret := range []string{
+			base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token)),
+			base64.StdEncoding.EncodeToString([]byte(":" + token)),
+			base64.StdEncoding.EncodeToString([]byte(token)),
+			url.QueryEscape(token),
+			token,
+		} {
+			if secret != "" {
+				msg = strings.ReplaceAll(msg, secret, "***")
+			}
+		}
+	}
+	return msg
+}
 
 // Ranges that are not covered by the netip predicates but do not lead to the public internet either.
 var reservedNets = []netip.Prefix{
@@ -94,13 +234,8 @@ func parseRepoURL(raw string) (*url.URL, error) {
 		return bad("unexpected characters or too long")
 	}
 	u.Host = strings.ToLower(u.Host)
-	host := u.Hostname()
-	ip, err := netip.ParseAddr(host)
-	if err != nil && !hostPattern.MatchString(host) {
-		return bad("invalid host")
-	}
-	if !allowPrivateGit() && (host == "localhost" || err == nil && !publicAddr(ip)) {
-		return bad("the host is not on the public internet")
+	if err := validateHost(u, allowPrivateGit()); err != nil {
+		return bad(err.Error())
 	}
 	return u, nil
 }
@@ -136,7 +271,8 @@ func resolvePublic(ctx context.Context, host string) ([]netip.Addr, error) {
 }
 
 func (s *server) usesGitToken(org string, u *url.URL) bool {
-	return s.cfg.GitToken != "" && s.cfg.GitTokenHost != "" && org == s.cfg.GitTokenOrg && strings.EqualFold(u.Host, s.cfg.GitTokenHost)
+	return s.cfg.GitToken != "" && s.cfg.GitTokenHost != "" && org == s.cfg.GitTokenOrg &&
+		canonicalHTTPSHost(u.Host) == canonicalHTTPSHost(s.cfg.GitTokenHost)
 }
 
 // gitEnv is the complete environment of git: nothing is inherited that could
@@ -151,6 +287,11 @@ func (s *server) gitEnv(ctx context.Context, u *url.URL, org, home string) ([]st
 		{"http.lowSpeedTime", "60"},
 	}
 	if !allowPrivateGit() {
+		if _, err := netip.ParseAddr(u.Hostname()); err != nil {
+			if err := gitSupportsResolve(ctx); err != nil {
+				return nil, err
+			}
+		}
 		ips, err := resolvePublic(ctx, u.Hostname())
 		if err != nil {
 			return nil, err
@@ -173,7 +314,7 @@ func (s *server) gitEnv(ctx context.Context, u *url.URL, org, home string) ([]st
 	// Other tenants must not be able to read private repositories through this token.
 	if s.usesGitToken(org, u) {
 		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + s.cfg.GitToken))
-		conf = append(conf, [2]string{"http.https://" + u.Host + "/.extraHeader", "Authorization: Basic " + basic})
+		conf = append(conf, [2]string{"http.https://" + canonicalHTTPSHost(u.Host) + "/.extraHeader", "Authorization: Basic " + basic})
 	}
 	env := []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "LC_ALL=C",
@@ -251,10 +392,7 @@ func (s *server) git(ctx context.Context, env []string, dir string, args ...stri
 	if errors.Is(err, exec.ErrNotFound) {
 		return "", fail(0, "git is not installed on the server")
 	}
-	msg := strings.TrimSpace(string(stderr.b))
-	if s.cfg.GitToken != "" {
-		msg = strings.ReplaceAll(msg, s.cfg.GitToken, "***")
-	}
+	msg := scrubGitError(strings.TrimSpace(string(stderr.b)), s.cfg.GitToken)
 	return "", fail(0, "git failed: %s", msg[strings.LastIndexByte(msg, '\n')+1:])
 }
 

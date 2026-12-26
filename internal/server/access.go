@@ -44,7 +44,7 @@ type grant struct {
 	via     string
 }
 
-func (g grant) everywhere() bool { return g.project == nil && g.env == nil }
+func (g grant) everywhere() bool { return (g.project == nil || *g.project == "*") && g.env == nil }
 
 func (g grant) matches(project, env string) bool {
 	if g.env != nil && *g.env != env {

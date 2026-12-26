@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strings"
 
@@ -34,32 +35,51 @@ func splitList(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
+func isHTTPSURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && strings.EqualFold(u.Scheme, "https") && u.Host != ""
+}
+
+func serveConfig(getenv func(string) string) (server.Config, error) {
+	db := getenv("WARDORI_DATABASE_URL")
+	if db == "" {
+		return server.Config{}, errors.New("WARDORI_DATABASE_URL is not set")
+	}
+	getOr := func(key, def string) string {
+		if v := getenv(key); v != "" {
+			return v
+		}
+		return def
+	}
+	public := strings.TrimSpace(getOr("WARDORI_PUBLIC_URL", "http://localhost:8686"))
+	return server.Config{
+		DatabaseURL:         db,
+		Addr:                getOr("WARDORI_ADDR", "127.0.0.1:8686"),
+		PublicURL:           strings.TrimRight(public, "/"),
+		GitToken:            getenv("WARDORI_GIT_TOKEN"),
+		GitTokenHost:        getOr("WARDORI_GIT_TOKEN_HOST", "github.com"),
+		GitTokenOrg:         getOr("WARDORI_GIT_TOKEN_ORG", "default"),
+		GitHubWebhookSecret: getenv("WARDORI_GITHUB_WEBHOOK_SECRET"),
+		SecretKey:           getenv("WARDORI_SECRET_KEY"),
+		TrustedProxies:      splitList(getenv("WARDORI_TRUSTED_PROXIES")),
+		SlackWebhook:        getenv("WARDORI_SLACK_WEBHOOK"),
+		SecureCookies:       isHTTPSURL(public),
+		Scan:                serverScan,
+		Logger:              slog.New(slog.NewJSONHandler(os.Stderr, nil)),
+	}, nil
+}
+
 func serveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
 		Short: "Run the dashboard, API and background scanner",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			db, err := databaseURL()
+			cfg, err := serveConfig(os.Getenv)
 			if err != nil {
 				return err
 			}
-			public := envOr("WARDORI_PUBLIC_URL", "http://localhost:8686")
-			return server.Run(c.Context(), server.Config{
-				DatabaseURL:         db,
-				Addr:                envOr("WARDORI_ADDR", "127.0.0.1:8686"),
-				PublicURL:           strings.TrimRight(public, "/"),
-				GitToken:            os.Getenv("WARDORI_GIT_TOKEN"),
-				GitTokenHost:        envOr("WARDORI_GIT_TOKEN_HOST", "github.com"),
-				GitTokenOrg:         envOr("WARDORI_GIT_TOKEN_ORG", "default"),
-				GitHubWebhookSecret: os.Getenv("WARDORI_GITHUB_WEBHOOK_SECRET"),
-				SecretKey:           os.Getenv("WARDORI_SECRET_KEY"),
-				TrustedProxies:      splitList(os.Getenv("WARDORI_TRUSTED_PROXIES")),
-				SlackWebhook:        os.Getenv("WARDORI_SLACK_WEBHOOK"),
-				SecureCookies:       strings.HasPrefix(public, "https://"),
-				Scan:                serverScan,
-				Logger:              slog.New(slog.NewJSONHandler(os.Stderr, nil)),
-			})
+			return server.Run(c.Context(), cfg)
 		},
 	}
 }

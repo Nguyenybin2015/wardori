@@ -254,7 +254,7 @@ func TestSSOSignIn(t *testing.T) {
 
 	// An existing user is linked, and keeps role and password.
 	root.do("POST", "/api/users", map[string]string{"email": "bob@corp.example", "password": password, "role": "member"}, 201, nil)
-	p.set(map[string]any{"sub": "bob", "email": "BOB@corp.example", "email_verified": nil})
+	p.set(map[string]any{"sub": "bob", "email": "BOB@corp.example", "email_verified": true})
 	b3 := e.browser()
 	b3.signIn(p)
 	b3.client().do("GET", "/api/me", nil, 200, &me)
@@ -660,7 +660,8 @@ func TestRequireSSO(t *testing.T) {
 	m.do("GET", "/api/me", nil, 401, nil)
 	g.do("GET", "/api/me", nil, 401, nil) // only the organisation role counts for emergency access
 	root.do("GET", "/api/me", nil, 200, nil)
-	tok.do("GET", "/api/me", nil, 200, nil)
+	tok.do("GET", "/api/me", nil, 403, nil)
+	tok.push(testReport())
 	anon := &client{env: e}
 	anon.do("POST", "/api/login", map[string]string{"email": "m@corp.example", "password": password}, 403, nil)
 	anon.do("POST", "/api/login", map[string]string{"email": "m@corp.example", "password": "wrong"}, 401, nil)

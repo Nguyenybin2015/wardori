@@ -150,7 +150,7 @@ func setupActors(t *testing.T) (*env, []actor) {
 		{"group admin", "aaaa-", true, true, "yyyy", 200, mk("group admin", "none", true, g("admin", nil, nil))},
 		{"literal wildcard characters", "-----", true, false, "nnnn", 404, mk("wild", "none", false, g("member", "pay_api", nil), g("member", "pay%*", nil))},
 		{"token", "vvvv-", false, false, "nnnn", 403, tok(nil, nil)},
-		{"scoped token", "v----", false, false, "nnnn", 404, tok(ptr("pay-*"), ptr("production"))},
+		{"scoped token", "v----", false, false, "nnnn", 403, tok(ptr("pay-*"), ptr("production"))},
 		{"other organisation", "----a", true, true, "yyyy", 404, evil},
 	}
 	e.sql(fixture)
@@ -209,10 +209,16 @@ func TestMatrix(t *testing.T) {
 				try(a, method, path, sp.body, map[bool]int{true: sp.admin, false: 403}[a.admin])
 			case sp.token != 0:
 				try(a, method, path, sp.body, map[bool]int{true: 403, false: sp.token}[a.person])
+			case sp.list:
+				if !a.person {
+					try(a, method, path, sp.body, 403)
+				}
 			case sp.need != 0:
 				for i, id := range projectIDs {
 					want := sp.ok
-					if have := a.roles[i]; have == '-' {
+					if !a.person {
+						want = 403
+					} else if have := a.roles[i]; have == '-' {
 						want = 404
 					} else if rank(have) < rank(sp.need) {
 						want = 403
@@ -233,6 +239,10 @@ func TestMatrix(t *testing.T) {
 			try(a, "POST", "/api/projects", body, map[byte]int{'y': 201, 'n': 403}[a.creates[i]])
 		}
 		try(a, "PATCH", "/api/projects/102", `{"environment":"production"}`, a.moves102)
+		if !a.person {
+			try(a, "GET", "/api/me", "", 403)
+			continue
+		}
 		var me profile
 		a.c.do("GET", "/api/me", nil, 200, &me)
 		// A member of a scope that the four attempts above do not hit can still create projects there.
@@ -267,6 +277,16 @@ func TestListScopes(t *testing.T) {
 	t.Parallel()
 	_, actors := setupActors(t)
 	for _, a := range actors {
+		if !a.person {
+			for _, env := range []string{"", "production", "staging", "-", "development"} {
+				for _, path := range []string{"/api/projects", "/api/overview", "/api/findings", "/api/environments"} {
+					if got := a.c.status("GET", path+"?environment="+env, ""); got != 403 {
+						t.Errorf("%s: GET %s?environment=%s: status %d, want 403", a.name, path, env, got)
+					}
+				}
+			}
+			continue
+		}
 		for _, env := range []string{"", "production", "staging", "-", "development"} {
 			var ids []int64
 			want := map[string]int{}
