@@ -215,6 +215,9 @@ func writeTableSummary(line func(string, ...any), p painter, r *model.Report, s 
 	if len(extra) > 0 {
 		line("%s", strings.Join(extra, " | "))
 	}
+	if nr := NoiseReductionLine(r.NoiseSummary); nr != "" {
+		line("%s %s", p.bold("Noise reduction:"), nr)
+	}
 	for _, run := range s.Partial {
 		line("%s %s: %s", p.paint("1;33", "WARNING"), clean(run.Name), truncate(clean(run.Error), 300))
 	}

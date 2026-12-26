@@ -114,22 +114,33 @@ func (s ScannerRun) IsEnrichment() bool {
 	return len(s.Kinds) == 0 && (s.Name == "intel" || s.Name == "reach")
 }
 
+// NoiseSummary records how raw scanner findings were narrowed to actionable ones.
+type NoiseSummary struct {
+	Raw          int `json:"raw"`
+	Actionable   int `json:"actionable"`
+	Deduplicated int `json:"deduplicated,omitempty"`
+	Unreachable  int `json:"unreachable,omitempty"`
+	LowRiskNoFix int `json:"lowRiskNoFix,omitempty"`
+	Ignored      int `json:"ignored,omitempty"`
+}
+
 type Report struct {
-	SchemaVersion int          `json:"schemaVersion"` // 1
-	ToolVersion   string       `json:"toolVersion"`
-	Project       string       `json:"project"`
-	Target        string       `json:"target"`                // display name, not an absolute path
-	TargetType    string       `json:"targetType"`            // directory | image
-	Environment   string       `json:"environment,omitempty"` // development, staging, production, ...
-	Branch        string       `json:"branch,omitempty"`
-	Commit        string       `json:"commit,omitempty"`
-	StartedAt     time.Time    `json:"startedAt"`
-	FinishedAt    time.Time    `json:"finishedAt"`
-	Scanners      []ScannerRun `json:"scanners"`
-	Packages      []Package    `json:"packages"`
-	Findings      []Finding    `json:"findings"`
-	SourceRepo    string       `json:"sourceRepo,omitempty"`
-	Notes         []string     `json:"notes,omitempty"` // what the policy or a flag kept out of the scan
+	SchemaVersion int           `json:"schemaVersion"` // 1
+	ToolVersion   string        `json:"toolVersion"`
+	Project       string        `json:"project"`
+	Target        string        `json:"target"`                // display name, not an absolute path
+	TargetType    string        `json:"targetType"`            // directory | image
+	Environment   string        `json:"environment,omitempty"` // development, staging, production, ...
+	Branch        string        `json:"branch,omitempty"`
+	Commit        string        `json:"commit,omitempty"`
+	StartedAt     time.Time     `json:"startedAt"`
+	FinishedAt    time.Time     `json:"finishedAt"`
+	Scanners      []ScannerRun  `json:"scanners"`
+	Packages      []Package     `json:"packages"`
+	Findings      []Finding     `json:"findings"`
+	NoiseSummary  *NoiseSummary `json:"noiseSummary,omitempty"`
+	SourceRepo    string        `json:"sourceRepo,omitempty"`
+	Notes         []string      `json:"notes,omitempty"` // what the policy or a flag kept out of the scan
 }
 
 // Complete reports whether k was scanned and nothing covering it failed or
