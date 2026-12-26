@@ -1,0 +1,24 @@
+[data-section="agent"] { padding-block: clamp(88px, 11vw, 148px); background: var(--night); color: var(--chalk); }
+[data-section="agent"] .kicker { font-family: var(--mono); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--lichen); margin-bottom: 14px; }
+[data-section="agent"] .head { max-width: 70ch; }
+[data-section="agent"] .head p:not(.kicker) { margin-top: 20px; color: var(--mist); font-size: clamp(17px, 1.3vw, 20px); }
+[data-section="agent"] .grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 36px 48px; margin-top: clamp(40px, 5vw, 64px); align-items: start; }
+[data-section="agent"] .tools { padding: clamp(24px, 3vw, 36px); background: var(--stone); border-top: 3px solid var(--lichen); }
+[data-section="agent"] .tools .sub { margin-top: 10px; color: var(--mist); font-size: 16px; }
+[data-section="agent"] .tool-list { margin-top: 24px; border-top: 1px solid rgba(234, 240, 236, .16); }
+[data-section="agent"] .tool-list li { display: grid; grid-template-columns: minmax(185px, auto) 1fr; gap: 8px 18px; padding-block: 12px; border-bottom: 1px solid rgba(234, 240, 236, .14); align-items: baseline; }
+[data-section="agent"] .tool-list code { color: var(--lichen); font-weight: 600; font-size: 14.5px; }
+[data-section="agent"] .tool-list span { color: var(--chalk); font-size: 15.5px; line-height: 1.45; }
+[data-section="agent"] .loop { display: grid; gap: 20px; }
+[data-section="agent"] .card { padding: 24px 26px; background: #0e2831; border: 1px solid rgba(234, 240, 236, .14); }
+[data-section="agent"] .card p { margin-top: 10px; color: var(--mist); font-size: 16px; }
+[data-section="agent"] .card pre { margin: 16px 0 0; padding: 12px 14px; background: #06151a; color: var(--lichen); overflow-x: auto; font-size: 14px; }
+[data-section="agent"] .more { margin-top: 36px; font-weight: 600; }
+[data-section="agent"] .more a { text-decoration-color: var(--lichen); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+
+@media (max-width: 920px) {
+  [data-section="agent"] .grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  [data-section="agent"] .tool-list li { grid-template-columns: 1fr; gap: 4px; }
+}

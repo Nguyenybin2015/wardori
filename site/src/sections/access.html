@@ -1,7 +1,7 @@
 <section data-section="access" id="access" class="on-light" aria-labelledby="access-title">
   <div class="wrap head">
-    <h2 id="access-title">Each team sees only its own projects</h2>
-    <p>The dashboard runs on your server. People sign in with OpenID Connect and their groups can come along from the identity provider. A grant then gives a person or a group one role on some projects, in some environments. People without an organisation role see nothing else.</p>
+    <h2 id="access-title">Minimal governance. Zero-DB locally, OIDC RBAC for teams.</h2>
+    <p>Start with <code>wardori serve --local</code> to inspect a scan or JSON report in memory with no PostgreSQL or Docker. When your team needs shared history, deploy the self-hosted server with OpenID Connect SSO, per-project and per-environment RBAC, audit logs, and MTTR / 30-day open-issue trends &mdash; all included in Apache-2.0.</p>
   </div>
 
   <div class="wrap diagram">
@@ -31,7 +31,7 @@
   </div>
 
   <figure class="wrap shot">
-    <div class="stage"><img src="./overview.webp" width="2160" height="1350" loading="lazy" decoding="async" alt="The Wardori overview page: 101 open issues in 8 projects by severity, a 30 day trend, issues by type, and the projects at highest risk with their environment."></div>
-    <figcaption><strong>One view of what you are allowed to see.</strong> Projects without a grant do not appear, not even in the totals. The screenshot shows sample data. <a href="./docs/sign-in/">How access works</a></figcaption>
+    <div class="stage"><img src="./overview.webp" width="2160" height="1350" loading="lazy" decoding="async" alt="The Wardori overview page: open issues by severity, 30-day trend, MTTR, and highest-risk projects by environment."></div>
+    <figcaption><strong>One minimal dashboard for what matters.</strong> Track OIDC RBAC grants, audit logs, and MTTR / 30-day trends without a bloated ticket queue &mdash; or run <code>wardori serve --local</code> with no database. Sample data shown. <a href="./docs/sign-in/">How access works</a></figcaption>
   </figure>
 </section>

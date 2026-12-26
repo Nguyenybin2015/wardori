@@ -1,5 +1,7 @@
 # Run in CI
 
+Wardori is designed to be **fail-closed** in CI: if a scanner crashes, times out, or cannot check a manifest under `--strict`, the job exits with `2` instead of silently passing as green.
+
 ## GitHub Actions
 
 Replace `COMMIT_SHA` below with the full commit hash of a [release](https://github.com/Nguyenybin2015/wardori/releases),
@@ -24,16 +26,31 @@ jobs:
           token: ${{ secrets.WARDORI_TOKEN }}
 ```
 
-On a pull request `.wardori.yml` is read from the base branch, so a change cannot relax its own check. Leave out
-`url` and `token` if you have no dashboard. On forked or Dependabot pull requests where `secrets.WARDORI_TOKEN` is
-unavailable, the action runs the scan normally and skips `--push`. Otherwise the CI machine must reach the server over https.
+On a pull request `.wardori.yml` is read from the base branch (`--policy-ref`), so a change cannot relax its own check. Leave out `url` and `token` if you have no dashboard. On forked or Dependabot pull requests where `secrets.WARDORI_TOKEN` is unavailable, the action runs the scan normally and skips `--push`. Otherwise the CI machine must reach the server over HTTPS.
 
 The action also writes a SARIF file; its path is the output `sarif`, which is set only when the file is produced.
+
+## Policy gating options (`.wardori.yml`)
+
+In `v0.4.0`, `.wardori.yml` supports tighter noise-control and verification rules directly in version control:
+
+```yaml
+version: 1
+fail_on: high
+fail_on_fixable_only: false
+fail_on_reachable_only: true
+verify_cmd: "go test ./..."
+```
+
+- `fail_on_reachable_only: true` — fail CI only on findings whose dependency is confirmed reachable (or where reachability does not apply, such as secrets, SAST, or IaC). Unreachable transitive CVEs are still reported in the dashboard and JSON output without blocking merges. Note: call-graph reachability is Go-only (`--deep` via `govulncheck`); JS/TS and Python use import-level reachability.
+- `verify_cmd` — command executed by `wardori fix . --apply --verify` (or override with `--verify-cmd`) to confirm tests/builds still pass after dependency upgrades. A non-zero exit rolls back the manifest and lockfile edits automatically.
+
+See [Configuration](configuration.md#policy-wardoriyml) for the full policy reference.
 
 ## GitLab
 
 Copy [`deploy/gitlab-ci.yml`](../deploy/gitlab-ci.yml) into your project, include it, and set the CI variable
-`WARDORI_IMAGE` to a pinned release image, for example `ghcr.io/nguyenybin2015/wardori:v0.2.0`. Pin a version
+`WARDORI_IMAGE` to a pinned release image, for example `ghcr.io/nguyenybin2015/wardori:v0.4.0`. Pin a version
 instead of `latest`, so a new release cannot change your pipeline by itself. Merge requests use the policy of
 the default branch.
 
@@ -46,9 +63,9 @@ curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Every scanner finished and nothing breaks the policy |
-| 1 | There are findings the policy does not accept |
-| 2 | A scanner failed; with `--strict` also when something could not be checked |
+| `0` | Every scanner finished and nothing breaks the policy |
+| `1` | There are findings the policy does not accept |
+| `2` | A scanner failed; with `--strict` also when something could not be checked |
 
 To fail only on new findings, keep a report of the main branch (`-o json=base.json`) and pass it with
 `--baseline base.json`. For changes from people you do not trust, add `--untrusted --policy-ref <base commit>`:

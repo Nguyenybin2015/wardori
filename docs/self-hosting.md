@@ -41,13 +41,13 @@ The image is `ghcr.io/nguyenybin2015/wardori`, published for `linux/amd64` and `
 Cosign plus SLSA build provenance. You can pull a pinned release directly:
 
 ```bash
-docker pull ghcr.io/nguyenybin2015/wardori:v0.2.0
+docker pull ghcr.io/nguyenybin2015/wardori:v0.4.0
 ```
 
 By default Compose uses the `latest` tag; to pin a release, set `WARDORI_VERSION` in `.env`, for example
-`WARDORI_VERSION=v0.2.0`, and run `docker compose up -d --wait` again. For immutable digest pinning in
+`WARDORI_VERSION=v0.4.0`, and run `docker compose up -d --wait` again. For immutable digest pinning in
 production, pin by `@sha256:<digest>` from the GitHub Packages page or
-`docker buildx imagetools inspect ghcr.io/nguyenybin2015/wardori:v0.2.0` (do not pull `:sha256-...` tags,
+`docker buildx imagetools inspect ghcr.io/nguyenybin2015/wardori:v0.4.0` (do not pull `:sha256-...` tags,
 which are Cosign signature and attestation artifacts rather than runnable images). See
 [verify a download](install.md#verify-a-download) to verify who built the image before running it.
 

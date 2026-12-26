@@ -1,20 +1,21 @@
 # Documentation
 
-Wardori runs open source scanners over your code, dependencies, containers and infrastructure, merges what they
-find into one list, and ranks it by real-world risk. You can use the command line alone, or host the dashboard for
-your team.
+Wardori is AI-native, fail-closed application security you run locally or self-host. It deduplicates open source
+scanners, ranks findings by real-world risk, loops directly into AI coding agents over local stdio MCP, and
+verifies auto-fixes with automatic rollback.
 
 ## Start here
 
 | You want to | Read |
 |---|---|
-| Scan a project on your machine | [Install the command line](install.md) |
-| Host the dashboard for your team | [Self-hosting](self-hosting.md) |
+| Scan a project on your machine or launch `--local` | [Install the command line](install.md) |
+| Connect Claude Code, Cursor, Codex, or Gemini CLI (7 MCP tools, `--format agent`, hooks) | [AI coding agents](ai-agents.md) |
+| Gate every pull request fail-closed | [Run in CI](ci.md) |
+| Configure `.wardori.yml` (`fail_on_reachable_only`, `verify_cmd`, expiring ignores) | [Configuration](configuration.md) |
+| Host the minimal governance dashboard for your team | [Self-hosting](self-hosting.md) |
 | Sign in with Google, Entra ID, Okta or Keycloak, and limit who sees what | [Sign-in and access](sign-in.md) |
-| Check every pull request | [Run in CI](ci.md) |
-| Let an AI coding agent run the scan | [AI coding agents](ai-agents.md) |
+| See what is planned and what Wardori refuses to build | [Roadmap and Anti-Roadmap](roadmap.md) |
 | Compare with Snyk, Aikido or DefectDojo | [vs Snyk](vs-snyk.md), [vs Aikido](vs-aikido.md), [vs DefectDojo](vs-defectdojo.md) |
-| Look up a setting or write the policy | [Configuration](configuration.md) |
 
 Try it now:
 
@@ -25,11 +26,9 @@ wardori scan .
 
 ## What runs where
 
-- **The command line** scans a directory or an image and prints a report. It works alone and needs no server.
-- **The server** keeps findings over time, rescans repositories every day and controls access. It runs on your
-  machine with Docker Compose and PostgreSQL.
-- **The scanners** are separate programs with their own licences: Trivy, OSV-Scanner, Opengrep, Gitleaks and Syft,
-  and optionally Grype, Checkov and govulncheck. `wardori tools install` downloads pinned versions and checks them.
+- **The command line & local MCP** scan directories or container images, output `--format agent` / JSON / SARIF / HTML, run `wardori verify`, apply self-verifying auto-fixes, and serve `wardori serve --local` in memory with no database.
+- **The server** keeps findings over time, rescans repositories daily, and provides OIDC RBAC, audit logs, and MTTR / 30-day open-issue trends on Docker Compose and PostgreSQL.
+- **The scanners** are separate programs with their own licences: Trivy, OSV-Scanner, Opengrep, Gitleaks and Syft, and optionally Grype, Checkov and `govulncheck`. `wardori tools install` downloads pinned versions and verifies their SHA-256 checksums.
 
 What leaves your machine during a scan is listed in the
 [README](../README.md#data-that-leaves-your-machine).

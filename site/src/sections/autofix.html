@@ -1,0 +1,33 @@
+<section data-section="autofix" id="autofix" class="on-light" aria-labelledby="autofix-title">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">Self-Verifying Auto-Fix</p>
+      <h2 id="autofix-title">Upgrade dependencies. Roll back if tests break.</h2>
+      <p>Blind version bumps break builds. Wardori stages lockfile updates in an isolated directory, checks that the real ecosystem CLI is available, and rolls back automatically if your verification command fails.</p>
+    </div>
+
+    <div class="layout">
+      <div class="ecosystems">
+        <h3>Supported lockfiles &amp; managers</h3>
+        <ul>
+          <li><strong>Node.js</strong><span><code>package-lock.json</code> (npm), <code>pnpm-lock.yaml</code> (pnpm), <code>yarn.lock</code> (Classic v1 &amp; Berry v2+)</span></li>
+          <li><strong>Python</strong><span><code>requirements.txt</code> (pinned), <code>pyproject.toml</code>, <code>poetry.lock</code> (Poetry), <code>uv.lock</code> (uv)</span></li>
+          <li><strong>Go</strong><span><code>go.mod</code> &amp; <code>go.sum</code> via Go toolchain</span></li>
+        </ul>
+        <p class="note">Missing CLI? Wardori fails closed and moves the upgrade to <strong>Manual</strong> with an explicit reason instead of corrupting manifests. Bun lockfiles remain manual.</p>
+      </div>
+
+      <div class="flow">
+        <h3>Verified fix workflow</h3>
+        <pre tabindex="0"><code>wardori fix .                           # inspect plan; touches nothing
+wardori fix . --apply --verify          # apply + run verify_cmd; rollback on failure
+wardori fix . --pr                      # open a pull or merge request with the plan</code></pre>
+        <ol class="steps">
+          <li><b>1. Plan</b><span>Separates safe automatic upgrades from manual breaking bumps.</span></li>
+          <li><b>2. Stage &amp; apply</b><span>Runs the native package manager with a strict environment allowlist.</span></li>
+          <li><b>3. Verify or roll back</b><span>Runs <code>verify_cmd</code> from <code>.wardori.yml</code> (e.g. <code>go test ./...</code> or <code>pnpm test</code>). Non-zero exit restores the original lockfiles atomically.</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>

@@ -7,7 +7,7 @@
       <button type="button" class="copy" hidden>Copy</button>
       <span class="status" role="status"></span>
     </div>
-    <p class="facts">Linux and macOS. Apache-2.0. Wardori and the scanners it downloads are checked against their SHA-256 checksums.</p>
+    <p class="facts">Linux and macOS. Apache-2.0. Wardori and the scanners it downloads are checked against their SHA-256 checksums. Upgrade anytime with <code>wardori update</code>.</p>
 
     <p class="then">Then, in your project:</p>
     <pre class="scan"><code>wardori scan .</code></pre>
@@ -16,16 +16,16 @@
 
   <div class="wrap more">
     <div>
-      <h3>A dashboard for the team</h3>
-      <p>The server runs with Docker Compose. Get the source, create <code>.env</code> as the guide shows, then start it:</p>
-      <pre><code>docker compose up -d --build</code></pre>
+      <h3>Local dashboard or team server</h3>
+      <p>Inspect findings in your browser with zero database using <code>wardori serve --local</code>, or pull the signed <code>ghcr.io</code> image with Docker Compose for OIDC SSO and team history:</p>
+      <pre><code>docker compose up -d</code></pre>
       <a href="./docs/self-hosting/">Self-hosting guide</a>
     </div>
     <div>
-      <h3>A check on every pull request</h3>
-      <p>A GitHub Action and a GitLab template run the same scan in CI. Pin the action to the full commit hash of a release:</p>
+      <h3>AI agents and fail-closed CI</h3>
+      <p>Connect <code>wardori mcp</code> (7 local tools) or install hooks with <code>wardori hook install</code>. In GitHub Actions, pin the action to a release commit SHA:</p>
       <pre><code>uses: Nguyenybin2015/wardori@COMMIT_SHA</code></pre>
-      <a href="./docs/ci/">CI setup</a>
+      <a href="./docs/ai-agents/">AI agents</a> &middot; <a href="./docs/ci/">CI setup</a>
     </div>
   </div>
 </section>

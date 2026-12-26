@@ -6,38 +6,41 @@ import { head, writeIndexes } from './seo.mjs';
 
 const REPO = 'https://github.com/Nguyenybin2015/wardori';
 const PAGES = [
-  { file: 'README.md', title: 'Wardori documentation: scan, host and configure',
-    description: 'How to install the Wardori security scanner, host its dashboard with Docker, connect single sign-on, run it in CI and set the policy.',
+  { file: 'README.md', title: 'Wardori documentation: AI-native, fail-closed AppSec',
+    description: 'Install Wardori, connect 7 local MCP tools to AI coding agents, run fail-closed CI checks, verify auto-fixes with rollback, and self-host the minimal OIDC dashboard.',
     path: '', name: 'Overview', group: 'Start' },
   { file: 'install.md', title: 'Install the Wardori CLI on Linux and macOS',
-    description: 'Install the open source Wardori scanner with one line, run the first scan of your code, dependencies, secrets and containers, and read the result.',
+    description: 'Install Wardori v0.4.0 with one line, run local scans, start wardori serve --local, install AI agent hooks, and verify self-verifying auto-fixes.',
     path: 'install/', name: 'Install the command line', group: 'Start' },
   { file: 'self-hosting.md', title: 'Self-host Wardori with Docker Compose',
-    description: 'Run your own application security dashboard: Docker Compose setup, TLS with Caddy or nginx, backup, restore, upgrades, monitoring and hardening.',
+    description: 'Run the minimal Wardori governance dashboard: Docker Compose setup with signed GHCR images, TLS, OIDC RBAC, policy and expiry audit, MTTR trends, and backups.',
     path: 'self-hosting/', name: 'Self-hosting', group: 'Run the server' },
   { file: 'sign-in.md', title: 'Single sign-on and access control in Wardori',
     description: 'Connect Google Workspace, Microsoft Entra ID, Okta or Keycloak over OpenID Connect, and grant roles by project and environment.',
     path: 'sign-in/', name: 'Sign-in and access', group: 'Run the server' },
-  { file: 'ci.md', title: 'Security scans in GitHub Actions and GitLab CI | Wardori',
-    description: 'Scan every pull request with the Wardori GitHub Action or GitLab template. Exit codes, SARIF output, baselines and safe settings for forks.',
+  { file: 'ci.md', title: 'Fail-closed security scans in GitHub Actions and GitLab CI | Wardori',
+    description: 'Fail-closed PR checks with exit code 2 on scanner crashes, base-branch policy verification, fail_on_reachable_only, verify_cmd, SARIF, and baselines.',
     path: 'ci/', name: 'Run in CI', group: 'Use it' },
   { file: 'configuration.md', title: 'Wardori configuration and .wardori.yml policy',
-    description: 'Every environment variable of the server and command line, and the policy file: what fails a build, ignore rules with an end date, licence rules.',
+    description: 'Every environment variable and .wardori.yml policy option: fail_on, fail_on_reachable_only, verify_cmd, expiring ignore rules, and licence rules.',
     path: 'configuration/', name: 'Configuration', group: 'Use it' },
-  { file: 'ai-agents.md', title: 'Use Wardori from an AI coding agent',
-    description: 'Let Claude Code, Cursor, Codex or Gemini CLI install Wardori, run a security scan and read the ranked JSON report. No account or API key needed.',
+  { file: 'ai-agents.md', title: 'Use Wardori from an AI coding agent (MCP, hooks, --format agent)',
+    description: 'Connect Claude Code, Cursor, Codex, or Gemini CLI to Wardori via 7 local stdio MCP tools including wardori_verify, --format agent, and wardori hook install.',
     path: 'ai-agents/', name: 'AI coding agents', group: 'Use it' },
-  { file: 'vs-snyk.md', title: 'Wardori vs Snyk: self-hosted open source vs hosted platform',
-    description: 'Wardori compared with Snyk on hosting, accounts, pricing model, scan scope, dashboard and reachability, with sources checked 2026-12-26 and Wardori limits stated.',
+  { file: 'roadmap.md', title: 'Wardori roadmap and anti-roadmap',
+    description: 'What Wardori builds next for AI-native, fail-closed AppSec — and the anti-roadmap of bloated SaaS features Wardori deliberately refuses to build.',
+    path: 'roadmap/', name: 'Roadmap & Anti-Roadmap', group: 'Use it' },
+  { file: 'vs-snyk.md', title: 'Wardori vs Snyk: AI-native local AppSec vs hosted platform',
+    description: 'Wardori v0.4.0 compared with Snyk on local stdio MCP, fail-closed CI, self-verifying auto-fix, hosting, pricing, and candid limits.',
     path: 'vs-snyk/', name: 'Wardori vs Snyk', group: 'Compare' },
-  { file: 'vs-aikido.md', title: 'Wardori vs Aikido: self-hosted scanner vs code-to-cloud platform',
-    description: 'Wardori compared with Aikido on hosting, accounts, pricing model, scan scope, dashboard and reachability, with sources checked 2026-12-26 and Wardori limits stated.',
+  { file: 'vs-aikido.md', title: 'Wardori vs Aikido: fail-closed OSS vs hosted code-to-cloud',
+    description: 'Wardori v0.4.0 compared with Aikido on AI agent verification loops, fail-closed CI, self-hosting, pricing, and candid limits.',
     path: 'vs-aikido/', name: 'Wardori vs Aikido', group: 'Compare' },
-  { file: 'vs-defectdojo.md', title: 'Wardori vs DefectDojo: scanner vs vulnerability management',
-    description: 'Wardori scans and ranks findings itself; DefectDojo imports results from 500+ tools and manages triage. Compared on hosting, pricing, scope and limits, checked 2026-12-26.',
+  { file: 'vs-defectdojo.md', title: 'Wardori vs DefectDojo: AI-native scanner vs vulnerability hub',
+    description: 'Wardori scans, deduplicates, verifies AI fixes, and ships OIDC RBAC in Apache-2.0; DefectDojo imports 500+ tools for SecOps triage. Compared honestly.',
     path: 'vs-defectdojo/', name: 'Wardori vs DefectDojo', group: 'Compare' },
-  { file: 'install.vi.md', title: 'Cài đặt Wardori: quét bảo mật mã nguồn mở, tự host',
-    description: 'Hướng dẫn tiếng Việt: cài Wardori bằng một dòng lệnh, chạy dashboard bằng Docker, đăng nhập SSO, phân quyền theo dự án và quét tự động trong CI.',
+  { file: 'install.vi.md', title: 'Cài đặt Wardori: AppSec mã nguồn mở AI-native, fail-closed',
+    description: 'Hướng dẫn tiếng Việt: cài Wardori bằng một dòng lệnh, kết nối AI agent qua MCP, chạy dashboard bằng Docker hoặc --local và quét fail-closed trong CI.',
     path: 'vi/', name: 'Cài đặt (tiếng Việt)', group: 'Other languages', lang: 'vi' },
 ];
 const here = new URL('./', import.meta.url);
@@ -99,7 +102,7 @@ export function buildDocs() {
   <a class="skip" href="#main">Skip to content</a>
   <header class="top"><div>
     <a class="logo" href="${deep}" aria-label="Wardori home">${logo}</a>
-    <nav aria-label="Main"><a href="${up}" class="here">Docs</a><a href="${deep}#film" class="roomy">Demo</a><a href="${REPO}">GitHub</a></nav>
+    <nav aria-label="Main"><a href="${up}" class="here">Docs</a><a href="${deep}#agent" class="roomy">AI Agents</a><a href="${REPO}">GitHub</a></nav>
   </div></header>
   <div class="page">
     <details class="menu" open><summary>All pages</summary><nav aria-label="Documentation">${menu}</nav></details>
