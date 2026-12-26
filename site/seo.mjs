@@ -14,11 +14,12 @@ export const HOME = {
 };
 
 export function head({ path, title, description, lang = 'en', crumb }) {
-  const url = SITE + path, image = `${SITE}og.png`;
+  const url = SITE + path, image = `${SITE}og.png`, logo = `${SITE}icon-192.png`;
   const data = crumb
-    ? [{ '@type': 'TechArticle', headline: crumb, description, inLanguage: lang, url, image, author: { '@type': 'Organization', name: 'Wardori', url: SITE } },
+    ? [{ '@type': 'TechArticle', headline: crumb, description, inLanguage: lang, url, image, author: { '@type': 'Organization', name: 'Wardori', url: SITE, logo } },
        { '@type': 'BreadcrumbList', itemListElement: [['Wardori', SITE], ['Docs', `${SITE}docs/`], ...(path === 'docs/' ? [] : [[crumb, url]])].map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) }]
     : [{ '@type': 'WebSite', name: 'Wardori', url: SITE },
+       { '@type': 'Organization', name: 'Wardori', url: SITE, logo, sameAs: [REPO, `${REPO}/pkgs/container/wardori`] },
        { '@type': 'SoftwareApplication', name: 'Wardori', description, url, image, applicationCategory: 'SecurityApplication', operatingSystem: 'Linux, macOS, Docker', license: `${REPO}/blob/main/LICENSE`, downloadUrl: `${REPO}/releases`, sameAs: [REPO, `${REPO}/pkgs/container/wardori`], isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } },
        { '@type': 'VideoObject', name: 'Wardori demo: from one command to one ranked list', description: 'A scan in the terminal, the findings ranked in the dashboard, one CVE explained point by point, and the upgrade plan. Sample data.', thumbnailUrl: `${SITE}demo-poster.jpg`, contentUrl: `${SITE}demo.mp4`, uploadDate: '2026-12-25T00:00:00+07:00', duration: 'PT50S' }];
   return `<title>${escape(title)}</title>

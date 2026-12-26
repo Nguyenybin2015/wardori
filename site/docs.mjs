@@ -88,7 +88,11 @@ export function buildDocs() {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   ${head({ ...page, path: `docs/${page.path}`, crumb: page.name })}
   <meta name="theme-color" content="#0b2027">
+  <link rel="icon" href="${deep}favicon.ico" sizes="48x48">
+  <link rel="icon" href="${deep}favicon-48x48.png" type="image/png" sizes="48x48">
+  <link rel="icon" href="${deep}favicon-96x96.png" type="image/png" sizes="96x96">
   <link rel="icon" href="${deep}favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="${deep}apple-touch-icon.png" sizes="180x180">
   <script type="module" src="/src/docs.js"></script>
 </head>
 <body class="docs">
