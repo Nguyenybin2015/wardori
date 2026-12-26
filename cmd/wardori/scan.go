@@ -34,7 +34,7 @@ type scanFlags struct {
 func (f *scanFlags) bind(c *cobra.Command) {
 	fl := c.Flags()
 	fl.StringSliceVar(&f.with, "with", nil, "also run opt-in scanners: checkov, grype")
-	fl.StringVarP(&f.format, "format", "f", "table", "stdout format: table, json, sarif, html, markdown")
+	fl.StringVarP(&f.format, "format", "f", "table", "stdout format: table, json, sarif, html, markdown, agent")
 	fl.StringArrayVarP(&f.outputs, "output", "o", nil, "also write a report file, as format=path (repeatable)")
 	fl.StringVar(&f.failOn, "fail-on", "", "lowest severity that fails the build (overrides policy)")
 	fl.BoolVar(&f.noFail, "no-fail", false, "exit 0 even when the policy is violated")
@@ -316,7 +316,7 @@ func firstLine(s string) string {
 	return line
 }
 
-var formats = []string{"table", "json", "sarif", "html", "markdown"}
+var formats = []string{"table", "json", "sarif", "html", "markdown", "agent"}
 
 type outputFile struct{ format, path string }
 

@@ -21,7 +21,7 @@ import (
 )
 
 // Formats lists the values Write accepts.
-var Formats = []string{"table", "json", "sarif", "html", "markdown"}
+var Formats = []string{"table", "json", "sarif", "html", "markdown", "agent"}
 
 type Options struct {
 	Color bool // ANSI colours, table only
@@ -29,7 +29,7 @@ type Options struct {
 	// the table, and lifts its default limit.
 	Verbose bool
 	// Limit caps the findings listed per kind in a table, or in total in
-	// markdown. 0 picks a default. The other formats are always complete.
+	// markdown and agent. 0 picks a default. The other formats are always complete.
 	Limit int
 	// Known is the number of open findings left out because a baseline has them.
 	Known int
@@ -50,6 +50,8 @@ func Write(w io.Writer, format string, r *model.Report, opt Options) error {
 		err = writeHTML(&buf, r)
 	case "markdown":
 		writeMarkdown(&buf, r, opt)
+	case "agent":
+		err = writeAgent(&buf, r, opt)
 	default:
 		return fmt.Errorf("unknown report format %q, use one of %s", format, strings.Join(Formats, ", "))
 	}

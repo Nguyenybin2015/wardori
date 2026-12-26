@@ -12,6 +12,7 @@ import (
 	"github.com/Nguyenybin2015/wardori/internal/fix"
 	"github.com/Nguyenybin2015/wardori/internal/mcp"
 	"github.com/Nguyenybin2015/wardori/internal/model"
+	"github.com/Nguyenybin2015/wardori/internal/report"
 	"github.com/Nguyenybin2015/wardori/internal/tools"
 )
 
@@ -135,6 +136,29 @@ func buildMCPServer() *mcp.Server {
 			},
 		},
 	}, handleMCPContainerScan)
+
+	srv.Register(mcp.Tool{
+		Name: "wardori_verify",
+		Description: "Fast, fail-closed verification of git-changed files (compared to HEAD or base ref) " +
+			"with optional baseline diffing. Returns token-minimal findings (file, line, ruleId, score, " +
+			"reachability, why, exactFix) and sets incomplete=true if any scanner fails or a lockfile is missing.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"directory": map[string]any{"type": "string", "description": "Directory to verify (default: current working directory)"},
+				"base":      map[string]any{"type": "string", "description": "Git ref to diff against (default: HEAD)"},
+				"baseline":  map[string]any{"type": "string", "description": "Optional path to a baseline Wardori JSON report"},
+				"only": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string", "enum": []string{"sca", "code", "iac", "secret", "license"}},
+					"description": "Limit verification to specific kinds",
+				},
+				"offline":   map[string]any{"type": "boolean", "description": "Run without network access using cached databases"},
+				"untrusted": map[string]any{"type": "boolean", "description": "Avoid contacting external hosts named in scanned files"},
+				"limit":     map[string]any{"type": "integer", "description": "Maximum findings to return (default: 50, max: 200)"},
+			},
+		},
+	}, handleMCPVerify)
 
 	return srv
 }
@@ -548,5 +572,86 @@ func handleMCPContainerScan(ctx context.Context, raw json.RawMessage) (any, erro
 		Warnings:        partialScanners(r),
 		Truncated:       truncated,
 		Findings:        shown,
+	}, nil
+}
+
+type mcpVerifyResult struct {
+	Project         string                `json:"project"`
+	BaseRef         string                `json:"baseRef"`
+	ChangedFiles    []string              `json:"changedFiles"`
+	Status          string                `json:"status"`
+	Incomplete      bool                  `json:"incomplete"`
+	FailedScanners  []string              `json:"failedScanners,omitempty"`
+	CoverageGaps    []string              `json:"coverageGaps,omitempty"`
+	PolicyViolated  bool                  `json:"policyViolated"`
+	ViolationsCount int                   `json:"violationsCount"`
+	NewFindings     int                   `json:"newFindings"`
+	KnownCount      int                   `json:"knownCount,omitempty"`
+	Truncated       bool                  `json:"truncated,omitempty"`
+	Findings        []report.AgentFinding `json:"findings"`
+}
+
+func handleMCPVerify(ctx context.Context, raw json.RawMessage) (any, error) {
+	var in struct {
+		Directory string   `json:"directory"`
+		Base      string   `json:"base"`
+		Baseline  string   `json:"baseline"`
+		Only      []string `json:"only"`
+		Offline   bool     `json:"offline"`
+		Untrusted bool     `json:"untrusted"`
+		Limit     int      `json:"limit"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("invalid arguments: %w", err)
+	}
+	dir := in.Directory
+	if strings.TrimSpace(dir) == "" {
+		dir = "."
+	}
+	abs, err := resolveDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	limit := clampMCPLimit(in.Limit)
+	outcome, err := executeVerify(ctx, abs, verifyFlags{
+		base:      in.Base,
+		baseline:  in.Baseline,
+		only:      in.Only,
+		offline:   in.Offline,
+		untrusted: in.Untrusted,
+		jobs:      4,
+		limit:     limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	ar := report.BuildAgentReport(outcome.FilteredReport, report.Options{Limit: limit, Known: outcome.Known})
+	status := "clean"
+	switch {
+	case outcome.Incomplete:
+		status = "incomplete"
+	case len(outcome.Violations) > 0:
+		status = "violations"
+	case len(ar.Findings) > 0:
+		status = "findings"
+	}
+	changed := outcome.ChangedFiles
+	if changed == nil {
+		changed = []string{}
+	}
+	return mcpVerifyResult{
+		Project:         outcome.Project,
+		BaseRef:         outcome.BaseRef,
+		ChangedFiles:    changed,
+		Status:          status,
+		Incomplete:      outcome.Incomplete,
+		FailedScanners:  outcome.FailedScanners,
+		CoverageGaps:    outcome.CoverageGaps,
+		PolicyViolated:  len(outcome.Violations) > 0,
+		ViolationsCount: len(outcome.Violations),
+		NewFindings:     openCount(outcome.FilteredReport),
+		KnownCount:      outcome.Known,
+		Truncated:       ar.Truncated,
+		Findings:        ar.Findings,
 	}, nil
 }
