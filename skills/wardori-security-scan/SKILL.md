@@ -86,6 +86,19 @@ pinned `requirements.txt`) and `wardori fix . --pr` opens a pull request.
 unless the user asks.** Show the plan first, then let the user choose.
 After applying fixes, re-run the scan and the project's tests.
 
+## Local MCP server (`wardori mcp`)
+
+If your agent supports Model Context Protocol (MCP) over stdio, configure
+`wardori mcp` (read-only, local, no account or quota) to call six tools
+directly:
+
+- `wardori_scan` — scan a directory (supports `only`, `offline`, `untrusted`, `deep`, `limit`).
+- `wardori_diff` — diff a baseline JSON report against a head report or live scan to focus only on new PR findings.
+- `wardori_container_scan` — scan a container image reference directly.
+- `wardori_explain` — inspect a finding by `rule_id` or `fingerprint`.
+- `wardori_fix_plan` — compute a read-only dependency upgrade plan.
+- `wardori_tools_status` — check installed and pinned scanners.
+
 ## Safety rules
 
 - Do not send scan reports or secret findings to external services.
