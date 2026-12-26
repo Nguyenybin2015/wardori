@@ -27,15 +27,17 @@ type overview struct {
 	TopProjects  []project      `json:"topProjects"`
 }
 
+const effectiveClosed = "(CASE WHEN status = 'ignored' AND ignore_until IS NOT NULL AND ignore_until <= now() THEN NULL ELSE closed_at END)"
+
 // Every finding adds one on the day it was first seen and takes one away on the
 // day it was closed, so one pass and a running sum give the daily open counts.
 const trendQuery = `WITH days AS (
 		SELECT generate_series(current_date - 29, current_date, interval '1 day')::date AS day
 	), changes AS (
 		SELECT greatest(first_seen::date, current_date - 29) AS day, severity, 1 AS n FROM findings
-			WHERE project_id IN (%[1]s) AND (closed_at IS NULL OR closed_at >= current_date - 29)
+			WHERE project_id IN (%[1]s) AND (` + effectiveClosed + ` IS NULL OR ` + effectiveClosed + ` >= current_date - 29)
 		UNION ALL
-		SELECT closed_at::date, severity, -1 FROM findings WHERE project_id IN (%[1]s) AND closed_at >= current_date - 29
+		SELECT ` + effectiveClosed + `::date, severity, -1 FROM findings WHERE project_id IN (%[1]s) AND ` + effectiveClosed + ` >= current_date - 29
 	), daily AS (
 		SELECT day, sum(n) FILTER (WHERE severity = 'critical') AS c, sum(n) FILTER (WHERE severity = 'high') AS h,
 			sum(n) FILTER (WHERE severity = 'medium') AS m, sum(n) FILTER (WHERE severity = 'low') AS l
@@ -57,32 +59,32 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *caller) err
 	for k := range kinds {
 		out.ByKind[k] = 0
 	}
-	err := s.db.conn(ctx, func(db *pgx.Conn) error {
-		err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM (`+scope+`) p), `+severityCounts+`,
+	err := s.db.readTx(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM (`+scope+`) p), `+severityCounts+`,
 				count(*) FILTER (WHERE kev), count(*) FILTER (WHERE fixable)
-			FROM findings WHERE project_id IN (`+scope+`) AND status = 'open'`, a...).
+			FROM findings WHERE project_id IN (`+scope+`) AND `+effectiveOpen, a...).
 			Scan(&out.Projects, &out.Open.Critical, &out.Open.High, &out.Open.Medium, &out.Open.Low, &out.Open.Unknown, &out.KEV, &out.Fixable)
 		if err != nil {
 			return err
 		}
-		err = db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fixed_at > now() - interval '30 days'),
+		err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fixed_at > now() - interval '30 days'),
 				(avg(extract(epoch FROM fixed_at - first_seen)) / 86400)::float8
 			FROM findings WHERE project_id IN (`+scope+`) AND status = 'fixed' AND fixed_at > now() - interval '90 days'`, a...).
 			Scan(&out.FixedLast30d, &out.MTTRDays)
 		if err != nil {
 			return err
 		}
-		rows, _ := db.Query(ctx, "SELECT kind, count(*) FROM findings WHERE project_id IN ("+scope+") AND status = 'open' GROUP BY kind", a...)
+		rows, _ := tx.Query(ctx, "SELECT kind, count(*) FROM findings WHERE project_id IN ("+scope+") AND "+effectiveOpen+" GROUP BY kind", a...)
 		var kind string
 		var n int
 		if _, err = pgx.ForEachRow(rows, []any{&kind, &n}, func() error { out.ByKind[kind] = n; return nil }); err != nil {
 			return err
 		}
-		rows, _ = db.Query(ctx, fmt.Sprintf(trendQuery, scope), a...)
+		rows, _ = tx.Query(ctx, fmt.Sprintf(trendQuery, scope), a...)
 		if out.Trend, err = pgx.AppendRows(out.Trend, rows, pgx.RowToStructByPos[trendPoint]); err != nil {
 			return err
 		}
-		out.TopProjects, err = queryProjects(ctx, db, c, scope, "ORDER BY f.score DESC, f.critical DESC, f.high DESC, p.name, p.id LIMIT 5", a)
+		out.TopProjects, err = queryProjects(ctx, tx, c, scope, "ORDER BY f.score DESC, f.critical DESC, f.high DESC, p.name, p.id LIMIT 5", a)
 		return err
 	})
 	if err != nil {

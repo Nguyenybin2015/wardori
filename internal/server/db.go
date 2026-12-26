@@ -60,6 +60,12 @@ func (p *pool) tx(ctx context.Context, fn func(pgx.Tx) error) error {
 	return p.conn(ctx, func(c *pgx.Conn) error { return pgx.BeginFunc(ctx, c, fn) })
 }
 
+func (p *pool) readTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	return p.conn(ctx, func(c *pgx.Conn) error {
+		return pgx.BeginTxFunc(ctx, c, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
+	})
+}
+
 func (p *pool) exec(ctx context.Context, sql string, args ...any) (n int64, err error) {
 	err = p.conn(ctx, func(c *pgx.Conn) error {
 		tag, err := c.Exec(ctx, sql, args...)

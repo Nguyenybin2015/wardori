@@ -352,17 +352,24 @@ func (s *server) clone(ctx context.Context, org, rawURL, branch, home, dir strin
 		args = append(args, "--branch", branch)
 	}
 	ctx, tooBig := context.WithCancelCause(ctx)
+	var watch sync.WaitGroup
+	defer watch.Wait()
 	defer tooBig(nil)
-	go func() {
-		for range time.Tick(time.Second) {
-			if ctx.Err() != nil {
+	watch.Go(func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
 				return
-			}
-			if dirSize(dir) > maxRepoSize {
-				tooBig(errors.New("the repository is too large"))
+			case <-t.C:
+				if dirSize(dir) > maxRepoSize {
+					tooBig(errors.New("the repository is too large"))
+					return
+				}
 			}
 		}
-	}()
+	})
 	if _, err = s.git(ctx, env, home, append(args, "--", u.String(), dir)...); err != nil {
 		return "", "", err
 	}

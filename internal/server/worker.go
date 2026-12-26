@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,10 +22,11 @@ const (
 	workers      = 2
 	scanTimeout  = 45 * time.Minute // including the clone
 	pollInterval = 5 * time.Second
-	heartbeat    = 20 * time.Second
 	maxAttempts  = 3
 	maxQueued    = 200 // scans waiting per organisation
 )
+
+var heartbeat = 20 * time.Second
 
 // queueMany queues a scan for all projects that match a condition and have none
 // waiting, as far as their organisation's share of the queue allows. To be
@@ -39,6 +41,7 @@ const queueMany = `INSERT INTO scans (project_id, status, trigger, branch)
 
 type job struct {
 	id, project  int64
+	attempts     int
 	org, name    string
 	repo, branch string
 }
@@ -54,6 +57,7 @@ func (s *server) wakeWorker() {
 func (s *server) runWorker(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	cleanOrphanScanDirs(os.TempDir())
 	s.maintain(ctx) // recovers scans of a crashed server before new ones start
 	wg.Go(func() {
 		for sleep(ctx, time.Minute, nil) {
@@ -99,13 +103,10 @@ func sleep(ctx context.Context, d time.Duration, wake <-chan struct{}) bool {
 
 // maintain does the periodic work. Every step can run on several servers at once.
 func (s *server) maintain(ctx context.Context) {
+	if err := s.recoverAbandonedScans(ctx); err != nil && ctx.Err() == nil {
+		s.log.Error("maintenance failed", "step", "recover abandoned scans", "err", err)
+	}
 	for _, step := range []struct{ name, sql string }{
-		// A running scan sends heartbeats; one that stopped belongs to a crashed server.
-		{"fail abandoned scans", fmt.Sprintf(`UPDATE scans s SET status = 'failed', finished_at = now(), error = 'the server stopped while the scan was running'
-			WHERE status = 'running' AND heartbeat_at < now() - interval '2 minutes' AND (attempts >= %d
-				OR EXISTS (SELECT 1 FROM scans o WHERE o.project_id = s.project_id AND o.id <> s.id AND (o.status = 'queued' OR o.status = 'running' AND o.id > s.id)))`, maxAttempts)},
-		{"requeue abandoned scans", `UPDATE scans SET status = 'queued', heartbeat_at = NULL
-			WHERE status = 'running' AND heartbeat_at < now() - interval '2 minutes'`},
 		{"reopen expired ignores", `WITH due AS (
 				SELECT id FROM findings WHERE status = 'ignored' AND ignore_until <= now() FOR UPDATE SKIP LOCKED
 			), reopened AS (
@@ -137,6 +138,66 @@ func (s *server) maintain(ctx context.Context) {
 	}
 }
 
+func (s *server) recoverAbandonedScans(ctx context.Context) error {
+	return s.db.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(claimLock)); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id, project_id, attempts FROM scans
+			WHERE status = 'running' AND heartbeat_at < now() - interval '2 minutes'
+			ORDER BY id FOR UPDATE SKIP LOCKED`)
+		if err != nil {
+			return err
+		}
+		type abandoned struct {
+			ID, ProjectID int64
+			Attempts      int
+		}
+		due, err := pgx.CollectRows(rows, pgx.RowToStructByPos[abandoned])
+		if err != nil {
+			return err
+		}
+		for _, d := range due {
+			var blocked bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scans WHERE project_id = $1 AND id <> $2
+				AND (status = 'queued' OR (status = 'running' AND id > $2)))`, d.ProjectID, d.ID).Scan(&blocked)
+			if err != nil {
+				return err
+			}
+			if d.Attempts >= maxAttempts || blocked {
+				if _, err := tx.Exec(ctx, `UPDATE scans SET status = 'failed', finished_at = now(),
+					error = 'the server stopped while the scan was running'
+					WHERE id = $1 AND status = 'running' AND attempts = $2`, d.ID, d.Attempts); err != nil {
+					return err
+				}
+				continue
+			}
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			_, err = sp.Exec(ctx, `UPDATE scans SET status = 'queued', heartbeat_at = NULL
+				WHERE id = $1 AND status = 'running' AND attempts = $2`, d.ID, d.Attempts)
+			if err == nil {
+				if err := sp.Commit(ctx); err != nil {
+					return err
+				}
+				continue
+			}
+			_ = sp.Rollback(ctx)
+			if !isUniqueViolation(err) {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE scans SET status = 'failed', finished_at = now(),
+				error = 'the server stopped while the scan was running'
+				WHERE id = $1 AND status = 'running' AND attempts = $2`, d.ID, d.Attempts); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 const claimLock = 0x636c61696d // "claim"
 
 // claim starts the next scan. The organisation with the fewest running scans
@@ -154,7 +215,7 @@ func (s *server) claim(ctx context.Context) (j job, err error) {
 				ORDER BY (SELECT count(*) FROM scans r JOIN projects rp ON rp.id = r.project_id WHERE r.status = 'running' AND rp.org_id = qo.id),
 					qo.scan_claimed_at NULLS FIRST, q.id
 				LIMIT 1 FOR UPDATE OF q SKIP LOCKED)
-			RETURNING s.id, p.id, o.name, p.name, p.repo_url, p.branch`).Scan(&j.id, &j.project, &j.org, &j.name, &j.repo, &j.branch)
+			RETURNING s.id, p.id, s.attempts, o.name, p.name, p.repo_url, p.branch`).Scan(&j.id, &j.project, &j.attempts, &j.org, &j.name, &j.repo, &j.branch)
 		if err != nil {
 			return err
 		}
@@ -168,15 +229,17 @@ func (s *server) runJob(ctx context.Context, j job) {
 	log := s.log.With("scan", j.id, "project", j.project)
 	log.Info("scan started")
 	jobCtx, cancel := context.WithTimeout(ctx, scanTimeout)
+	var hb sync.WaitGroup
+	defer hb.Wait()
 	defer cancel()
-	go func() {
+	hb.Go(func() {
 		for sleep(jobCtx, heartbeat, nil) {
-			n, err := s.db.exec(jobCtx, "UPDATE scans SET heartbeat_at = now() WHERE id = $1 AND status IN ('running', 'done')", j.id)
-			if err == nil && n == 0 { // project deleted, or given up by another server
+			n, err := s.db.exec(jobCtx, "UPDATE scans SET heartbeat_at = now() WHERE id = $1 AND status = 'running' AND attempts = $2", j.id, j.attempts)
+			if err == nil && n == 0 { // project deleted, or lease taken by another server
 				cancel()
 			}
 		}
-	}()
+	})
 
 	err := s.cloneAndScan(jobCtx, j)
 	if err == nil {
@@ -189,9 +252,12 @@ func (s *server) runJob(ctx context.Context, j job) {
 	if ctx.Err() != nil {
 		log.Info("scan interrupted by shutdown, queued again")
 		n, err := s.db.exec(save, `UPDATE scans s SET status = 'queued', heartbeat_at = NULL, attempts = attempts - 1
-			WHERE id = $1 AND status = 'running' AND NOT EXISTS (SELECT 1 FROM scans WHERE project_id = s.project_id AND status = 'queued')`, j.id)
+			WHERE id = $1 AND status = 'running' AND attempts = $2 AND NOT EXISTS (SELECT 1 FROM scans WHERE project_id = s.project_id AND status = 'queued')`, j.id, j.attempts)
 		if err == nil && n > 0 {
 			return
+		}
+		if err != nil && !isUniqueViolation(err) {
+			log.Error("requeuing scan failed", "err", err)
 		}
 	}
 	log.Error("scan failed", "err", err)
@@ -204,8 +270,8 @@ func (s *server) runJob(ctx context.Context, j job) {
 		msg = "the scan took too long or was cancelled"
 	}
 	cut(&msg, 1000)
-	if _, err := s.db.exec(save, "UPDATE scans SET status = 'failed', finished_at = now(), error = $2 WHERE id = $1 AND status = 'running'",
-		j.id, strings.ToValidUTF8(strings.ReplaceAll(msg, "\x00", ""), "?")); err != nil {
+	if _, err := s.db.exec(save, "UPDATE scans SET status = 'failed', finished_at = now(), error = $2 WHERE id = $1 AND status = 'running' AND attempts = $3",
+		j.id, strings.ToValidUTF8(strings.ReplaceAll(msg, "\x00", ""), "?"), j.attempts); err != nil {
 		log.Error("saving scan status failed", "err", err)
 	}
 }
@@ -216,7 +282,7 @@ func (s *server) cloneAndScan(ctx context.Context, j job) (err error) {
 			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
 		}
 	}()
-	tmp, err := os.MkdirTemp("", "wardori-scan-") // mode 0700
+	tmp, err := os.MkdirTemp("", fmt.Sprintf("wardori-worker-%d-", os.Getpid())) // mode 0700
 	if err != nil {
 		return err
 	}
@@ -246,7 +312,7 @@ func (s *server) cloneAndScan(ctx context.Context, j job) (err error) {
 	var res ingestResult
 	for range maxAttempts { // a scan is too expensive to lose it to a lock
 		err = s.applyTx(ctx, func(tx pgx.Tx) error {
-			res, err = s.apply(ctx, tx, j.project, rep, j.id, nil)
+			res, err = s.apply(ctx, tx, j.project, rep, j.id, j.attempts, nil)
 			return err
 		})
 		if !isBusy(err) {
@@ -258,6 +324,35 @@ func (s *server) cloneAndScan(ctx context.Context, j job) (err error) {
 	}
 	s.notifySlack(res)
 	return nil
+}
+
+func cleanOrphanScanDirs(baseDir string) {
+	entries, err := os.ReadDir(baseDir)
+	if err != nil {
+		return
+	}
+	self := os.Getpid()
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "wardori-worker-") {
+			continue
+		}
+		rest := strings.TrimPrefix(name, "wardori-worker-")
+		pidStr, _, ok := strings.Cut(rest, "-")
+		if !ok {
+			continue
+		}
+		pid, err := strconv.Atoi(pidStr)
+		if err != nil || pid <= 0 || pid == self || pidAlive(pid) {
+			continue
+		}
+		p := filepath.Join(baseDir, name)
+		info, err := os.Lstat(p)
+		if err != nil || !info.IsDir() || !ownedBySelf(info) {
+			continue
+		}
+		_ = os.RemoveAll(p)
+	}
 }
 
 // sanitize copies a report, dropping text that PostgreSQL cannot store: NUL and invalid UTF-8.

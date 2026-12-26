@@ -41,26 +41,41 @@ const severityCounts = `count(*) FILTER (WHERE severity = 'critical') AS critica
 	count(*) FILTER (WHERE severity = 'unknown') AS unknown`
 
 type project struct {
-	ID             int64      `json:"id"`
-	Name           string     `json:"name"`
-	TargetType     string     `json:"targetType"`
-	RepoURL        string     `json:"repoUrl"`
-	Branch         string     `json:"branch"`
-	Environment    string     `json:"environment"`
-	Role           string     `json:"role"` // the caller's
-	LastScanAt     *time.Time `json:"lastScanAt"`
-	LastScanStatus string     `json:"lastScanStatus"` // empty if never scanned
-	Open           counts     `json:"open"`
-	Score          int        `json:"score"` // highest score of an open finding
+	ID              int64      `json:"id"`
+	Name            string     `json:"name"`
+	TargetType      string     `json:"targetType"`
+	RepoURL         string     `json:"repoUrl"`
+	Branch          string     `json:"branch"`
+	Environment     string     `json:"environment"`
+	Role            string     `json:"role"` // the caller's
+	LastScanAt      *time.Time `json:"lastScanAt"`
+	LastScanStatus  string     `json:"lastScanStatus"` // empty if never scanned
+	LastScanPartial bool       `json:"lastScanPartial"`
+	LastScanNotes   []string   `json:"lastScanNotes"`
+	Open            counts     `json:"open"`
+	Score           int        `json:"score"` // highest score of an open finding
 }
 
 const projectQuery = `SELECT p.id, p.name, p.target_type, p.repo_url, p.branch, p.environment, done.finished_at, coalesce(last.status, ''),
+		coalesce(last.partial, false), coalesce(last.notes, '[]'::jsonb),
 		f.critical, f.high, f.medium, f.low, f.unknown, f.score
 	FROM projects p
-	LEFT JOIN LATERAL (SELECT status FROM scans WHERE project_id = p.id ORDER BY id DESC LIMIT 1) last ON true
+	LEFT JOIN LATERAL (
+		SELECT status, notes,
+			(status = 'done' AND (
+				(jsonb_typeof(notes) = 'array' AND jsonb_array_length(notes) > 0)
+				OR (jsonb_typeof(scanners) = 'array' AND EXISTS (
+					SELECT 1 FROM jsonb_array_elements(scanners) AS sc
+					WHERE sc->>'status' = 'error'
+						OR (sc->>'status' = 'skipped' AND jsonb_typeof(sc->'kinds') = 'array' AND jsonb_array_length(sc->'kinds') > 0)
+						OR (sc->>'status' = 'ok' AND coalesce(sc->>'error', '') <> '')
+				))
+			)) AS partial
+		FROM scans WHERE project_id = p.id ORDER BY id DESC LIMIT 1
+	) last ON true
 	LEFT JOIN LATERAL (SELECT finished_at FROM scans WHERE project_id = p.id AND status = 'done' ORDER BY id DESC LIMIT 1) done ON true
 	CROSS JOIN LATERAL (SELECT ` + severityCounts + `, coalesce(max(score), 0) AS score
-		FROM findings WHERE project_id = p.id AND status = 'open') f
+		FROM findings WHERE project_id = p.id AND ` + effectiveOpen + `) f
 	WHERE p.id IN `
 
 // queryProjects loads projects from the subquery that caller.scope returned.
@@ -68,8 +83,12 @@ func queryProjects(ctx context.Context, q querier, c *caller, scope, suffix stri
 	rows, _ := q.Query(ctx, projectQuery+"("+scope+") "+suffix, a...)
 	return pgx.AppendRows([]project{}, rows, func(row pgx.CollectableRow) (p project, err error) {
 		err = row.Scan(&p.ID, &p.Name, &p.TargetType, &p.RepoURL, &p.Branch, &p.Environment, &p.LastScanAt, &p.LastScanStatus,
+			&p.LastScanPartial, &p.LastScanNotes,
 			&p.Open.Critical, &p.Open.High, &p.Open.Medium, &p.Open.Low, &p.Open.Unknown, &p.Score)
 		p.Role = c.roleOn(p.Name, p.Environment).String()
+		if p.LastScanNotes == nil {
+			p.LastScanNotes = []string{}
+		}
 		return p, err
 	})
 }
@@ -321,6 +340,7 @@ type scan struct {
 	FinishedAt *time.Time      `json:"finishedAt"`
 	Counts     counts          `json:"counts"`
 	Scanners   json.RawMessage `json:"scanners"` // []model.ScannerRun
+	Notes      []string        `json:"notes"`
 }
 
 func (s *server) listScans(w http.ResponseWriter, r *http.Request, c *caller) error {
@@ -334,14 +354,19 @@ func (s *server) listScans(w http.ResponseWriter, r *http.Request, c *caller) er
 		return q.err
 	}
 	ctx, out := r.Context(), []scan{}
-	err = s.db.conn(ctx, func(db *pgx.Conn) error {
-		if _, err := requireProject(ctx, db, c, id, viewer, noLock); err != nil {
+	err = s.db.readTx(ctx, func(tx pgx.Tx) error {
+		if _, err := requireProject(ctx, tx, c, id, viewer, noLock); err != nil {
 			return err
 		}
-		rows, _ := db.Query(ctx, `SELECT id, status, trigger, branch, commit, error, created_at, finished_at, counts, scanners
+		rows, _ := tx.Query(ctx, `SELECT id, status, trigger, branch, commit, error, created_at, finished_at, counts, scanners, notes
 			FROM scans WHERE project_id = $1 ORDER BY id DESC LIMIT $2 OFFSET $3`, id, limit, offset)
 		var err error
 		out, err = pgx.AppendRows(out, rows, pgx.RowToStructByPos[scan])
+		for i := range out {
+			if out[i].Notes == nil {
+				out[i].Notes = []string{}
+			}
+		}
 		return err
 	})
 	if err != nil {
@@ -362,14 +387,14 @@ func (s *server) listPackages(w http.ResponseWriter, r *http.Request, c *caller)
 	}
 	match := likePattern(q.Get("q"))
 	ctx, out := r.Context(), page[json.RawMessage]{Items: []json.RawMessage{}}
-	err = s.db.conn(ctx, func(db *pgx.Conn) error {
-		if _, err := requireProject(ctx, db, c, id, viewer, noLock); err != nil {
+	err = s.db.readTx(ctx, func(tx pgx.Tx) error {
+		if _, err := requireProject(ctx, tx, c, id, viewer, noLock); err != nil {
 			return err
 		}
-		if err := db.QueryRow(ctx, "SELECT count(*) FROM packages WHERE project_id = $1 AND lower(name) LIKE $2", id, match).Scan(&out.Total); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM packages WHERE project_id = $1 AND lower(name) LIKE $2", id, match).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, _ := db.Query(ctx, `SELECT data FROM packages WHERE project_id = $1 AND lower(name) LIKE $2
+		rows, _ := tx.Query(ctx, `SELECT data FROM packages WHERE project_id = $1 AND lower(name) LIKE $2
 			ORDER BY name, version, id LIMIT $3 OFFSET $4`, id, match, limit, offset)
 		var err error
 		out.Items, err = pgx.AppendRows(out.Items, rows, pgx.RowTo[json.RawMessage])

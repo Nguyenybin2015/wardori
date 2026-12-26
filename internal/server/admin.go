@@ -164,8 +164,10 @@ func (s *server) saveGroup(w http.ResponseWriter, r *http.Request, c *caller, id
 	}
 
 	ctx := r.Context()
+	origID := id
 	var out []group
 	err = s.administer(ctx, c, func(tx pgx.Tx, c *caller) error {
+		id := origID
 		var err error
 		if id == 0 {
 			err = tx.QueryRow(ctx, "INSERT INTO groups (org_id, name, external_name) VALUES ($1, $2, $3) RETURNING id", c.org, name, in.ExternalName).Scan(&id)

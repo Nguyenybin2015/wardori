@@ -84,13 +84,26 @@ func serveCmd() *cobra.Command {
 	}
 }
 
-func serverScan(ctx context.Context, dir string, p server.ScanRequest) (*model.Report, error) {
+func serverScanConfig(dir string, p server.ScanRequest) (engine.Config, error) {
 	cfg, err := scanConfig(dir, "directory", dir)
+	if err != nil {
+		return engine.Config{}, err
+	}
+	// Untrusted repositories must not exclude paths or enable opt-in scanners on the server.
+	cfg.Exclude = nil
+	cfg.Policy.Exclude = nil
+	cfg.Extra = map[string]bool{}
+	cfg.Policy.Scanners = nil
+	cfg.Untrusted = true
+	cfg.Project, cfg.Branch, cfg.Commit, cfg.SourceRepo = p.Project, p.Branch, p.Commit, p.SourceRepo
+	return cfg, nil
+}
+
+func serverScan(ctx context.Context, dir string, p server.ScanRequest) (*model.Report, error) {
+	cfg, err := serverScanConfig(dir, p)
 	if err != nil {
 		return nil, err
 	}
-	cfg.Untrusted = true
-	cfg.Project, cfg.Branch, cfg.Commit, cfg.SourceRepo = p.Project, p.Branch, p.Commit, p.SourceRepo
 	return engine.Scan(ctx, cfg)
 }
 

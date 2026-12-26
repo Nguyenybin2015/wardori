@@ -233,7 +233,7 @@ func Diff(base, head *model.Report) (added, fixed []model.Finding) {
 		}
 	}
 	for _, f := range base.Findings {
-		if !f.Ignored && !present[f.Fingerprint] && head.Complete(f.Kind) {
+		if !f.Ignored && !present[f.Fingerprint] && head.CompleteSources(f.Sources, f.Kind) {
 			fixed = append(fixed, f)
 		}
 	}

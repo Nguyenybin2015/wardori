@@ -1,7 +1,10 @@
 // Package model holds the types shared by every part of Wardori.
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type Severity string
 
@@ -90,6 +93,7 @@ type Finding struct {
 	Score        int          `json:"score"` // priority 0..1000
 	Ignored      bool         `json:"ignored,omitempty"`
 	IgnoreReason string       `json:"ignoreReason,omitempty"`
+	IgnoreUntil  *time.Time   `json:"ignoreUntil,omitempty"`
 	SecretTag    string       `json:"-"` // tells secrets in the same place apart; part of the fingerprint
 }
 
@@ -128,19 +132,70 @@ type Report struct {
 	Notes         []string     `json:"notes,omitempty"` // what the policy or a flag kept out of the scan
 }
 
-// Complete reports whether k was scanned and nothing covering it failed.
+// Complete reports whether k was scanned and nothing covering it failed or
+// reported incomplete coverage.
 func (r *Report) Complete(k Kind) bool {
 	covered := false
 	for _, s := range r.Scanners {
+		if s.Name == "coverage" {
+			if s.Status != "ok" || s.Error != "" {
+				if (len(s.Kinds) == 0 && (k == KindSCA || k == KindLicense)) || slices.Contains(s.Kinds, k) {
+					return false
+				}
+			}
+			continue
+		}
 		for _, sk := range s.Kinds {
 			if sk != k {
 				continue
 			}
-			if s.Status == "error" {
+			if s.Status != "ok" || s.Error != "" {
 				return false
 			}
-			covered = covered || s.Status == "ok"
+			covered = true
 		}
 	}
 	return covered
+}
+
+// EffectiveSources normalises a finding's scanner provenance for completeness
+// checks. Derived license findings from "policy" depend on "trivy".
+func EffectiveSources(sources []string, k Kind) []string {
+	var out []string
+	for _, src := range sources {
+		if src == "" {
+			continue
+		}
+		if k == KindLicense && src == "policy" {
+			src = "trivy"
+		}
+		if !slices.Contains(out, src) {
+			out = append(out, src)
+		}
+	}
+	return out
+}
+
+// CompleteSources reports whether every scanner in sources completed k cleanly.
+// Legacy findings without recorded sources fall back to Complete(k).
+func (r *Report) CompleteSources(sources []string, k Kind) bool {
+	if !r.Complete(k) {
+		return false
+	}
+	srcs := EffectiveSources(sources, k)
+	if len(srcs) == 0 {
+		return true
+	}
+	ok := make(map[string]bool, len(r.Scanners))
+	for _, s := range r.Scanners {
+		if s.Name != "coverage" && s.Status == "ok" && s.Error == "" && slices.Contains(s.Kinds, k) {
+			ok[s.Name] = true
+		}
+	}
+	for _, src := range srcs {
+		if !ok[src] {
+			return false
+		}
+	}
+	return true
 }

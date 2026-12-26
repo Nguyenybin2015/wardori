@@ -25,7 +25,6 @@ var (
 	severities = set("critical", "high", "medium", "low", "unknown")
 	kinds      = set("sca", "code", "container", "iac", "secret", "license")
 	reaches    = set("unknown", "called", "imported", "not_imported", "not_called")
-	statuses   = set(statusOpen, statusFixed, statusIgnored)
 )
 
 type issue struct {
@@ -49,7 +48,15 @@ type event struct {
 	Note   string    `json:"note"`
 }
 
-const issueQuery = `SELECT f.data, f.id, f.project_id, p.name, f.status, f.first_seen, f.last_seen, f.fixed_at, f.ignore_reason, f.ignore_until, p.environment
+const (
+	effectiveOpen     = "(status = 'open' OR (status = 'ignored' AND ignore_until IS NOT NULL AND ignore_until <= now()))"
+	effectiveOpenF    = "(f.status = 'open' OR (f.status = 'ignored' AND f.ignore_until IS NOT NULL AND f.ignore_until <= now()))"
+	effectiveIgnoredF = "(f.status = 'ignored' AND (f.ignore_until IS NULL OR f.ignore_until > now()))"
+)
+
+const issueQuery = `SELECT f.data, f.id, f.project_id, p.name,
+		CASE WHEN f.status = 'ignored' AND f.ignore_until IS NOT NULL AND f.ignore_until <= now() THEN 'open' ELSE f.status END,
+		f.first_seen, f.last_seen, f.fixed_at, f.ignore_reason, f.ignore_until, p.environment
 	FROM findings f JOIN projects p ON p.id = f.project_id `
 
 func (c *caller) scanIssue(row pgx.CollectableRow) (i issue, err error) {
@@ -86,10 +93,16 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 		and("f.project_id = %s", id)
 	}
 	if v := q.Get("status"); v != "" {
-		if !statuses[v] {
+		switch v {
+		case statusOpen:
+			where += " AND " + effectiveOpenF
+		case statusIgnored:
+			where += " AND " + effectiveIgnoredF
+		case statusFixed:
+			where += " AND f.status = 'fixed'"
+		default:
 			q.reject("status")
 		}
-		and("f.status = %s", v)
 	}
 	if v := q.list("severity", severities); v != nil {
 		and("f.severity = ANY(%s)", v)
@@ -124,11 +137,11 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 	}
 
 	ctx, out := r.Context(), page[issue]{Items: []issue{}}
-	err := s.db.conn(ctx, func(db *pgx.Conn) error {
-		if err := db.QueryRow(ctx, "SELECT count(*) FROM findings f "+where, a...).Scan(&out.Total); err != nil {
+	err := s.db.readTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM findings f "+where, a...).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, _ := db.Query(ctx, fmt.Sprintf("%s %s ORDER BY %s LIMIT %d OFFSET %d", issueQuery, where, order, limit, offset), a...)
+		rows, _ := tx.Query(ctx, fmt.Sprintf("%s %s ORDER BY %s LIMIT %d OFFSET %d", issueQuery, where, order, limit, offset), a...)
 		var err error
 		out.Items, err = pgx.AppendRows(out.Items, rows, c.scanIssue)
 		return err
@@ -159,12 +172,12 @@ func (s *server) getFinding(w http.ResponseWriter, r *http.Request, c *caller) e
 		History []event `json:"history"`
 	}{History: []event{}}
 	ctx := r.Context()
-	err = s.db.conn(ctx, func(db *pgx.Conn) error {
+	err = s.db.readTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		if out.issue, err = loadIssue(ctx, db, c, id); err != nil {
+		if out.issue, err = loadIssue(ctx, tx, c, id); err != nil {
 			return err
 		}
-		rows, _ := db.Query(ctx, "SELECT at, actor, action, note FROM finding_events WHERE finding_id = $1 ORDER BY id DESC LIMIT 200", id)
+		rows, _ := tx.Query(ctx, "SELECT at, actor, action, note FROM finding_events WHERE finding_id = $1 ORDER BY id DESC LIMIT 200", id)
 		out.History, err = pgx.AppendRows(out.History, rows, pgx.RowToStructByPos[event])
 		return err
 	})
@@ -229,8 +242,9 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 			return err
 		}
 		var status, by string
-		err := tx.QueryRow(ctx, "SELECT status, ignored_by FROM findings WHERE id = $1 AND org_id = $2", id, c.org).
-			Scan(&status, &by)
+		var curUntil *time.Time
+		err := tx.QueryRow(ctx, "SELECT status, ignored_by, ignore_until FROM findings WHERE id = $1 AND org_id = $2", id, c.org).
+			Scan(&status, &by, &curUntil)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return errNotFound
@@ -238,7 +252,7 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 			return err
 		case status == statusFixed:
 			return fail(http.StatusConflict, "this finding is already fixed")
-		case in.Status == statusOpen && status == statusIgnored && by == "policy":
+		case in.Status == statusOpen && status == statusIgnored && by == "policy" && (curUntil == nil || curUntil.After(time.Now())):
 			return fail(http.StatusConflict, "this finding is ignored by the project's policy file; change it there")
 		}
 		if in.Status != statusOpen || status != statusOpen {
