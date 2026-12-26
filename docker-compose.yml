@@ -31,6 +31,7 @@ services:
       WARDORI_TRUSTED_PROXIES: ${WARDORI_TRUSTED_PROXIES:-}
       WARDORI_GITHUB_WEBHOOK_SECRET: ${WARDORI_GITHUB_WEBHOOK_SECRET:-}
       WARDORI_SLACK_WEBHOOK: ${WARDORI_SLACK_WEBHOOK:-}
+      WARDORI_ALLOW_PRIVATE_SLACK: ${WARDORI_ALLOW_PRIVATE_SLACK:-}
     ports: ["127.0.0.1:8686:8686"]
     volumes: [cache:/home/wardori/.cache]
     # no-new-privileges breaks Docker from snap (AppArmor); the image has no setuid files instead.

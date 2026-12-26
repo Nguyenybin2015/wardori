@@ -24,7 +24,7 @@ Extends the REST contract in architecture.md. This file wins where they differ.
   (own and through groups). There are no deny rules. No role = the project does not exist
   for the caller: 404, absent from lists, counts, trends, search and totals. Visible but
   insufficient role = 403. Permissions are read on every request, so revoking is immediate.
-- API tokens: ingest plus viewer, limited to the token's own scope. Ingest outside it = 403.
+- API tokens: ingest only (`POST /api/ingest`), limited to the token's own scope. Other endpoints and ingest outside scope = 403.
 
 - Group memberships that come from SSO count only in sessions started through SSO.
 - Creating a project for a repository on the host of WARDORI_GIT_TOKEN needs an
@@ -44,7 +44,7 @@ never returned, and changing the issuer needs a new secret.
 
 Identity key is (org, issuer, subject), never the email alone. First login: links to an existing
 user of the same organisation with that email, else creates a user with the default role.
-Refused when: email missing, `email_verified` is false, domain not in allowedDomains (when set),
+Refused when: email missing, `email_verified` is missing or not true, domain not in allowedDomains (when set),
 or the email belongs to another organisation. Every login replaces the user's SSO-managed group
 memberships with those in the groups claim that match a group's externalName; manual
 memberships stay. SSO sessions last 12 hours. requireSso blocks passwords for everybody except

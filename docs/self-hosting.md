@@ -49,7 +49,7 @@ decrypts the single sign-on secret.
 
 ## Add projects
 
-**From the dashboard.** Choose **Projects > Add project** and paste the `https://...` address of a repository. The
+**From the dashboard.** Choose **Projects > Add a project** and paste the `https://...` address of a repository. The
 server clones it, scans it, and scans it again every day, so that new CVEs show up in code that did not change.
 
 For private repositories, put a read-only token into `.env` and run `docker compose up -d`. The person who adds the
@@ -119,9 +119,7 @@ cookies. Next: [single sign-on and access by project](sign-in.md).
 Two things matter: the database and `.env`. The `cache` volume only holds downloads.
 
 ```bash
-umask 077   # the files hold password hashes and secrets
-docker compose exec -T db pg_dump -U wardori --clean --if-exists wardori | gzip > "wardori-$(date +%F).sql.gz"
-gzip -t "wardori-$(date +%F).sql.gz" && cp .env "wardori-$(date +%F).env"
+bash -euo pipefail -c 'umask 077; f="wardori-$(date +%F)"; docker compose exec -T db pg_dump -U wardori --clean --if-exists wardori | gzip > "$f.sql.gz.tmp" && gzip -t "$f.sql.gz.tmp" && mv -f "$f.sql.gz.tmp" "$f.sql.gz" && install -m 600 .env "$f.env"'
 ```
 
 The copy of `.env` holds secrets: store it encrypted. A cron entry for a daily backup at 03:15:
