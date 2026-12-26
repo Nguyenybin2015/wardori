@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type AnchorHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { safeHashPath } from './url';
 
 interface Loc {
   path: string;
@@ -6,7 +7,14 @@ interface Loc {
 }
 const read = (): Loc => {
   // Links such as /#/issues/12 also work, for servers without an SPA fallback.
-  if (location.hash.startsWith('#/')) history.replaceState(null, '', location.hash.slice(1));
+  const next = safeHashPath(location.hash, location.origin);
+  if (next) {
+    try {
+      history.replaceState(null, '', next);
+    } catch {
+      /* ignore rejected history updates */
+    }
+  }
   return { path: location.pathname.replace(/\/+$/, '') || '/', search: new URLSearchParams(location.search) };
 };
 const Ctx = createContext<Loc>({ path: '/', search: new URLSearchParams() });

@@ -64,12 +64,20 @@ const projectQuery = `SELECT p.id, p.name, p.target_type, p.repo_url, p.branch, 
 		SELECT status, notes,
 			(status = 'done' AND (
 				(jsonb_typeof(notes) = 'array' AND jsonb_array_length(notes) > 0)
-				OR (jsonb_typeof(scanners) = 'array' AND EXISTS (
-					SELECT 1 FROM jsonb_array_elements(scanners) AS sc
-					WHERE sc->>'status' = 'error'
-						OR (sc->>'status' = 'skipped' AND jsonb_typeof(sc->'kinds') = 'array' AND jsonb_array_length(sc->'kinds') > 0)
-						OR (sc->>'status' = 'ok' AND coalesce(sc->>'error', '') <> '')
-				))
+				OR CASE WHEN jsonb_typeof(scanners) = 'array' THEN
+					NOT EXISTS (
+						SELECT 1 FROM jsonb_array_elements(scanners) AS sc
+						WHERE sc->>'status' = 'ok'
+							AND jsonb_typeof(sc->'kinds') = 'array'
+							AND jsonb_array_length(sc->'kinds') > 0
+					)
+					OR EXISTS (
+						SELECT 1 FROM jsonb_array_elements(scanners) AS sc
+						WHERE sc->>'status' = 'error'
+							OR (sc->>'status' = 'skipped' AND jsonb_typeof(sc->'kinds') = 'array' AND jsonb_array_length(sc->'kinds') > 0)
+							OR (sc->>'status' = 'ok' AND coalesce(sc->>'error', '') <> '')
+					)
+				ELSE true END
 			)) AS partial
 		FROM scans WHERE project_id = p.id ORDER BY id DESC LIMIT 1
 	) last ON true

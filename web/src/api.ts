@@ -34,6 +34,8 @@ export interface Project {
   branch?: string;
   lastScanAt: string | null;
   lastScanStatus?: string;
+  lastScanPartial?: boolean;
+  lastScanNotes?: string[];
   open?: Counts;
   score: number;
 }
@@ -118,6 +120,7 @@ export interface Scan {
   finishedAt: string | null;
   counts?: Counts;
   scanners?: ScannerRun[] | null;
+  notes?: string[] | null;
 }
 export interface Token {
   id: Id;

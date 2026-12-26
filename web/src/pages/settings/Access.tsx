@@ -4,7 +4,7 @@ import { api, ROLES, useApi, type Grant, type Group, type Project, type Role, ty
 import { Link } from '../../router';
 import { atLeast, ROLE_HELP, ROLE_LABEL } from '../../session';
 import { Confirm, Dialog, Empty, ErrorBox, Field, Icon, Load, Loading, Time, useSubmit } from '../../ui';
-import { ALL, isComplete, Matches, ScopeFields, ScopeText, toScope } from './Scope';
+import { ALL, isComplete, Matches, ScopeFields, ScopeText, toScope, validateScopeDraft } from './Scope';
 
 const who = (g: Pick<Grant, 'subjectType' | 'subjectName'>) => (g.subjectType === 'group' ? `Group ${g.subjectName}` : g.subjectName);
 
@@ -121,6 +121,10 @@ function GrantDialog({ projects, onClose, onDone }: { projects: Project[]; onClo
   const { busy, error, onSubmit } = useSubmit(async () => {
     const target = group ?? user;
     if (!target) throw new Error('Choose a user or a group.');
+    if (!admin) {
+      const scopeErr = validateScopeDraft(draft);
+      if (scopeErr) throw new Error(scopeErr);
+    }
     await api('/grants', { method: 'POST', body: { subjectType: type, subjectId: target.id, role, ...scope } });
     onDone();
   });
@@ -189,7 +193,7 @@ function GrantDialog({ projects, onClose, onDone }: { projects: Project[]; onClo
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={busy}>
+          <button className="btn primary" disabled={busy || (!admin && !isComplete(draft))}>
             Add grant
           </button>
         </footer>

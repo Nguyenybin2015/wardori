@@ -8,3 +8,19 @@ export function safeUrl(url: string | undefined): URL | null {
     return null;
   }
 }
+
+export function safeHashPath(hash: string, origin: string): string | null {
+  if (!hash.startsWith('#/')) return null;
+  const raw = hash.slice(1);
+  if (raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001f\u007f]/.test(raw)) return null;
+  try {
+    const base = new URL(origin);
+    const resolved = new URL(raw, base);
+    if (resolved.origin !== base.origin) return null;
+    const out = resolved.pathname + resolved.search + resolved.hash;
+    if (!out.startsWith('/') || out.startsWith('//')) return null;
+    return out;
+  } catch {
+    return null;
+  }
+}

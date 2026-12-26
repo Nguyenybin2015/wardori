@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, useApi, type Group, type User } from '../../api';
 import { Link } from '../../router';
+import { GROUP_EXTERNAL_NAME_MAX } from '../../scopeLogic';
 import { Confirm, Dialog, Empty, ErrorBox, Field, Load, useSubmit } from '../../ui';
 
 export function Groups() {
@@ -116,7 +117,7 @@ function GroupDialog({ group, onClose, onDone }: { group: Group | null; onClose:
       <form onSubmit={onSubmit}>
         <Field label="Name">{(id) => <input id={id} name="name" required maxLength={100} defaultValue={group?.name} autoComplete="off" />}</Field>
         <Field label="Single sign-on group (optional)" hint="The value your identity provider sends in the groups claim. Entra ID sends the object ID, not the name. Members then follow that group at each sign-in. Changing it removes the members that came from the old one.">
-          {(id, h) => <input id={id} name="externalName" maxLength={255} defaultValue={group?.externalName ?? ''} aria-describedby={h} autoComplete="off" />}
+          {(id, h) => <input id={id} name="externalName" maxLength={GROUP_EXTERNAL_NAME_MAX} defaultValue={group?.externalName ?? ''} aria-describedby={h} autoComplete="off" />}
         </Field>
         <fieldset>
           <legend>Members</legend>

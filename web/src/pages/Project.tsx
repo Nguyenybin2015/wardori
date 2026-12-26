@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { inScope } from '../access';
 import { api, guard, useApi, type Package, type Page, type Project, type Scan, type ScannerRun, type Token } from '../api';
 import { Link, navigate } from '../router';
+import { runBadge, summarizeScan } from '../scanState';
 import { atLeast, useSession } from '../session';
 import { cap, Confirm, Copy, Dialog, duration, Empty, Env, ErrorBox, ExtLink, Field, Icon, kindLabel, Load, PageHead, Pager, plural, SevCounts, shellQuote, Time, useSubmit } from '../ui';
 import { Reveal, TokenDialog, TokenTable, type NewToken } from './settings/Tokens';
 import { IssueList } from './Issues';
-import { EnvSelect, ScanState } from './Projects';
+import { EnvSelect } from './Projects';
 
 const TABS = { issues: 'Issues', scans: 'Scans', packages: 'Packages and licences', keys: 'Scan keys' } as const;
 
@@ -38,7 +39,7 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
       navigate(`${base}/scans`);
     });
   });
-  const failed = latest?.status === 'done' ? (latest.scanners ?? []).filter((s) => s.status === 'error') : [];
+  const latestSummary = summarizeScan(latest);
 
   return (
     <Load of={project} rows={10} title="Project">
@@ -83,19 +84,11 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
             )}
           </PageHead>
           {scan.error && <ErrorBox error={scan.error} />}
-          {latest?.status === 'failed' && tab !== 'scans' && (
+          {latestSummary.banner && tab !== 'scans' && (
             <div className="notice bad">
               <Icon name="issues" />
               <p>
-                <b>The latest scan failed.</b> The results below come from an earlier scan. <Link to={`${base}/scans`}>See what went wrong</Link>
-              </p>
-            </div>
-          )}
-          {failed.length > 0 && tab !== 'scans' && (
-            <div className="notice bad">
-              <Icon name="issues" />
-              <p>
-                <b>The latest scan is incomplete.</b> {failed.map((s) => s.name).join(', ')} failed, so new issues of these types may be missing: {[...new Set(failed.flatMap((s) => s.kinds ?? []))].map(kindLabel).join(', ').toLowerCase()}. <Link to={`${base}/scans`}>See the scan</Link>
+                <b>{latestSummary.banner.headline}</b> {latestSummary.banner.detail} <Link to={`${base}/scans`}>{latestSummary.banner.linkLabel}</Link>
               </p>
             </div>
           )}
@@ -233,19 +226,19 @@ function Scans({ scans, project }: { scans: ReturnType<typeof useApi<Scan[] | nu
 
 function ScanItem({ s, open }: { s: Scan; open: boolean }) {
   const runs = s.scanners ?? [];
-  const failed = runs.filter((r) => r.status === 'error').length;
+  const summary = summarizeScan(s);
   const took = s.finishedAt ? new Date(s.finishedAt).getTime() - new Date(s.createdAt).getTime() : null;
   return (
     <li>
-      <details open={open || s.status === 'failed'}>
+      <details open={open || s.status === 'failed' || summary.incomplete}>
         <summary>
-          {s.status === 'done' && failed > 0 ? (
-            <span className="state bad">
-              <Icon name="issues" />
-              Incomplete, {plural(failed, 'scanner')} failed
+          {summary.badge.icon ? (
+            <span className={`state ${summary.badge.cls}`}>
+              <Icon name={summary.badge.icon} />
+              {summary.badge.label}
             </span>
           ) : (
-            <ScanState status={s.status} />
+            <span className="muted">{summary.badge.label}</span>
           )}
           <span className="scan-meta">
             <Time at={s.createdAt} />
@@ -262,6 +255,12 @@ function ScanItem({ s, open }: { s: Scan; open: boolean }) {
             <p className="prose">{s.error}</p>
           </div>
         )}
+        {summary.notes.length > 0 && (
+          <div className="notice bad">
+            <Icon name="issues" />
+            <p className="prose">{summary.notes.map((n) => n.trim()).filter(Boolean).join(' ') || 'The scan recorded warnings.'}</p>
+          </div>
+        )}
         {runs.length > 0 ? (
           <ul className="runs">
             {runs.map((r, k) => (
@@ -269,7 +268,7 @@ function ScanItem({ s, open }: { s: Scan; open: boolean }) {
             ))}
           </ul>
         ) : (
-          !s.error && <p className="muted">{s.finishedAt ? 'No scanner results were recorded.' : 'Results appear here when the scan ends.'}</p>
+          !s.error && summary.notes.length === 0 && <p className="muted">{s.finishedAt ? 'No scanner results were recorded.' : 'Results appear here when the scan ends.'}</p>
         )}
       </details>
     </li>
@@ -277,19 +276,19 @@ function ScanItem({ s, open }: { s: Scan; open: boolean }) {
 }
 
 function Run({ r }: { r: ScannerRun }) {
-  const cls = r.status === 'ok' ? 'ok' : r.status === 'error' ? 'bad' : 'wait';
+  const badge = runBadge(r);
   return (
-    <li className={cls}>
-      <span className={`state ${cls}`}>
-        <Icon name={r.status === 'ok' ? 'ok' : r.status === 'error' ? 'issues' : 'skip'} />
-        {{ ok: 'Succeeded', error: 'Failed', skipped: 'Skipped' }[r.status] ?? r.status}
+    <li className={badge.cls}>
+      <span className={`state ${badge.cls}`}>
+        {badge.icon && <Icon name={badge.icon} />}
+        {badge.label}
       </span>
       <b>
         {r.name} <small className="mono">{r.version}</small>
       </b>
       <span>{(r.kinds ?? []).map((k) => kindLabel(k)).join(', ')}</span>
       <span className="num">{r.status === 'skipped' ? '' : duration(r.durationMs)}</span>
-      {r.error && <p className="mono break">{r.error}</p>}
+      {r.error && <p className="mono break">{r.error.trim() || 'Scanner reported warnings.'}</p>}
     </li>
   );
 }
