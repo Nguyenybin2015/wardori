@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { envLabel, UNASSIGNED, withEnv } from '../access';
-import { api, ApiError, useApi, type Environment, type Project } from '../api';
+import { api, useApi, type Environment, type Project } from '../api';
 import { Link, navigate, useLocation } from '../router';
+import { projectCreateError, projectScanBadge } from '../scanState';
 import { useSession } from '../session';
 import { Dialog, Empty, Env, EnvPicker, ErrorBox, Field, Icon, Load, n, PageHead, SevCounts, Time, useSubmit } from '../ui';
 import { NoAccess } from './Overview';
 
-export function ScanState({ status }: { status?: string }) {
-  if (!status) return <span className="muted">Not scanned</span>;
-  const [cls, label] = { done: ['ok', 'Complete'], failed: ['bad', 'Failed'], running: ['live', 'Running'], queued: ['wait', 'Queued'] }[status] ?? ['wait', status];
+export function ScanState({ status, partial }: { status?: string; partial?: boolean }) {
+  const badge = projectScanBadge({ lastScanStatus: status, lastScanPartial: partial });
+  if (!badge.icon) return <span className="muted">{badge.label}</span>;
   return (
-    <span className={`state ${cls}`}>
-      <Icon name={cls === 'ok' ? 'ok' : cls === 'bad' ? 'issues' : 'skip'} />
-      {label}
+    <span className={`state ${badge.cls}`}>
+      <Icon name={badge.icon} />
+      {badge.label}
     </span>
   );
 }
@@ -99,7 +100,7 @@ export function ProjectsPage() {
                         <td>{p.lastScanAt ? <SevCounts counts={p.open} /> : <span className="muted">Not known</span>}</td>
                         <td className="mono" data-l="Branch">{p.branch || '–'}</td>
                         <td>
-                          <ScanState status={p.lastScanStatus} />
+                          <ScanState status={p.lastScanStatus} partial={p.lastScanPartial} />
                         </td>
                         <td data-l="Scanned">
                           <Time at={p.lastScanAt} />
@@ -137,7 +138,7 @@ function AddProject({ env, onClose }: { env: string; onClose: () => void }) {
     const val = (k: string) => String(f.get(k) ?? '').trim();
     const body = { name: val('name'), repoUrl: val('repoUrl'), branch: val('branch'), environment: val('environment') };
     const p = await api<Project>('/projects', { method: 'POST', body }).catch((e: unknown) => {
-      throw e instanceof ApiError && e.status === 403 ? new Error('You cannot create a project with this name in this environment. You need the member role there.') : e;
+      throw projectCreateError(e);
     });
     navigate(`/projects/${encodeURIComponent(p.id)}/scans`, { replace: true });
   });

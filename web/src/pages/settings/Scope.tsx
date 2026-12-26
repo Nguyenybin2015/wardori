@@ -1,21 +1,16 @@
 import { useId } from 'react';
-import { inScope, type Scope } from '../../access';
+import { envLabel, inScope, UNASSIGNED, type Scope } from '../../access';
 import { useApi, type Environment, type Project } from '../../api';
+import { ALL, isComplete, toScope, validateScopeDraft, type ScopeDraft } from '../../scopeLogic';
 import { Env, Icon, plural } from '../../ui';
 
-export type ScopeDraft = { mode: 'all' | 'one' | 'prefix'; name: string; environment: string };
-export const ALL: ScopeDraft = { mode: 'all', name: '', environment: '' };
-
-export function toScope(d: ScopeDraft): Scope {
-  const name = d.name.trim();
-  return { project: d.mode === 'all' ? null : d.mode === 'one' ? name : `${name.replace(/\*+$/, '')}*`, environment: d.environment || null };
-}
-export const isComplete = (d: ScopeDraft) => d.mode === 'all' || d.name.trim().replace(/\*+$/, '') !== '';
+export { ALL, isComplete, toScope, validateScopeDraft, type ScopeDraft };
 
 export function ScopeFields({ value, onChange, projects }: { value: ScopeDraft; onChange: (d: ScopeDraft) => void; projects: Project[] }) {
   const id = useId();
   const envs = useApi<Environment[] | null>('/environments');
   const names = [...new Set(projects.map((p) => p.name))].sort();
+  const scopeError = value.name.trim() !== '' ? validateScopeDraft(value) : null;
   return (
     <>
       <div className="pair">
@@ -31,6 +26,7 @@ export function ScopeFields({ value, onChange, projects }: { value: ScopeDraft; 
           <label htmlFor={`${id}e`}>Environment</label>
           <select id={`${id}e`} value={value.environment} onChange={(e) => onChange({ ...value, environment: e.target.value })}>
             <option value="">All environments</option>
+            <option value={UNASSIGNED}>{envLabel('')}</option>
             {(envs.data ?? []).map((e) => (
               <option key={e.name}>{e.name}</option>
             ))}
@@ -40,7 +36,13 @@ export function ScopeFields({ value, onChange, projects }: { value: ScopeDraft; 
       {value.mode !== 'all' && (
         <div className="field">
           <label htmlFor={`${id}n`}>{value.mode === 'one' ? 'Project name' : 'Start of the name'}</label>
-          <input id={`${id}n`} value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} required maxLength={200} list={value.mode === 'one' ? `${id}l` : undefined} placeholder={value.mode === 'prefix' ? 'backend-' : undefined} autoComplete="off" />
+          <input id={`${id}n`} value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} required maxLength={200} pattern={value.mode === 'one' ? '[^*]*' : undefined} list={value.mode === 'one' ? `${id}l` : undefined} placeholder={value.mode === 'prefix' ? 'backend-' : undefined} autoComplete="off" />
+          {scopeError && (
+            <p className="warn">
+              <Icon name="issues" />
+              <span>{scopeError}</span>
+            </p>
+          )}
           <datalist id={`${id}l`}>
             {names.map((n) => (
               <option key={n} value={n} />

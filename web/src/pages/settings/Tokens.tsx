@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { describeScope } from '../../access';
 import { api, useApi, type Project, type Token } from '../../api';
 import { Link } from '../../router';
+import { projectTokenScope } from '../../scopeLogic';
 import { Confirm, Copy, Dialog, Empty, ErrorBox, Field, Icon, Load, shellQuote, Time, useSubmit } from '../../ui';
-import { ALL, isComplete, Matches, ScopeFields, ScopeText, toScope, type ScopeDraft } from './Scope';
+import { ALL, isComplete, Matches, ScopeFields, ScopeText, toScope, validateScopeDraft, type ScopeDraft } from './Scope';
 
 export type NewToken = Token & { token: string };
 
@@ -14,7 +15,7 @@ export function Tokens() {
   return (
     <>
       <div className="lead">
-        <p>A token lets the CLI or a CI job send scan reports, and read results, inside its scope only.</p>
+        <p>A token lets the CLI or a CI job send scan reports inside its scope only.</p>
         <button className="btn primary" onClick={() => setAdding(true)}>
           Create a token
         </button>
@@ -134,7 +135,7 @@ export function Reveal({ t, forProject, onClose }: { t: NewToken; forProject?: b
         <Copy text={commands} />
       </div>
       <p>
-        This token covers {describeScope({ project: t.project ?? null, environment: t.environment ?? null })}. {t.environment || forProject ? 'The server refuses a report for anything else.' : 'Set --env to the environment you scan.'}
+        This token covers {describeScope({ project: t.project ?? null, environment: t.environment ?? null })}. {t.environment !== null || forProject ? 'The server refuses a report for anything else.' : 'Set --env to the environment you scan.'}
       </p>
       {plain && <p>This server uses plain http, so the CLI refuses to send the token. Put the server behind https first.</p>}
       {/* GitHub would evaluate an expression inside a project name. */}
@@ -161,11 +162,15 @@ export function Reveal({ t, forProject, onClose }: { t: NewToken; forProject?: b
 /** With `project`, the scope is fixed to exactly that project and cannot be widened here. */
 export function TokenDialog({ project, onClose, onDone }: { project?: Project; onClose: () => void; onDone: (t: NewToken) => void }) {
   const projects = useApi<Project[] | null>(project ? null : '/projects');
-  const scope = (d: ScopeDraft) => (project ? { project: project.name, environment: project.environment || null } : toScope(d));
+  const scope = (d: ScopeDraft) => (project ? projectTokenScope(project) : toScope(d));
   const [draft, setDraft] = useState(ALL);
   // In a scope a final * means "starts with", so such a name cannot be the exact scope of a key.
   const inexact = project?.name.endsWith('*');
   const { busy, error, onSubmit } = useSubmit(async (f) => {
+    if (!project) {
+      const scopeErr = validateScopeDraft(draft);
+      if (scopeErr) throw new Error(scopeErr);
+    }
     const days = Number(f.get('days'));
     onDone(await api<NewToken>('/tokens', { method: 'POST', body: { name: String(f.get('name')).trim(), ...scope(draft), expiresInDays: days || null } }));
   });
@@ -184,13 +189,13 @@ export function TokenDialog({ project, onClose, onDone }: { project?: Project; o
               </p>
             )}
             <p>
-              This key can only send reports to, and read, {describeScope(scope(draft))}.
+              This key can only send reports to {describeScope(scope(draft))}.
             </p>
             {!project.environment && (
               <p className="warn">
                 <Icon name="issues" />
                 <span>
-                  {project.name} has no environment, so the key covers every environment of the project named {project.name}, also those added later. To limit it, first set an environment with Edit.
+                  {project.name} has no environment, so this key only covers {project.name} without an environment (not named environments such as production).
                 </span>
               </p>
             )}
@@ -221,7 +226,7 @@ export function TokenDialog({ project, onClose, onDone }: { project?: Project; o
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={busy || inexact}>
+          <button className="btn primary" disabled={busy || inexact || (!project && !isComplete(draft))}>
             {project ? 'Create key' : 'Create token'}
           </button>
         </footer>
