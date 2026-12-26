@@ -4,6 +4,8 @@ package fix
 
 import (
 	"cmp"
+	"fmt"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -15,10 +17,13 @@ import (
 	"github.com/Nguyenybin2015/wardori/internal/model"
 )
 
+var lookPath = exec.LookPath
+
 type Upgrade struct {
 	Ecosystem, Name, From, To, File string
 	Direct, Major                   bool
 	Fixes                           []string // rule ids, sorted
+	Reason                          string   `json:"reason,omitempty"`
 }
 
 // Plan lists upgrades in a stable order. Manual holds those for which no
@@ -44,10 +49,22 @@ type fixable struct {
 // that helps and lists the remaining findings as Manual.
 func BuildPlan(r *model.Report, allowMajor bool) Plan {
 	groups := map[[4]string]*group{}
-	foreign := map[string]bool{} // directories managed by another npm client
+	jsLocksByDir := map[string]map[string]bool{}
+	unsupportedJSDir := map[string]bool{}
 	note := func(p *model.Package) {
-		if p != nil && foreignNPMLocks[path.Base(p.File)] {
-			foreign[path.Dir(p.File)] = true
+		if p == nil || p.File == "" {
+			return
+		}
+		base := path.Base(p.File)
+		dir := path.Dir(p.File)
+		if unsupportedJSLocks[base] {
+			unsupportedJSDir[dir] = true
+		}
+		if jsLockfiles[base] {
+			if jsLocksByDir[dir] == nil {
+				jsLocksByDir[dir] = map[string]bool{}
+			}
+			jsLocksByDir[dir][base] = true
 		}
 	}
 	for i := range r.Packages {
@@ -81,7 +98,16 @@ func BuildPlan(r *model.Report, allowMajor bool) Plan {
 			return cmp.Or(strings.Compare(a.fixed, b.fixed), strings.Compare(a.id, b.id))
 		})
 		editable := func(u Upgrade) bool {
-			return r.TargetType != "image" && automatic(u) && !(u.Ecosystem == "npm" && foreign[path.Dir(u.File)])
+			if r.TargetType == "image" || !automatic(u) {
+				return false
+			}
+			if u.Ecosystem == "npm" {
+				dir := path.Dir(u.File)
+				if unsupportedJSDir[dir] || len(jsLocksByDir[dir]) > 1 {
+					return false
+				}
+			}
+			return true
 		}
 		u, ok := g.resolve()
 		if ok && (allowMajor || !u.Major) && editable(u) {
@@ -240,15 +266,65 @@ func fixedBy(v version, fixes []version) bool {
 }
 
 var (
-	foreignNPMLocks = map[string]bool{"yarn.lock": true, "pnpm-lock.yaml": true, "bun.lock": true, "bun.lockb": true}
-	npmNameRE       = regexp.MustCompile(`^(@[A-Za-z0-9~_][A-Za-z0-9._~-]*/)?[A-Za-z0-9~_][A-Za-z0-9._~-]*$`)
-	pypiNameRE      = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`)
-	pypiSepRE       = regexp.MustCompile(`[-_.]+`)
-	requirementsRE  = regexp.MustCompile(`^requirements[A-Za-z0-9._-]*\.txt$`)
+	jsLockfiles        = map[string]bool{"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "yarn.lock": true}
+	unsupportedJSLocks = map[string]bool{"bun.lock": true, "bun.lockb": true}
+	npmNameRE          = regexp.MustCompile(`^(@[A-Za-z0-9~_][A-Za-z0-9._~-]*/)?[A-Za-z0-9~_][A-Za-z0-9._~-]*$`)
+	pypiNameRE         = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`)
+	pypiSepRE          = regexp.MustCompile(`[-_.]+`)
+	requirementsRE     = regexp.MustCompile(`^requirements[A-Za-z0-9._-]*\.txt$`)
 )
 
 func normalizePyPI(name string) string {
 	return strings.ToLower(pypiSepRE.ReplaceAllString(name, "-"))
+}
+
+// RequiredTool returns the ecosystem CLI binary needed to apply u, or empty
+// if u is applied purely in-process without spawning an external tool.
+func RequiredTool(u Upgrade) string {
+	base := path.Base(u.File)
+	switch u.Ecosystem {
+	case "npm":
+		switch base {
+		case "package-lock.json", "npm-shrinkwrap.json":
+			return "npm"
+		case "pnpm-lock.yaml":
+			return "pnpm"
+		case "yarn.lock":
+			return "yarn"
+		}
+	case "go":
+		if base == "go.mod" {
+			return "go"
+		}
+	case "pypi":
+		switch base {
+		case "poetry.lock":
+			return "poetry"
+		case "uv.lock":
+			return "uv"
+		}
+	}
+	return ""
+}
+
+// FilterAvailableTools fails closed for automatic upgrades whose ecosystem CLI
+// is not available on PATH, moving them to Manual with an explicit Reason.
+func FilterAvailableTools(p Plan) Plan {
+	var kept []Upgrade
+	manual := slices.Clone(p.Manual)
+	for _, u := range p.Upgrades {
+		if tool := RequiredTool(u); tool != "" {
+			if _, err := lookPath(tool); err != nil {
+				u.Reason = fmt.Sprintf("%s is not installed on PATH", tool)
+				manual = append(manual, u)
+				continue
+			}
+		}
+		kept = append(kept, u)
+	}
+	slices.SortFunc(kept, compareUpgrades)
+	slices.SortFunc(manual, compareUpgrades)
+	return Plan{Upgrades: kept, Manual: manual}
 }
 
 // automatic reports whether Apply supports u, and that every field of it,
@@ -262,14 +338,14 @@ func automatic(u Upgrade) bool {
 	base := path.Base(u.File)
 	switch u.Ecosystem {
 	case "npm":
-		return (base == "package-lock.json" || base == "npm-shrinkwrap.json") && npmNameRE.MatchString(u.Name)
+		return jsLockfiles[base] && npmNameRE.MatchString(u.Name)
 	case "go":
 		_, ok := goQuery(u)
 		return base == "go.mod" && ok
 	case "pypi":
 		// A local version such as 1.10.0+cu111 names a special build.
-		return requirementsRE.MatchString(base) && pypiNameRE.MatchString(u.Name) &&
-			!strings.Contains(u.From+u.To, "+")
+		return (requirementsRE.MatchString(base) || base == "pyproject.toml" || base == "poetry.lock" || base == "uv.lock") &&
+			pypiNameRE.MatchString(u.Name) && !strings.Contains(u.From+u.To, "+")
 	}
 	return false
 }

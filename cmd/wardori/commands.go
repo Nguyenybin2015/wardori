@@ -84,7 +84,7 @@ func fixCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			plan := fix.BuildPlan(r, major)
+			plan := fix.FilterAvailableTools(fix.BuildPlan(r, major))
 			if failed := failedScanners(r); len(failed) > 0 {
 				return fmt.Errorf("no plan, because the scan is incomplete: %s", strings.Join(failed, "; "))
 			}
@@ -161,6 +161,10 @@ func printPlan(c *cobra.Command, p fix.Plan) {
 		return
 	}
 	row := func(u fix.Upgrade) {
+		if u.Reason != "" {
+			fmt.Fprintf(w, "  %s\t%s\t%s -> %s\t%d issue(s)\t%s (%s)\n", u.Ecosystem, u.Name, u.From, u.To, len(u.Fixes), u.File, u.Reason)
+			return
+		}
 		fmt.Fprintf(w, "  %s\t%s\t%s -> %s\t%d issue(s)\t%s\n", u.Ecosystem, u.Name, u.From, u.To, len(u.Fixes), u.File)
 	}
 	if len(p.Upgrades) > 0 {
