@@ -335,7 +335,7 @@ func handleMCPFixPlan(ctx context.Context, raw json.RawMessage) (any, error) {
 	if failed := failedScanners(r); len(failed) > 0 {
 		return nil, fmt.Errorf("scan incomplete, cannot build safe fix plan: %s", strings.Join(failed, "; "))
 	}
-	plan := fix.BuildPlan(r, in.AllowMajor)
+	plan := fix.FilterAvailableTools(fix.BuildPlan(r, in.AllowMajor))
 	return map[string]any{
 		"project":   r.Project,
 		"readOnly":  true,

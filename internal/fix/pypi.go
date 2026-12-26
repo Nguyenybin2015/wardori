@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -11,7 +12,15 @@ import (
 // name, extras, "==", version, rest of line
 var pinRE = regexp.MustCompile(`^(\s*)([A-Za-z0-9][A-Za-z0-9._-]*)(\s*\[[^\]]*\])?(\s*==\s*)([^\s;#,\\=]+)(.*)$`)
 
-func applyPyPI(_ context.Context, dir, file string, ups []Upgrade) ([]string, error) {
+func applyPyPI(ctx context.Context, dir, file string, ups []Upgrade) ([]string, error) {
+	switch path.Base(file) {
+	case "pyproject.toml":
+		return applyPyProject(ctx, dir, file, ups)
+	case "poetry.lock":
+		return applyPoetry(ctx, dir, file, ups)
+	case "uv.lock":
+		return applyUV(ctx, dir, file, ups)
+	}
 	data, err := readFile(dir, file)
 	if err != nil {
 		return nil, err
