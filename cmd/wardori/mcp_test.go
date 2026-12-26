@@ -80,10 +80,16 @@ func writeSampleReport(t *testing.T, path string, findings []map[string]any) {
 	}
 }
 
-func TestMCPAllSixToolsEndToEnd(t *testing.T) {
+func TestMCPAllSevenToolsEndToEnd(t *testing.T) {
 	tmp := t.TempDir()
 	basePath := filepath.Join(tmp, "base.json")
 	headPath := filepath.Join(tmp, "head.json")
+
+	cleanRepo := initTestGitRepo(t)
+	unlockedRepo := initTestGitRepo(t)
+	writeFile(t, filepath.Join(unlockedRepo, "package.json"), `{"name":"demo","dependencies":{"lodash":"^4.17.15"}}`)
+	runGit(t, unlockedRepo, "add", ".")
+	runGit(t, unlockedRepo, "commit", "-q", "-m", "add unlocked manifest")
 
 	keptFinding := map[string]any{
 		"fingerprint": "fp-kept",
@@ -132,25 +138,33 @@ func TestMCPAllSixToolsEndToEnd(t *testing.T) {
 		{"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": map[string]any{"name": "wardori_fix_plan", "arguments": map[string]any{"directory": tmp, "report": headPath}}},
 		{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": map[string]any{"name": "wardori_container_scan", "arguments": map[string]any{"image": "--bad-flag"}}},
 		{"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": map[string]any{"name": "wardori_scan", "arguments": map[string]any{"directory": tmp, "only": []string{"invalid-kind"}}}},
+		{"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": map[string]any{"name": "wardori_verify", "arguments": map[string]any{"directory": cleanRepo}}},
+		{"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": map[string]any{"name": "wardori_verify", "arguments": map[string]any{"directory": unlockedRepo}}},
+		{"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": map[string]any{"name": "wardori_verify", "arguments": map[string]any{"directory": cleanRepo, "base": "--bad-ref"}}},
 	})
 
-	if len(resps) != 8 {
-		t.Fatalf("expected 8 JSON-RPC responses (notification excluded), got %d", len(resps))
+	if len(resps) != 11 {
+		t.Fatalf("expected 11 JSON-RPC responses (notification excluded), got %d", len(resps))
 	}
 
-	// 1. tools/list must expose all 6 tools.
+	// 1. tools/list must expose all 7 tools.
 	gotTools := map[string]bool{}
 	for _, tool := range resps[1].Result.Tools {
 		gotTools[tool.Name] = true
 	}
-	for _, want := range []string{
+	wantTools := []string{
 		"wardori_scan",
 		"wardori_explain",
 		"wardori_fix_plan",
 		"wardori_tools_status",
 		"wardori_diff",
 		"wardori_container_scan",
-	} {
+		"wardori_verify",
+	}
+	if len(gotTools) != len(wantTools) {
+		t.Errorf("tools/list count = %d, want %d (got %v)", len(gotTools), len(wantTools), gotTools)
+	}
+	for _, want := range wantTools {
 		if !gotTools[want] {
 			t.Errorf("tools/list missing expected tool %q (got %v)", want, gotTools)
 		}
@@ -211,5 +225,42 @@ func TestMCPAllSixToolsEndToEnd(t *testing.T) {
 	// 7. wardori_scan rejects unknown kind (fail-closed).
 	if !resps[7].Result.IsError || len(resps[7].Result.Content) == 0 || !strings.Contains(resps[7].Result.Content[0].Text, "unknown kind") {
 		t.Errorf("wardori_scan did not reject invalid kind: %+v", resps[7])
+	}
+
+	// 8. wardori_verify on clean repo returns status="clean" and incomplete=false.
+	if resps[8].Result.IsError || len(resps[8].Result.Content) == 0 {
+		t.Fatalf("wardori_verify clean failed: %+v", resps[8])
+	}
+	var verifyClean struct {
+		Status     string `json:"status"`
+		Incomplete bool   `json:"incomplete"`
+		BaseRef    string `json:"baseRef"`
+	}
+	if err := json.Unmarshal([]byte(resps[8].Result.Content[0].Text), &verifyClean); err != nil {
+		t.Fatalf("unmarshal wardori_verify clean: %v", err)
+	}
+	if verifyClean.Status != "clean" || verifyClean.Incomplete || verifyClean.BaseRef != "HEAD" {
+		t.Errorf("unexpected clean verify output: %+v", verifyClean)
+	}
+
+	// 9. wardori_verify on repo with missing lockfile MUST fail closed with incomplete=true.
+	if resps[9].Result.IsError || len(resps[9].Result.Content) == 0 {
+		t.Fatalf("wardori_verify unlocked failed unexpectedly: %+v", resps[9])
+	}
+	var verifyUnlocked struct {
+		Status       string   `json:"status"`
+		Incomplete   bool     `json:"incomplete"`
+		CoverageGaps []string `json:"coverageGaps"`
+	}
+	if err := json.Unmarshal([]byte(resps[9].Result.Content[0].Text), &verifyUnlocked); err != nil {
+		t.Fatalf("unmarshal wardori_verify unlocked: %v", err)
+	}
+	if !verifyUnlocked.Incomplete || verifyUnlocked.Status != "incomplete" || len(verifyUnlocked.CoverageGaps) == 0 {
+		t.Errorf("wardori_verify did not fail closed on missing lockfile: %+v", verifyUnlocked)
+	}
+
+	// 10. wardori_verify rejects flag-like base ref (fail-closed).
+	if !resps[10].Result.IsError || len(resps[10].Result.Content) == 0 || !strings.Contains(resps[10].Result.Content[0].Text, "invalid --base ref") {
+		t.Errorf("wardori_verify did not reject invalid base ref: %+v", resps[10])
 	}
 }
