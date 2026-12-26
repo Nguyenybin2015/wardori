@@ -70,18 +70,72 @@ func serveConfig(getenv func(string) string) (server.Config, error) {
 }
 
 func serveCmd() *cobra.Command {
-	return &cobra.Command{
+	var local bool
+	var from, dir, addr string
+	c := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the dashboard, API and background scanner",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
+			if local {
+				return runLocalServe(c, dir, from, addr)
+			}
 			cfg, err := serveConfig(os.Getenv)
 			if err != nil {
 				return err
 			}
+			if addr != "" {
+				cfg.Addr = addr
+			}
 			return server.Run(c.Context(), cfg)
 		},
 	}
+	c.Flags().BoolVar(&local, "local", false, "run a read-only local dashboard from a scan or JSON report (no PostgreSQL needed)")
+	c.Flags().StringVar(&from, "from", "", "existing Wardori JSON report to view in --local mode instead of scanning")
+	c.Flags().StringVar(&dir, "dir", ".", "directory to scan in --local mode")
+	c.Flags().StringVar(&addr, "addr", "", "listen address (default: $WARDORI_ADDR or 127.0.0.1:8686)")
+	return c
+}
+
+func runLocalServe(c *cobra.Command, dir, from, addr string) error {
+	ctx := c.Context()
+	var (
+		r   *model.Report
+		err error
+	)
+	if strings.TrimSpace(from) != "" {
+		r, err = readReport(from)
+		if err != nil {
+			return err
+		}
+	} else {
+		abs, err := resolveDir(dir)
+		if err != nil {
+			return err
+		}
+		cfg, err := scanConfig(abs, "directory", abs)
+		if err != nil {
+			return err
+		}
+		describe(ctx, &cfg, scanFlags{})
+		fmt.Fprintf(c.ErrOrStderr(), "Scanning %s...\n", cfg.Project)
+		r, err = engine.Scan(ctx, cfg)
+		if err != nil {
+			return err
+		}
+	}
+	listenAddr := strings.TrimSpace(addr)
+	if listenAddr == "" {
+		listenAddr = envOr("WARDORI_ADDR", "127.0.0.1:8686")
+	}
+	return server.RunLocal(ctx, server.LocalConfig{
+		Addr:   listenAddr,
+		Report: r,
+		Logger: slog.New(slog.NewJSONHandler(os.Stderr, nil)),
+		OnListen: func(bound string) {
+			fmt.Fprintf(c.ErrOrStderr(), "Wardori local dashboard (read-only): http://%s\n", bound)
+		},
+	})
 }
 
 func serverScanConfig(dir string, p server.ScanRequest) (engine.Config, error) {

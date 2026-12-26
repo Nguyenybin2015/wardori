@@ -46,6 +46,7 @@ yourself, run `make install` (needs Go 1.27 and Node 22). Then:
 
     wardori scan .
     wardori scan . -o html=report.html   # report for the browser, no server needed
+    wardori serve --local                # interactive local dashboard in RAM, no database needed
     wardori scan . --only secret         # leaked passwords and keys only, fast
     wardori container alpine:latest
     wardori sbom . -o sbom.json
