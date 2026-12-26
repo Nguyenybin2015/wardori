@@ -50,21 +50,25 @@ wardori init
 wardori scan .
 ```
 
-The first scan is slower, because it downloads vulnerability data (about 2 GB unpacked).
+The first scan is slower because it downloads vulnerability databases (about 2 GB unpacked).
 
 ```bash
-wardori scan . -o html=report.html      # a report for the browser
+wardori scan . --format agent           # compact output for AI coding agents
+wardori scan . -o html=report.html      # standalone report for the browser
+wardori serve --local                   # interactive local dashboard in RAM, no database needed
 wardori scan . --only secret            # leaked passwords and keys only
-wardori container nginx:latest          # a container image
-wardori sbom . -o sbom.json             # software bill of materials
-wardori fix .                           # show the upgrade plan
-wardori fix . --apply                   # edit the files; run your tests afterwards
+wardori container nginx:latest          # scan a container image
+wardori sbom . -o sbom.json             # CycloneDX / SPDX software bill of materials
+wardori fix .                           # show the dependency upgrade plan
+wardori fix . --apply --verify          # apply upgrades + run verify_cmd; rollback on failure
+wardori verify --baseline before.json . # confirm patched findings are gone without regressions
+wardori hook install                    # install local hooks for AI coding agents
 ```
 
-Exit codes: 0 clean, 1 the policy is violated, 2 the scan is incomplete.
+Exit codes: `0` clean, `1` policy violated, `2` scan incomplete (a scanner failed).
 
 A `WARNING` line names what could not be checked, such as a `package.json` without a lockfile. With `--strict`
-those cases exit with 2 as well.
+those cases exit with `2` as well.
 
 To scan without a network: scan once online, run `wardori tools update-db .`, then use
 `wardori scan . --offline`.
@@ -73,7 +77,7 @@ To scan without a network: scan once online, run `wardori tools update-db .`, th
 
 Release archives and the container image are built by the release workflow in this repository and covered by a
 build provenance attestation; the image is also signed with Cosign (keyless, through Sigstore). Replace
-`v0.2.0` below with the version you downloaded.
+`v0.4.0` below with the version you downloaded.
 
 The image, with Cosign:
 
@@ -81,13 +85,13 @@ The image, with Cosign:
 cosign verify \
   --certificate-identity-regexp '^https://github\.com/Nguyenybin2015/wardori/\.github/workflows/release\.yml@refs/tags/v.*$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/nguyenybin2015/wardori:v0.2.0
+  ghcr.io/nguyenybin2015/wardori:v0.4.0
 ```
 
 The image, with the GitHub CLI:
 
 ```bash
-gh attestation verify oci://ghcr.io/nguyenybin2015/wardori:v0.2.0 --repo Nguyenybin2015/wardori
+gh attestation verify oci://ghcr.io/nguyenybin2015/wardori:v0.4.0 --repo Nguyenybin2015/wardori
 ```
 
 A release archive you downloaded from the releases page, with the GitHub CLI, and against `checksums.txt`
@@ -103,9 +107,10 @@ Do not run it; download it again from the release page, and report it if it stil
 
 ## Next
 
+- [Use Wardori from an AI coding agent](ai-agents.md) via `wardori mcp`, `--format agent`, and `wardori hook install`.
 - [Run it in CI](ci.md) on every pull request.
 - [Host the dashboard yourself](self-hosting.md) to track findings over time and as a team.
-- [Configure the policy](configuration.md#policy-wardoriyml): what fails a build, what is ignored and until when.
+- [Configure the policy](configuration.md#policy-wardoriyml): `fail_on`, `fail_on_reachable_only`, `verify_cmd`, and expiring ignore rules.
 
 ## Problems
 

@@ -4,44 +4,48 @@ Checked against Aikido's own pages on **2026-12-26**. Prices are shown in
 different currencies by region and change over time; the pricing page linked
 at the end is the source of truth.
 
-Aikido is a hosted, all-in-one application security platform that goes well
-beyond code scanning: cloud posture, virtual machines, runtime protection
-and AI-generated fixes sit next to SCA, SAST, secrets and container scanning.
-Wardori is narrower and runs the other way: open source (Apache-2.0),
-self-hosted, no account or API key for the command line, and a dashboard on
-your own server. If you need code-to-cloud coverage from one vendor, Aikido
-covers ground Wardori does not try to cover. If your requirement is that
-code and findings stay on your infrastructure with no vendor account,
-Wardori is built for that and Aikido is not.
+Aikido is a hosted, all-in-one code-to-cloud platform that goes well beyond
+code scanning: cloud posture, virtual machines, DAST, runtime protection, and
+hosted AI AutoFix sit next to SCA, SAST, secrets, and container scanning.
+Wardori (`v0.4.0`, Apache-2.0) takes the opposite, focused path: **AI-native,
+fail-closed AppSec** that runs locally or on your own server with zero account
+or telemetry. Instead of a broad cloud platform, Wardori focuses on cutting
+scanner noise, giving local AI coding agents a verified scan-fix-verify loop
+(7 stdio MCP tools, `--format agent`, `wardori hook install`), failing closed
+on scanner crashes (`exit 2`), and rolling back broken dependency upgrades
+automatically (`--verify` / `verify_cmd`).
 
-| | Wardori | Aikido |
+| | Wardori (`v0.4.0`) | Aikido |
 |---|---|---|
-| Hosting | Self-hosted CLI and dashboard; `--offline` scans without network access after databases are downloaded | Hosted platform; local/on-prem scanning options exist on higher plans, the platform itself is hosted |
-| Account / API key | None for the CLI; dashboard accounts are yours | Account required; repositories and cloud accounts are connected to the platform |
+| Hosting | Self-hosted CLI, zero-DB `wardori serve --local`, or Docker + Postgres; `--offline` scans with zero network access after DB sync | Hosted platform; local/on-prem scanning options exist on higher plans, the platform itself is hosted |
+| Account / API key | None for the CLI or local MCP; dashboard accounts are yours | Account required; repositories and cloud accounts are connected to the platform |
 | Price model | Free, Apache-2.0; you pay for your own machine | Free Developer plan for 2 users and 10 repositories; paid plans are flat monthly bundles that include 10 users, starting at $300/month, with repository and asset limits per tier; Enterprise is custom |
-| Scan scope | Dependencies, code (SAST), containers, IaC, secrets, licences, SBOM, by running Trivy, OSV-Scanner, Opengrep, Gitleaks and Syft | SCA, SAST and AI SAST, secrets, IaC, containers, cloud posture, VMs, DAST and runtime protection, depending on plan |
-| Dashboard & SSO | Self-hosted on your own network, with OIDC single sign-on, group sync, per-project and per-environment roles, daily rescans — no user or repository cap | Hosted platform, with issue sync to Jira and Linear on paid plans; paid tiers bundle 10 users with repository caps |
-| Prioritisation & CI safety | Open, point-by-point 0–1000 score (CVSS, EPSS, CISA KEV, fixability, reachability) and fail-closed `exit 2` so broken scanners never pass CI | Reachability engine and production-vs-tooling noise suppression; proprietary scoring layer |
-| AI coding agents | Zero-account local `SKILL.md` for Claude Code / Cursor / Codex / Gemini CLI plus prompt-injection-escaped Markdown issue export | AI AutoFix and PR review hosted on paid plans |
-| Fixes | Upgrade plan, with automatic edits for npm, Go modules and pinned `requirements.txt`; can open a pull request | AI AutoFix suggestions and pull request security review on paid plans |
+| Scan scope | Dependencies, code (SAST), containers, IaC, secrets, licences, SBOM (Trivy, OSV-Scanner, Opengrep, Gitleaks, Syft) | SCA, SAST and AI SAST, secrets, IaC, containers, cloud posture, VMs, DAST and runtime protection, depending on plan |
+| AI coding agents | 7 local stdio MCP tools (`wardori mcp`, including `wardori_verify`), `--format agent`, `wardori hook install`, and `SKILL.md` — runs on your laptop with no account or quota | Hosted AI AutoFix and PR review on paid plans |
+| Prioritisation & fail-closed CI | Transparent, point-by-point 0–1000 score (CVSS, EPSS, CISA KEV, fixability, reachability), `fail_on_reachable_only`, base-branch `--policy-ref`, and fail-closed `exit 2` | Reachability engine and production-vs-tooling noise suppression; proprietary scoring layer |
+| Self-verifying fixes | Fail-closed lockfile upgrades (`npm`, `pnpm`, `yarn`, Go, `requirements.txt`, `pyproject.toml`, `poetry`, `uv`) + `--verify` / `verify_cmd` automatic rollback on test failure | AI AutoFix suggestions and pull request security review on paid plans |
+| Dashboard & governance | Minimal self-hosted dashboard (`--local` or Postgres) with OIDC SSO, group sync, per-project/env RBAC, Policy/Expiry Audit, and MTTR/Noise trends — no user or repo cap | Hosted platform, with issue sync to Jira and Linear on paid plans; paid tiers bundle 10 users with repository caps |
 
 ## When Aikido is the better choice
 
-- You want cloud posture, VM and runtime coverage in the same product as
-  code scanning.
-- You want AI-generated fixes and PR review without running anything
-  yourself.
-- You want a vendor support team and a hosted dashboard your whole company
-  can log into today.
+- You want cloud posture, VM, DAST, and runtime coverage in the same product
+  as code scanning.
+- You want hosted AI-generated code fixes and PR review without running
+  anything yourself.
+- You want a vendor support team and a hosted dashboard your whole company can
+  log into today.
 
 ## Wardori's limits, stated plainly
 
-- No cloud posture, VM, DAST or runtime protection; it scans code,
-  dependencies, containers, IaC and secrets.
-- Reachability is a call graph for Go only; JS/TS and Python get import-level
-  analysis, and other languages get none.
+- No cloud posture, VM, DAST, or runtime protection — deliberately excluded
+  (see [Anti-Roadmap](roadmap.md#anti-roadmap-what-wardori-deliberately-will-not-build)).
+- Reachability is a call graph for Go only (`--deep`); JS/TS and Python get
+  import-level analysis, and other languages report `unknown`.
+- Auto-fix covers `npm`, `pnpm`, `yarn`, Go modules, `requirements.txt`,
+  `pyproject.toml`, `poetry`, and `uv`; Bun lockfiles remain manual.
 - Secrets are searched in current files, not git history.
-- No IDE plugin, Jira integration, SAML/SCIM or native Windows support.
+- No IDE plugin, two-way Jira/Linear sync, SAML/SCIM, or native Windows binary
+  yet.
 - Vulnerability data is public (Trivy DB, OSV); there is no private research
   feed and no support contract.
 

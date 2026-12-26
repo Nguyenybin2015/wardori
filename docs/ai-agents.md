@@ -1,25 +1,27 @@
 # Use Wardori from an AI coding agent
 
-Wardori needs no account and no API key, so an AI coding agent (Claude Code,
-Cursor, Codex, Gemini CLI and similar) can install it, run a scan and read
-the JSON report on its own. You can connect Wardori in two ways: as a **local
-MCP server (`wardori mcp`)** over stdio, or via the bundled **Agent Skill**
-(`skills/wardori-security-scan/SKILL.md`).
+AI coding agents scan frequently — after edits, before commits, and during PR review. Metered cloud scanners burn through quotas quickly and send uncommitted code to third-party servers. Wardori runs locally with no account, no API key, and no scan limit, giving Claude Code, Cursor, Codex, and Gemini CLI a closed **scan → fix → verify** loop.
 
-## Connect via local MCP server (`wardori mcp`)
+You can connect Wardori in three complementary ways:
+1. **Local MCP server (`wardori mcp`)** — 7 read-only tools over stdio.
+2. **Local agent hooks (`wardori hook install`)** — automatic scan/verify hooks in your editor or CLI agent.
+3. **Agent Skill (`skills/wardori-security-scan/SKILL.md`)** + compact `--format agent` CLI output.
 
-`wardori mcp` runs a read-only Model Context Protocol server over stdio — no
-account, no API key, and no scan quota. It exposes six tools:
+## 1. Connect via local MCP server (`wardori mcp`)
 
-- `wardori_scan` — scan a directory (supports `only`, `offline`, `untrusted`, `deep`, `limit`) and return findings ranked 0–1000 plus scanner completeness warnings.
-- `wardori_diff` — compare a baseline JSON report against a head JSON report or live directory scan so the agent fixes only newly introduced PR findings.
-- `wardori_container_scan` — scan a container image directly and return 0–1000 ranked findings with fix versions.
-- `wardori_explain` — inspect a specific finding by `rule_id` or `fingerprint` (CVSS, EPSS, CISA KEV, reachability, aliases, remediation).
-- `wardori_fix_plan` — compute a read-only dependency upgrade plan (automatic and manual upgrades) without modifying files.
-- `wardori_tools_status` — report which scanners are installed and pinned.
+`wardori mcp` runs a pure-stdlib JSON-RPC 2.0 Model Context Protocol server over stdio — no account, no API key, and no scan quota. It exposes **7 read-only tools**:
 
-Add this entry to your MCP client configuration (Claude Code `.mcp.json`,
-Cursor `.cursor/mcp.json`, Gemini CLI `settings.json`, or Codex config):
+| Tool | Purpose |
+|---|---|
+| `wardori_scan` | Scan a directory (supports `only`, `offline`, `untrusted`, `deep`, `limit`) and return findings ranked 0–1000 plus scanner completeness warnings. |
+| `wardori_diff` | Compare a baseline JSON report against a head JSON report or live directory scan so the agent fixes only newly introduced PR findings. |
+| `wardori_container_scan` | Scan a container image directly and return 0–1000 ranked findings with fix versions (rejects flag-like image refs starting with `-`). |
+| `wardori_explain` | Inspect a specific finding by `rule_id` or `fingerprint` (CVSS, EPSS, CISA KEV, reachability, aliases, remediation). |
+| `wardori_fix_plan` | Compute a read-only dependency upgrade plan (automatic and manual upgrades) without modifying files; fails closed to `Manual` when a package CLI is missing. |
+| `wardori_verify` | Re-scan after a patch (against a baseline report or target finding IDs/files) to confirm the finding is actually resolved and no scanner failed or introduced a regression. |
+| `wardori_tools_status` | Report which pinned, SHA-256-verified scanners are installed locally. |
+
+Add this entry to your MCP client configuration (Claude Code `.mcp.json`, Cursor `.cursor/mcp.json`, Gemini CLI `settings.json`, or Codex config):
 
 ```json
 {
@@ -32,10 +34,35 @@ Cursor `.cursor/mcp.json`, Gemini CLI `settings.json`, or Codex config):
 }
 ```
 
-## Install the Agent Skill
+## 2. Token-efficient CLI output (`--format agent`) & verification (`wardori verify`)
 
-Copy the skill folder into the place your agent loads skills from, for
-example for Claude Code:
+When an agent invokes the CLI directly instead of MCP, full JSON or SARIF output wastes context tokens on boilerplate. Use `--format agent` for a compact, deterministic representation containing only the fields an agent needs to triage and patch (ranked by 0–1000 score, with redacted secrets and explicit scanner failure status):
+
+```bash
+wardori scan . --format agent
+```
+
+After the agent edits code or upgrades dependencies, verify the fix instead of assuming it worked:
+
+```bash
+wardori verify --baseline before.json .
+```
+
+`wardori verify` re-runs the relevant checks fail-closed (`exit 2` if any scanner errors), confirms target findings are gone, and flags any newly introduced findings. For dependency upgrades, combine with `wardori fix . --apply --verify` so Wardori runs `verify_cmd` from `.wardori.yml` and automatically rolls back the lockfile changes if tests or builds fail.
+
+## 3. Install local agent hooks (`wardori hook install`)
+
+To run Wardori automatically inside your agent loop without relying on the model to remember to invoke it:
+
+```bash
+wardori hook install
+```
+
+`wardori hook install` configures local security hooks for supported coding agents (such as Claude Code and Cursor) so secret checks, targeted scans, or post-edit verification run automatically and fail closed when a scanner crashes. Inspect or remove installed hooks with the standard subcommands (`wardori hook status` / `wardori hook uninstall` when supported, or by checking the generated hook configuration).
+
+## 4. Install the Agent Skill
+
+Copy the skill folder into the directory your agent loads skills from, for example Claude Code:
 
 ```bash
 git clone https://github.com/Nguyenybin2015/wardori /tmp/wardori
@@ -43,10 +70,9 @@ mkdir -p ~/.claude/skills
 cp -r /tmp/wardori/skills/wardori-security-scan ~/.claude/skills/
 ```
 
-Other agents that read `SKILL.md` files work the same way; check your
-agent's documentation for its skills directory.
+Other agents that read `SKILL.md` files work the same way; check your agent's documentation for its skills directory.
 
-## Or add a snippet to CLAUDE.md / AGENTS.md
+## Or add a snippet to `CLAUDE.md` / `AGENTS.md`
 
 ```markdown
 ## Security scanning
@@ -55,26 +81,24 @@ Use Wardori for security scans. Install it if `wardori` is not on PATH:
 
     curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
 
-Scan and read the machine-readable report:
+Scan with compact agent output (or call the `wardori mcp` server):
 
-    wardori scan . -o json=wardori-report.json
+    wardori scan . --format agent
 
 Exit codes: 0 = clean, 1 = policy violated, 2 = a scanner failed (never
-treat 2 as clean). Findings in the JSON are ranked by `score` (0-1000).
-Use `--only secret` for a fast secrets-only check, `--baseline old.json`
-to fail only on new findings, and `--untrusted` for code you do not trust.
-Show the fix plan with `wardori fix .`; do not run `wardori fix . --apply`
-or edit code to fix findings unless I ask.
+treat 2 as clean). Findings are ranked by `score` (0-1000). Use
+`--only secret` for a fast secrets-only check, `--baseline old.json` to
+fail only on new findings, and `--untrusted` for code you do not trust.
+Show the upgrade plan with `wardori fix .` (`wardori_fix_plan`); do not
+run `wardori fix . --apply` or edit code unless I ask. After any approved
+fix, run `wardori verify` (or `wardori_verify`) and the project's tests.
 ```
 
 ## What the agent gets
 
-- One deduplicated, ranked list across dependencies, code, containers, IaC
-  and secrets, as JSON with `findings`, `scanners` and `packages`.
-- A priority `score` per finding (0–1000) from CVSS, EPSS, CISA KEV, fix
-  availability and reachability, so the agent fixes the right thing first.
-- Honest failure: exit code 2 and `WARNING` lines when something could not
-  be checked, instead of a silent pass.
+- **Noise cut before the prompt**: deduplicated, ranked findings across dependencies, code, containers, IaC, and secrets — delivered via 7 MCP tools or `--format agent`.
+- **Explainable 0–1000 priority**: exact points from CVSS, EPSS, CISA KEV, fix availability, and reachability so the agent patches reachable, exploited issues first.
+- **Closed verification loop**: `wardori_verify` / `wardori verify` and `--verify` rollback confirm fixes actually work instead of trusting unverified edits.
+- **Fail-closed honesty**: exit code `2` and `WARNING` lines whenever a scanner fails or a manifest lacks a lockfile, never a silent pass.
 
-See [Install the command line](install.md) for the full flag list and
-[Run in CI](ci.md) for using the same scan in pipelines.
+See [Install the command line](install.md) for the full flag list and [Run in CI](ci.md) for using the same fail-closed gate in pipelines.

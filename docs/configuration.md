@@ -42,12 +42,14 @@ Scanners get only a short list of variables: proxies, certificates, cache direct
 
 | Key | Meaning |
 |---|---|
-| `fail_on` | critical, high (default), medium, low, unknown or none |
+| `fail_on` | `critical`, `high` (default), `medium`, `low`, `unknown`, or `none` |
 | `fail_on_fixable_only` | Dependencies without a fix do not fail the build |
-| `ignore` | Rules with `id`, `path` or `package`, a required `reason` and an optional `expires` |
-| `exclude` | Globs that are not scanned at all. Every report says how many files that hid. |
-| `licenses` | `deny` and `allow` lists of SPDX ids |
-| `scanners` | Optional scanners to run: checkov, grype |
+| `fail_on_reachable_only` | Only reachable dependency findings (plus non-SCA findings like secrets, SAST, and IaC) fail the build; unreachable CVEs are still reported |
+| `verify_cmd` | Shell command run by `wardori fix --apply --verify` (and `--pr --verify`) to verify tests/builds; non-zero exit rolls back lockfile changes automatically |
+| `ignore` | Rules with `id`, `path` or `package`, a required `reason`, and an optional `expires` date (tracked in Policy/Expiry Audit) |
+| `exclude` | Globs that are not scanned at all. Every report states how many files were excluded. |
+| `licenses` | `deny` and `allow` lists of SPDX IDs |
+| `scanners` | Optional scanners to run: `checkov`, `grype` |
 
-`--policy-ref <commit>` reads the file from another commit. The CI templates use it, so that a change cannot relax
+`--policy-ref <commit>` reads the file from another commit. The CI templates use it so a pull request cannot relax
 its own check.
