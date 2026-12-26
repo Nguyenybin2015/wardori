@@ -268,3 +268,22 @@ func TestApplyVerifiedSymlinkAndTraversalSafety(t *testing.T) {
 		t.Errorf("outside file modified: %q", got)
 	}
 }
+
+func TestRollbackRefusesToRemoveUnsnapshottedFile(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"important.txt": "keep me\n"})
+
+	rolledBack, err := rollbackFiles(dir, []string{"important.txt"}, map[string]fileSnapshot{})
+	if err == nil {
+		t.Fatal("expected rollback error when snapshot is missing")
+	}
+	if !strings.Contains(err.Error(), "without a pre-apply snapshot") {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if len(rolledBack) != 0 {
+		t.Errorf("rolledBack = %v, want empty", rolledBack)
+	}
+	if got := read(t, dir, "important.txt"); got != "keep me\n" {
+		t.Errorf("existing file was deleted or modified: %q", got)
+	}
+}

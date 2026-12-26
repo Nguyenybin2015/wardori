@@ -66,7 +66,7 @@ func sbomCmd() *cobra.Command {
 
 func fixCmd() *cobra.Command {
 	var apply, pr, major, verify bool
-	var from, base, verifyCmd string
+	var from, base, verifyCmd, policyRef string
 	c := &cobra.Command{
 		Use:   "fix [directory]",
 		Short: "Plan, apply or open a pull request with dependency upgrades",
@@ -88,11 +88,20 @@ func fixCmd() *cobra.Command {
 			if verify && pr {
 				return errors.New("--verify is only supported with --apply")
 			}
+			policyDir := dir
+			if policyRef != "" {
+				pdir, cleanup, err := policyAt(ctx, dir, policyRef)
+				if err != nil {
+					return err
+				}
+				defer cleanup()
+				policyDir = pdir
+			}
 			var resolvedVerifyCmd string
 			if apply && verify {
 				resolvedVerifyCmd = verifyCmd
 				if resolvedVerifyCmd == "" {
-					pol, err := policy.Load(dir)
+					pol, err := policy.Load(policyDir)
 					if err != nil {
 						return err
 					}
@@ -102,7 +111,7 @@ func fixCmd() *cobra.Command {
 					return errors.New("--verify requires verify_cmd in .wardori.yml or --verify-cmd")
 				}
 			}
-			r, err := reportForFix(ctx, dir, from)
+			r, err := reportForFixWithPolicy(ctx, dir, policyDir, from)
 			if err != nil {
 				return err
 			}
@@ -164,8 +173,9 @@ func fixCmd() *cobra.Command {
 	c.Flags().BoolVar(&apply, "apply", false, "edit manifests and lockfiles in place")
 	c.Flags().BoolVar(&pr, "pr", false, "open a pull or merge request; the working copy is left alone")
 	c.Flags().BoolVar(&major, "allow-major", false, "include major version upgrades")
-	c.Flags().BoolVar(&verify, "verify", false, "run verify_cmd after applying upgrades and roll back on failure")
-	c.Flags().StringVar(&verifyCmd, "verify-cmd", "", "command to verify upgrades after --apply (overrides verify_cmd in .wardori.yml)")
+	c.Flags().BoolVar(&verify, "verify", false, "run verify_cmd via the shell after --apply and roll back manifest/lockfile edits on failure (use --policy-ref or --verify-cmd on untrusted repos)")
+	c.Flags().StringVar(&verifyCmd, "verify-cmd", "", "shell command to verify upgrades after --apply (overrides verify_cmd in .wardori.yml)")
+	c.Flags().StringVar(&policyRef, "policy-ref", "", "read .wardori.yml (including verify_cmd) from this git commit or branch")
 	c.Flags().StringVar(&from, "from", "", "use this JSON report instead of scanning")
 	c.Flags().StringVar(&base, "base", "", "base branch for --pr (default: current branch)")
 	c.MarkFlagsMutuallyExclusive("apply", "pr")
@@ -173,10 +183,14 @@ func fixCmd() *cobra.Command {
 }
 
 func reportForFix(ctx context.Context, dir, from string) (*model.Report, error) {
+	return reportForFixWithPolicy(ctx, dir, dir, from)
+}
+
+func reportForFixWithPolicy(ctx context.Context, dir, policyDir, from string) (*model.Report, error) {
 	if from != "" {
 		return readReport(from)
 	}
-	cfg, err := scanConfig(dir, "directory", dir)
+	cfg, err := scanConfig(dir, "directory", policyDir)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +391,7 @@ fail_on: high
 fail_on_fixable_only: false
 # Set to true to fail SCA findings only when reachable (called or imported).
 fail_on_reachable_only: false
-# Optional command run by "wardori fix --apply --verify".
+# Optional shell command run by "wardori fix --apply --verify" (rolls back manifest/lockfile changes on failure).
 # verify_cmd: "go test ./..."
 
 # Accepted risks. Every entry needs a reason; expired entries stop applying.

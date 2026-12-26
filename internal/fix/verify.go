@@ -222,7 +222,11 @@ func rollbackFiles(dir string, changed []string, snapshots map[string]fileSnapsh
 			continue
 		}
 		snap, ok := snapshots[rel]
-		if ok && snap.exists {
+		if !ok {
+			errs = append(errs, fmt.Errorf("rollback %s: refusing to remove file without a pre-apply snapshot", rel))
+			continue
+		}
+		if snap.exists {
 			if err := writeFileAtomic(dst, snap.data, snap.mode); err != nil {
 				errs = append(errs, fmt.Errorf("rollback %s: %w", rel, err))
 				continue
@@ -230,7 +234,7 @@ func rollbackFiles(dir string, changed []string, snapshots map[string]fileSnapsh
 			rolledBack = append(rolledBack, rel)
 			continue
 		}
-		// File did not exist before Apply (e.g. newly generated go.sum): remove it.
+		// File was proven absent before Apply (e.g. newly generated go.sum): remove it.
 		info, err := os.Lstat(dst)
 		if errors.Is(err, fs.ErrNotExist) {
 			rolledBack = append(rolledBack, rel)

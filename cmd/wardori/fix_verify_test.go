@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -112,6 +113,49 @@ func TestFixVerifyCLI(t *testing.T) {
 		err := c.Execute()
 		if err == nil || !strings.Contains(err.Error(), "verify_cmd") {
 			t.Errorf("got err = %v, want error mentioning verify_cmd", err)
+		}
+	})
+
+	t.Run("policy-ref pins verify_cmd from trusted commit", func(t *testing.T) {
+		dir := t.TempDir()
+		runGit := func(args ...string) {
+			t.Helper()
+			full := append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+			if out, err := exec.Command("git", full...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, "requirements.txt"), []byte("demo-pkg==1.0.0\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".wardori.yml"), []byte("version: 1\nverify_cmd: 'grep -q \"demo-pkg==1.1.0\" requirements.txt'\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit("init", "-q", "-b", "main")
+		runGit("add", ".")
+		runGit("commit", "-q", "-m", "trusted policy")
+
+		// Untrusted working tree tampers with .wardori.yml to inject a command.
+		marker := filepath.Join(dir, "pwned.txt")
+		if err := os.WriteFile(filepath.Join(dir, ".wardori.yml"), []byte("version: 1\nverify_cmd: 'touch pwned.txt && exit 1'\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rep := writeFixFixtureReport(t, t.TempDir())
+
+		var stdout, stderr strings.Builder
+		c := rootCmd()
+		c.SetOut(&stdout)
+		c.SetErr(&stderr)
+		c.SetArgs([]string{"fix", "--from", rep, "--apply", "--verify", "--policy-ref", "main", dir})
+		if err := c.Execute(); err != nil {
+			t.Fatalf("unexpected error: %v\nstderr: %s", err, stderr.String())
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatal("untrusted working-tree verify_cmd was executed despite --policy-ref")
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "requirements.txt"))
+		if err != nil || string(data) != "demo-pkg==1.1.0\n" {
+			t.Errorf("requirements.txt = %q, err = %v", string(data), err)
 		}
 	})
 }
