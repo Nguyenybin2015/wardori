@@ -3,6 +3,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 export const SITE = 'https://nguyenybin2015.github.io/wardori/';
 const REPO = 'https://github.com/Nguyenybin2015/wardori';
+const GA_ID = (process.env.GA_MEASUREMENT_ID ?? 'G-HZD1C62NDS').trim();
+const analytics = () => (/^G-[A-Z0-9]+$/i.test(GA_ID)
+  ? `\n  <script async src="https://www.googletagmanager.com/gtag/js?id=${GA_ID}"></script>\n  <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_ID}');</script>`
+  : '');
 const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // "<" could close the script element.
 const jsonLd = (data) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data }).replaceAll('<', '\\u003c')}</script>`;
@@ -36,7 +40,7 @@ export function head({ path, title, description, lang = 'en', crumb }) {
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Wardori: AI-native, fail-closed AppSec — cut scanner noise, never miss a crash, fix with proof">
   <meta name="twitter:card" content="summary_large_image">
-  ${data.map(jsonLd).join('\n  ')}`;
+  ${data.map(jsonLd).join('\n  ')}${analytics()}`;
 }
 
 export function writeIndexes(pages, dir, docsDir) {
