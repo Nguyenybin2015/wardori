@@ -45,7 +45,7 @@ checked, such as a `package.json` without a lockfile, is a `WARNING` in every
 report; `--strict` makes it exit with 2.
 
 Other useful flags: `-o sarif=out.sarif`, `--baseline old.json` (fail only on new
-findings), `--only sca,code,iac,secret`, `--deep` (Go call graph, needs
+findings), `--only sca,code,iac,secret,license`, `--deep` (Go call graph, needs
 govulncheck), `--with checkov`, `--offline` (after `wardori tools update-db .`).
 
 ## Server

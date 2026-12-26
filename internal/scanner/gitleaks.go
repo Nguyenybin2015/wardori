@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/Nguyenybin2015/wardori/internal/model"
 )
@@ -58,16 +60,62 @@ func gitleaksConfig(target string, exclude []string) string {
 	return "[extend]\nuseDefault = true\n\n[[allowlists]]\ndescription = \"excluded paths\"\npaths = " + string(list) + "\n"
 }
 
+const maxGitleaksIgnore = 1 << 20
+
+func gitleaksIgnoreErr(err error) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) && pe.Err != nil {
+		err = pe.Err
+	}
+	return fmt.Errorf("read .gitleaksignore: %w", err)
+}
+
 // checkGitleaksIgnore refuses a scan that the target could influence. Gitleaks
 // always loads <target>/.gitleaksignore. Its entries are matched against
 // absolute paths here, so only entries naming the scan directory have effect.
 func checkGitleaksIgnore(target string) error {
-	b, err := os.ReadFile(filepath.Join(target, ".gitleaksignore"))
+	root, err := os.OpenRoot(target)
+	if err != nil {
+		return gitleaksIgnoreErr(err)
+	}
+	defer root.Close()
+	info, err := root.Lstat(".gitleaksignore")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read .gitleaksignore: %w", errors.Unwrap(err))
+		return gitleaksIgnoreErr(err)
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New(".gitleaksignore is not a regular file")
+	}
+	if info.Size() > maxGitleaksIgnore {
+		return fmt.Errorf(".gitleaksignore is larger than %d bytes", maxGitleaksIgnore)
+	}
+	f, err := root.OpenFile(".gitleaksignore", os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return gitleaksIgnoreErr(err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return gitleaksIgnoreErr(err)
+	}
+	if !st.Mode().IsRegular() {
+		return errors.New(".gitleaksignore is not a regular file")
+	}
+	if st.Size() > maxGitleaksIgnore {
+		return fmt.Errorf(".gitleaksignore is larger than %d bytes", maxGitleaksIgnore)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxGitleaksIgnore+1))
+	if err != nil {
+		return gitleaksIgnoreErr(err)
+	}
+	if len(b) > maxGitleaksIgnore {
+		return fmt.Errorf(".gitleaksignore is larger than %d bytes", maxGitleaksIgnore)
 	}
 	if strings.Contains(strings.ReplaceAll(string(b), `\`, "/"), filepath.ToSlash(target)) {
 		return errors.New(".gitleaksignore hides findings by absolute path; remove those entries and use ignore rules in .wardori.yml")

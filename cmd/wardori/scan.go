@@ -72,7 +72,7 @@ func scanCmd() *cobra.Command {
 		},
 	}
 	f.bind(c)
-	c.Flags().StringSliceVar(&f.only, "only", nil, "limit to kinds: sca, code, iac, secret")
+	c.Flags().StringSliceVar(&f.only, "only", nil, "limit to kinds: sca, code, iac, secret, license")
 	c.Flags().StringSliceVar(&f.exclude, "exclude", nil, "glob to skip, relative to the directory (repeatable)")
 	c.Flags().StringVar(&f.policyRef, "policy-ref", "", "read .wardori.yml from this git commit or branch, so that a change cannot relax its own check")
 	c.Flags().BoolVar(&f.untrusted, "untrusted", false, "never contact hosts named by the scanned code (Maven repositories)")
@@ -120,12 +120,12 @@ func parseKinds(only []string) (map[model.Kind]bool, error) {
 	if len(only) == 0 {
 		return nil, nil
 	}
-	valid := []model.Kind{model.KindSCA, model.KindCode, model.KindIaC, model.KindSecret}
+	valid := []model.Kind{model.KindSCA, model.KindCode, model.KindIaC, model.KindSecret, model.KindLicense}
 	kinds := map[model.Kind]bool{}
 	for _, o := range only {
 		k := model.Kind(strings.ToLower(strings.TrimSpace(o)))
 		if !slices.Contains(valid, k) {
-			return nil, fmt.Errorf("unknown kind %q (use sca, code, iac or secret)", o)
+			return nil, fmt.Errorf("unknown kind %q (use sca, code, iac, secret or license)", o)
 		}
 		kinds[k] = true
 	}
@@ -134,10 +134,11 @@ func parseKinds(only []string) (map[model.Kind]bool, error) {
 
 func parseSeverity(s string) (model.Severity, error) {
 	sev := model.Severity(strings.ToLower(s))
-	if sev.Rank() == 0 {
-		return "", fmt.Errorf("unknown severity %q (use critical, high, medium or low)", s)
+	switch sev {
+	case model.Critical, model.High, model.Medium, model.Low, model.Unknown, policy.FailNever:
+		return sev, nil
 	}
-	return sev, nil
+	return "", fmt.Errorf("unknown severity %q (use critical, high, medium, low, unknown or none)", s)
 }
 
 // scanConfig is shared by the CLI and the server's worker.
@@ -201,6 +202,11 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 			return fmt.Errorf("unknown opt-in scanner %q", w)
 		}
 		cfg.Extra[w] = true
+	}
+	for _, g := range f.exclude {
+		if err := policy.CheckGlob(g); err != nil {
+			return fmt.Errorf("--exclude %q: %w", g, err)
+		}
 	}
 	cfg.Exclude = append(cfg.Exclude, f.exclude...)
 	cfg.Offline, cfg.Jobs, cfg.DeepReach = f.offline, f.jobs, f.deep
@@ -270,24 +276,31 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 	return nil
 }
 
-// failedScanners ignores helpers without kinds (intel, reach): losing them
+// failedScanners ignores enrichment helpers (intel, reach): losing them
 // degrades ranking but hides nothing.
 func failedScanners(r *model.Report) []string {
 	var out []string
 	for _, s := range r.Scanners {
-		if s.Status == "error" && len(s.Kinds) > 0 {
+		if s.Status == "error" && !s.IsEnrichment() {
 			out = append(out, s.Name+": "+firstLine(s.Error))
 		}
 	}
 	return out
 }
 
-// partialScanners lists what completed with gaps.
+// partialScanners lists what completed with gaps, plus failed enrichment helpers.
 func partialScanners(r *model.Report) []string {
 	var out []string
 	for _, s := range r.Scanners {
-		if s.Status == "ok" && s.Error != "" {
+		switch {
+		case s.Status == "ok" && s.Error != "":
 			out = append(out, s.Name+": "+firstLine(s.Error))
+		case s.Status == "error" && s.IsEnrichment():
+			msg := firstLine(s.Error)
+			if msg == "" {
+				msg = "failed"
+			}
+			out = append(out, s.Name+": "+msg)
 		}
 	}
 	return out

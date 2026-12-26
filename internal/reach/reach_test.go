@@ -262,8 +262,10 @@ func TestDeep(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
 	dir := writeTree(t, map[string]string{
-		"go.mod":  "module example.com/app\nrequire example.com/lib v1.0.0\n",
-		"main.go": `package main; import _ "example.com/lib"`,
+		"go.mod":     "module example.com/app\nrequire example.com/lib v1.0.0\nreplace example.com/lib => ./lib\n",
+		"main.go":    `package main; import _ "example.com/lib"`,
+		"lib/go.mod": "module example.com/lib\n",
+		"lib/lib.go": "package lib\n",
 	})
 	run := func() ([]model.Reachability, error) {
 		var fs []model.Finding
@@ -297,6 +299,52 @@ func TestDeep(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if got, err := run(); err == nil || !slices.Equal(got, imported) {
 		t.Errorf("missing binary gave %v, %v", got, err)
+	}
+}
+
+// The govulncheck scan runs with CGO_ENABLED=0, so "not called" must not be
+// concluded when cgo-gated code — first-party or in a dependency — could
+// hold the call. A called finding is still reported either way.
+func TestDeepCgoAbsenceNotTrusted(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncat <<'X'\n" + vulnOutput + "X\n"
+	if err := os.WriteFile(filepath.Join(bin, "govulncheck"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("GOMODCACHE", t.TempDir()) // no dependency is cached
+	base := map[string]string{
+		"go.mod":     "module example.com/app\nrequire example.com/lib v1.0.0\nreplace example.com/lib => ./lib\n",
+		"main.go":    `package main; import _ "example.com/lib"`,
+		"lib/go.mod": "module example.com/lib\n",
+		"lib/lib.go": "package lib\n",
+	}
+	for name, extra := range map[string]map[string]string{
+		"first-party build tag":   {"cgo.go": "//go:build cgo\n\npackage main\n"},
+		"first-party legacy tag":  {"cgo.go": "// +build cgo\n\npackage main\n"},
+		"dependency import C":     {"lib/cgo.go": "package lib\n\nimport \"C\"\n"},
+		"dependency build tag":    {"lib/cgo.go": "//go:build cgo\n\npackage lib\n"},
+		"dependency not examined": {"go.mod": "module example.com/app\nrequire example.com/lib v1.0.0\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := maps.Clone(base)
+			maps.Copy(files, extra)
+			var fs []model.Finding
+			for _, id := range []string{"CVE-2020-0001", "CVE-2020-0002"} {
+				f := finding("go", "example.com/lib", "go.mod", true)
+				f.RuleID = id
+				fs = append(fs, f)
+			}
+			if err := Analyze(context.Background(), writeTree(t, files), nil, fs, true); err != nil {
+				t.Fatal(err)
+			}
+			if fs[0].Reachability != model.ReachCalled {
+				t.Errorf("called finding: got %s, want %s", fs[0].Reachability, model.ReachCalled)
+			}
+			if fs[1].Reachability == model.ReachNotCalled {
+				t.Errorf("absence trusted despite cgo risk: got %s", fs[1].Reachability)
+			}
+		})
 	}
 }
 

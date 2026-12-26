@@ -49,6 +49,7 @@ func Merge(in []model.Finding) []model.Finding {
 			f.Sources = []string{}
 		}
 	}
+	hideSecretLines(out)
 	setFingerprints(out)
 	return out
 }
@@ -83,11 +84,11 @@ func byAlias(fs []model.Finding) [][]model.Finding {
 		}
 		return i
 	}
-	// CVEs that each scanner reported as separate findings, by group.
-	primary := make([]map[string]string, len(fs)) // source -> CVE
+	// Primary rule ids that each scanner reported as separate findings, by group.
+	primary := make([]map[string]string, len(fs)) // source -> rule id
 	for i := range fs {
 		primary[i] = map[string]string{}
-		if len(fs[i].Sources) > 0 && strings.HasPrefix(fs[i].RuleID, "CVE-") {
+		if len(fs[i].Sources) > 0 && fs[i].RuleID != "" {
 			primary[i][fs[i].Sources[0]] = fs[i].RuleID
 		}
 	}
@@ -103,6 +104,19 @@ func byAlias(fs []model.Finding) [][]model.Finding {
 		maps.Copy(primary[a], primary[b])
 		parent[b] = a
 	}
+	// Pass 1: unite findings sharing a primary RuleID first, so a secondary
+	// alias on a combined advisory cannot preempt the standalone match.
+	primaryOwner := map[string]int{}
+	for i := range fs {
+		if id := fs[i].RuleID; id != "" {
+			if o, ok := primaryOwner[id]; ok {
+				unite(find(o), find(i))
+			} else {
+				primaryOwner[id] = i
+			}
+		}
+	}
+	// Pass 2: unite remaining findings that share any id (RuleID or alias).
 	owner := map[string]int{}
 	for i := range fs {
 		for _, id := range ids(&fs[i]) {
@@ -121,11 +135,35 @@ func byAlias(fs []model.Finding) [][]model.Finding {
 		r := find(i)
 		members[r] = append(members[r], fs[i])
 	}
-	// An id that names one group must not be an alias of another.
+	// An id that names one group must not remain as an alias or RuleID of another.
+	// Groups owning a single primary id claim it first so combined advisories
+	// cannot shadow the standalone finding for that id.
 	named := map[string]int{}
+	groupIDs := make([][]string, len(fs))
 	for i := range fs {
-		if len(fs[i].Sources) > 0 && primary[find(i)][fs[i].Sources[0]] == fs[i].RuleID {
-			named[fs[i].RuleID] = find(i)
+		if members[i] == nil {
+			continue
+		}
+		for _, id := range primary[i] {
+			if id != "" && !slices.Contains(groupIDs[i], id) {
+				groupIDs[i] = append(groupIDs[i], id)
+			}
+		}
+		slices.Sort(groupIDs[i])
+		if len(groupIDs[i]) == 1 {
+			if _, exists := named[groupIDs[i][0]]; !exists {
+				named[groupIDs[i][0]] = i
+			}
+		}
+	}
+	for i := range fs {
+		if members[i] == nil {
+			continue
+		}
+		for _, id := range groupIDs[i] {
+			if _, exists := named[id]; !exists {
+				named[id] = i
+			}
 		}
 	}
 	var out [][]model.Finding
@@ -135,8 +173,19 @@ func byAlias(fs []model.Finding) [][]model.Finding {
 			continue
 		}
 		foreign := func(id string) bool { at, ok := named[id]; return ok && at != i }
+		hasLocal := false
 		for n := range m {
 			m[n].Aliases = slices.DeleteFunc(slices.Clone(m[n].Aliases), foreign)
+			if (m[n].RuleID != "" && !foreign(m[n].RuleID)) || len(m[n].Aliases) > 0 {
+				hasLocal = true
+			}
+		}
+		if hasLocal {
+			for n := range m {
+				if foreign(m[n].RuleID) {
+					m[n].RuleID = ""
+				}
+			}
 		}
 		out = append(out, m)
 	}
@@ -172,7 +221,7 @@ func join(fs []model.Finding) model.Finding {
 		out.Location.Resource = cmp.Or(out.Location.Resource, f.Location.Resource)
 		complete(&pkg, f.Package)
 		// When advisories disagree the higher version fixes the flaw by all accounts.
-		if scanner.CompareVersions(f.Package.FixedVersion, pkg.FixedVersion) > 0 {
+		if f.Package.FixedVersion != "" && (pkg.FixedVersion == "" || scanner.CompareVersions(f.Package.FixedVersion, pkg.FixedVersion) > 0) {
 			pkg.FixedVersion = f.Package.FixedVersion
 		}
 	}

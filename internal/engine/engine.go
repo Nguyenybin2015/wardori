@@ -65,18 +65,22 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 	r.Packages = mergePackages(pkgs)
 	fs := Merge(found)
 	fillPackages(fs, r.Packages)
-	hideSecretLines(fs)
 
 	if opts.TargetType == scanner.TargetDirectory {
 		r.Scanners = append(r.Scanners, coverage(ctx, opts, r))
 	}
 	r.Scanners = append(r.Scanners, step("intel", opts.Offline, func() error { return intel.Enrich(ctx, fs) }))
 	if opts.TargetType == scanner.TargetDirectory {
+		deep := cfg.DeepReach && !opts.Offline && !opts.Untrusted
 		r.Scanners = append(r.Scanners, step("reach", false, func() error {
-			return reach.Analyze(ctx, opts.Target, r.Packages, fs, cfg.DeepReach && !opts.Offline)
+			return reach.Analyze(ctx, opts.Target, r.Packages, fs, deep)
 		}))
-		if cfg.DeepReach && opts.Offline { // govulncheck may download modules
-			r.Scanners = append(r.Scanners, step("reach-deep", true, nil))
+		if cfg.DeepReach && (opts.Offline || opts.Untrusted) { // govulncheck may download modules or invoke cgo
+			reason := "offline"
+			if opts.Untrusted {
+				reason = "untrusted"
+			}
+			r.Scanners = append(r.Scanners, model.ScannerRun{Name: "reach-deep", Kinds: []model.Kind{}, Status: "skipped", Error: reason})
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -86,7 +90,11 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 	for i := range fs {
 		fs[i].Score = score(&fs[i])
 	}
-	fs = pol.Apply(fs, r.Packages, time.Now()) // licence findings come with a score
+	pkgsForPolicy := r.Packages
+	if opts.Kinds != nil && !opts.Kinds[model.KindLicense] {
+		pkgsForPolicy = nil
+	}
+	fs = pol.Apply(fs, pkgsForPolicy, time.Now()) // licence findings come with a score
 	if names := pol.UnknownLicenses(r.Packages); len(names) > 0 && r.Complete(model.KindLicense) {
 		r.Scanners = append(r.Scanners, model.ScannerRun{Name: "licences", Kinds: []model.Kind{}, Status: "ok",
 			Error: fmt.Sprintf("licence unknown for %d of %d packages, not checked against the policy, for example %s", len(names), len(r.Packages), names[0])})

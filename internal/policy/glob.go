@@ -26,11 +26,38 @@ func MatchGlob(pattern, name string) bool {
 	return re.(*regexp.Regexp).MatchString(path.Clean(name))
 }
 
-func compileGlob(pattern string) *regexp.Regexp {
-	pattern = strings.TrimPrefix(pattern, "./")
-	if strings.HasSuffix(pattern, "/") {
-		pattern += "**"
+// NormalizeGlob collapses duplicate slashes, "." segments, and consecutive "**"
+// segments while keeping a trailing slash equivalent to "/**".
+func NormalizeGlob(pattern string) string {
+	trailingSlash := strings.HasSuffix(pattern, "/")
+	var parts []string
+	for seg := range strings.SplitSeq(pattern, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == "**" && len(parts) > 0 && parts[len(parts)-1] == "**" {
+			continue
+		}
+		parts = append(parts, seg)
 	}
+	joined := strings.Join(parts, "/")
+	if trailingSlash {
+		if joined == "" || joined == "**" {
+			return "**"
+		}
+		if strings.HasSuffix(joined, "/**") {
+			return joined
+		}
+		return joined + "/**"
+	}
+	if joined == "" && pattern != "" {
+		return "."
+	}
+	return joined
+}
+
+func compileGlob(pattern string) *regexp.Regexp {
+	pattern = NormalizeGlob(pattern)
 	var b strings.Builder
 	b.WriteString(`(?s)\A`)
 	for i := 0; i < len(pattern); {
@@ -69,6 +96,9 @@ func compileGlob(pattern string) *regexp.Regexp {
 	}
 	return re
 }
+
+// CheckGlob validates a relative glob pattern.
+func CheckGlob(g string) error { return checkGlob(g) }
 
 func checkGlob(g string) error {
 	switch {

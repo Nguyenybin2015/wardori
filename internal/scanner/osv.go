@@ -197,7 +197,7 @@ func (v *osvVuln) addTo(f *model.Finding, installed string) {
 		}
 	}
 	// Advisories for the same flaw may disagree; the higher fix satisfies all.
-	if fix := fixedVersion(f.Package.Ecosystem, installed, fixes); CompareVersions(fix, f.Package.FixedVersion) > 0 {
+	if fix := fixedVersion(f.Package.Ecosystem, installed, fixes); fix != "" && (f.Package.FixedVersion == "" || CompareVersions(fix, f.Package.FixedVersion) > 0) {
 		f.Package.FixedVersion = fix
 	}
 }

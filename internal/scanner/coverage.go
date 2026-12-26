@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Nguyenybin2015/wardori/internal/model"
+	"github.com/Nguyenybin2015/wardori/internal/policy"
 )
 
 // Coverage says what no scanner looked at, so that a gap is never mistaken for
@@ -74,7 +75,7 @@ func Cover(ctx context.Context, opts Options) (Coverage, error) {
 	defer root.Close()
 	skip := thirdPartyDirs(opts.Target)
 	exclude := globs(opts.Exclude)
-	sca := opts.Kinds == nil || opts.Kinds[model.KindSCA]
+	sca := opts.Kinds == nil || opts.Kinds[model.KindSCA] || opts.Kinds[model.KindLicense]
 	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -82,14 +83,18 @@ func Cover(ctx context.Context, opts Options) (Coverage, error) {
 		if name != "." && d != nil && d.IsDir() && globs(skip).match(name+"/x") {
 			return fs.SkipDir
 		}
+		if err != nil {
+			excluded := (d != nil && d.IsDir() && dirExcluded(opts.Exclude, name)) ||
+				((d == nil || !d.IsDir()) && exclude.match(name))
+			if !excluded {
+				c.Unreadable = append(c.Unreadable, name)
+			}
+			return nil
+		}
 		if exclude.match(name) {
 			if d != nil && !d.IsDir() {
 				c.Excluded++
 			}
-			return nil
-		}
-		if err != nil {
-			c.Unreadable = append(c.Unreadable, name)
 			return nil
 		}
 		if !d.Type().IsRegular() {
@@ -109,6 +114,22 @@ func Cover(ctx context.Context, opts Options) (Coverage, error) {
 		return nil
 	})
 	return c, err
+}
+
+// dirExcluded reports whether patterns exclude the whole directory name (not
+// just the bare directory name, one file, or one level below it).
+func dirExcluded(patterns []string, name string) bool {
+	for _, p := range patterns {
+		norm := policy.NormalizeGlob(p)
+		if norm == "**" {
+			return true
+		}
+		if strings.HasSuffix(norm, "/**") &&
+			(policy.MatchGlob(strings.TrimSuffix(norm, "/**"), name) || policy.MatchGlob(norm, name)) {
+			return true
+		}
+	}
+	return false
 }
 
 func unlocked(root *os.Root, name string) bool {
