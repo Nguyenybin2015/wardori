@@ -277,6 +277,35 @@ func reachText(r model.Reachability) string {
 	return ""
 }
 
+// NoiseReductionLine formats a NoiseSummary into a single concise summary line,
+// e.g. "84 raw -> 5 actionable (58 unreachable, 17 deduplicated, 4 low-risk/no-fix)".
+func NoiseReductionLine(ns *model.NoiseSummary) string {
+	if ns == nil || ns.Raw <= 0 {
+		return ""
+	}
+	var reasons []string
+	if ns.Unreachable > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d unreachable", ns.Unreachable))
+	}
+	if ns.Unverified > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d unverified reachability", ns.Unverified))
+	}
+	if ns.Deduplicated > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d deduplicated", ns.Deduplicated))
+	}
+	if ns.LowRiskNoFix > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d low-risk/no-fix", ns.LowRiskNoFix))
+	}
+	if ns.Ignored > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d ignored", ns.Ignored))
+	}
+	base := fmt.Sprintf("%d raw -> %d actionable", ns.Raw, ns.Actionable)
+	if len(reasons) == 0 {
+		return base
+	}
+	return fmt.Sprintf("%s (%s)", base, strings.Join(reasons, ", "))
+}
+
 func scannerError(run model.ScannerRun) string {
 	return cmp.Or(clean(run.Error), "status "+strconv.Quote(clean(run.Status)))
 }

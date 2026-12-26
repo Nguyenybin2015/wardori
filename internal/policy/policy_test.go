@@ -24,6 +24,8 @@ func TestLoad(t *testing.T) {
 version: 1
 fail_on: critical
 fail_on_fixable_only: true
+fail_on_reachable_only: true
+verify_cmd: "go test ./..."
 ignore:
   - id: CVE-2024-1234
     path: "services/**"
@@ -39,16 +41,16 @@ scanners: [checkov]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.FailOn != model.Critical || !p.FailOnFixableOnly || p.Ignore[0].Expires != "2026-12-31" ||
+	if p.FailOn != model.Critical || !p.FailOnFixableOnly || !p.FailOnReachableOnly || p.VerifyCmd != "go test ./..." || p.Ignore[0].Expires != "2026-12-31" ||
 		p.Licenses.Deny[0] != "AGPL-3.0" || p.Exclude[0] != "third_party/**" || p.Scanners[0] != "checkov" {
 		t.Errorf("unexpected policy %+v", p)
 	}
 	for _, empty := range []string{"", "# nothing\n"} {
-		if p, err := load(t, empty); err != nil || p.FailOn != model.High {
+		if p, err := load(t, empty); err != nil || p.FailOn != model.High || p.FailOnReachableOnly || p.VerifyCmd != "" {
 			t.Errorf("empty file: %+v, %v", p, err)
 		}
 	}
-	if p, err := Load(t.TempDir()); err != nil || p.FailOn != model.High {
+	if p, err := Load(t.TempDir()); err != nil || p.FailOn != model.High || p.FailOnReachableOnly {
 		t.Errorf("missing file: %+v, %v", p, err)
 	}
 }
@@ -65,6 +67,7 @@ func TestLoadErrors(t *testing.T) {
 		"escaping glob":   {"exclude: ['../x']", ".."},
 		"flag-like glob":  {"exclude: ['--config=x']", "must not start"},
 		"scanner":         {"scanners: [trviy]", "trviy"},
+		"multiline verify": {"verify_cmd: |\n  go test ./...\n  echo hi", "verify_cmd"},
 		"second document": {"version: 1\n---\nversion: 1", "one YAML document"},
 	} {
 		if _, err := load(t, tt.yaml); err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -183,6 +186,43 @@ func TestViolations(t *testing.T) {
 		if s := strings.Join(got, " "); s != tt.want {
 			t.Errorf("%+v: got %q, want %q", tt.p, s, tt.want)
 		}
+	}
+}
+
+func TestViolationsReachableOnly(t *testing.T) {
+	fs := []model.Finding{
+		{RuleID: "sca-called", Kind: model.KindSCA, Severity: model.High, Reachability: model.ReachCalled, Package: &model.Package{FixedVersion: "2.0"}},
+		{RuleID: "sca-imported", Kind: model.KindSCA, Severity: model.Critical, Reachability: model.ReachImported, Package: &model.Package{FixedVersion: "2.0"}},
+		{RuleID: "sca-not-called", Kind: model.KindSCA, Severity: model.Critical, Reachability: model.ReachNotCalled, Package: &model.Package{FixedVersion: "2.0"}},
+		{RuleID: "sca-not-imported", Kind: model.KindSCA, Severity: model.High, Reachability: model.ReachNotImported, Package: &model.Package{FixedVersion: "2.0"}},
+		{RuleID: "sca-unknown", Kind: model.KindSCA, Severity: model.High, Reachability: model.ReachUnknown, Package: &model.Package{FixedVersion: "2.0"}},
+		{RuleID: "sca-empty-reach", Kind: model.KindSCA, Severity: model.High, Package: &model.Package{FixedVersion: "2.0"}},
+		{RuleID: "secret-high", Kind: model.KindSecret, Severity: model.High},
+		{RuleID: "sast-high", Kind: model.KindCode, Severity: model.High},
+		{RuleID: "iac-critical", Kind: model.KindIaC, Severity: model.Critical},
+		{RuleID: "sast-medium", Kind: model.KindCode, Severity: model.Medium},
+		{RuleID: "iac-low", Kind: model.KindIaC, Severity: model.Low},
+	}
+	// Default (false) keeps backward compatibility: all High/Critical findings fail.
+	def := Default()
+	var defGot []string
+	for _, f := range def.Violations(fs) {
+		defGot = append(defGot, f.RuleID)
+	}
+	wantDef := "sca-called sca-imported sca-not-called sca-not-imported sca-unknown sca-empty-reach secret-high sast-high iac-critical"
+	if got := strings.Join(defGot, " "); got != wantDef {
+		t.Errorf("default policy: got %q, want %q", got, wantDef)
+	}
+
+	// Enabled (true): only called/imported SCA fail, while secret/SAST/IaC still fail per fail_on.
+	reachPol := Policy{FailOn: model.High, FailOnReachableOnly: true}
+	var reachGot []string
+	for _, f := range reachPol.Violations(fs) {
+		reachGot = append(reachGot, f.RuleID)
+	}
+	wantReach := "sca-called sca-imported secret-high sast-high iac-critical"
+	if got := strings.Join(reachGot, " "); got != wantReach {
+		t.Errorf("fail_on_reachable_only: got %q, want %q", got, wantReach)
 	}
 }
 

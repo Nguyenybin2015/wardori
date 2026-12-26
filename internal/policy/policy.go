@@ -35,11 +35,17 @@ type Policy struct {
 	FailOn  model.Severity `yaml:"fail_on"`
 	// FailOnFixableOnly limits failures of vulnerable packages to those with a
 	// fixed version. Other kinds have no such notion and are not affected.
-	FailOnFixableOnly bool         `yaml:"fail_on_fixable_only"`
-	Ignore            []IgnoreRule `yaml:"ignore"`
-	Licenses          Licenses     `yaml:"licenses"`
-	Exclude           []string     `yaml:"exclude"`
-	Scanners          []string     `yaml:"scanners"`
+	FailOnFixableOnly bool `yaml:"fail_on_fixable_only"`
+	// FailOnReachableOnly limits SCA failures to findings proven called or
+	// imported. Secrets, SAST, IaC and other kinds still fail per fail_on.
+	FailOnReachableOnly bool `yaml:"fail_on_reachable_only"`
+	// VerifyCmd is the build/test command run by `wardori fix --apply --verify`
+	// to validate dependency upgrades before keeping them.
+	VerifyCmd string       `yaml:"verify_cmd"`
+	Ignore    []IgnoreRule `yaml:"ignore"`
+	Licenses  Licenses     `yaml:"licenses"`
+	Exclude   []string     `yaml:"exclude"`
+	Scanners  []string     `yaml:"scanners"`
 }
 
 // IgnoreRule ignores the findings that match every matcher that is set.
@@ -162,6 +168,10 @@ func (p *Policy) validate() error {
 			fail("scanners[%d]: %q is not one of %s", i, s, strings.Join(optInScanners, ", "))
 		}
 	}
+	p.VerifyCmd = strings.TrimSpace(p.VerifyCmd)
+	if strings.ContainsAny(p.VerifyCmd, "\x00\r\n") {
+		fail("verify_cmd: must be a single-line command without control characters")
+	}
 	return errors.Join(errs...)
 }
 
@@ -212,6 +222,9 @@ func (p *Policy) Violations(fs []model.Finding) []model.Finding {
 		}
 		vulnerablePackage := f.Kind == model.KindSCA || f.Kind == model.KindContainer
 		if p.FailOnFixableOnly && vulnerablePackage && (f.Package == nil || f.Package.FixedVersion == "") {
+			continue
+		}
+		if p.FailOnReachableOnly && f.Kind == model.KindSCA && f.Reachability != model.ReachCalled && f.Reachability != model.ReachImported {
 			continue
 		}
 		out = append(out, f)

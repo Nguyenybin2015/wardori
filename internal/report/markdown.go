@@ -87,6 +87,10 @@ func writeMarkdown(w io.Writer, r *model.Report, opt Options) {
 		line("%s", strings.Join(facts, " · "))
 		line("")
 	}
+	if nr := NoiseReductionLine(r.NoiseSummary); nr != "" {
+		line("**Noise reduction:** %s", nr)
+		line("")
+	}
 
 	limit := opt.Limit
 	if limit <= 0 {

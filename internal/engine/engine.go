@@ -63,7 +63,9 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 		pkgs = append(pkgs, res.Packages...)
 	}
 	r.Packages = mergePackages(pkgs)
+	rawCount := len(found)
 	fs := Merge(found)
+	deduplicated := max(0, rawCount-len(fs))
 	fillPackages(fs, r.Packages)
 
 	if opts.TargetType == scanner.TargetDirectory {
@@ -94,7 +96,11 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 	if opts.Kinds != nil && !opts.Kinds[model.KindLicense] {
 		pkgsForPolicy = nil
 	}
+	mergedCount := len(fs)
 	fs = pol.Apply(fs, pkgsForPolicy, time.Now()) // licence findings come with a score
+	if added := len(fs) - mergedCount; added > 0 {
+		rawCount += added
+	}
 	if names := pol.UnknownLicenses(r.Packages); len(names) > 0 && r.Complete(model.KindLicense) {
 		r.Scanners = append(r.Scanners, model.ScannerRun{Name: "licences", Kinds: []model.Kind{}, Status: "ok",
 			Error: fmt.Sprintf("licence unknown for %d of %d packages, not checked against the policy, for example %s", len(names), len(r.Packages), names[0])})
@@ -108,8 +114,44 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 		fs = []model.Finding{}
 	}
 	r.Findings = fs
+	r.NoiseSummary = computeNoiseSummary(rawCount, deduplicated, fs, pol)
 	r.FinishedAt = time.Now().UTC()
 	return r, nil
+}
+
+// computeNoiseSummary partitions all raw scanner findings into actionable vs.
+// reduced buckets (deduplicated, unreachable, unverified, low-risk/no-fix,
+// ignored) so that the buckets sum to Raw.
+func computeNoiseSummary(raw, deduplicated int, fs []model.Finding, pol *policy.Policy) *model.NoiseSummary {
+	ns := &model.NoiseSummary{
+		Raw:          raw,
+		Deduplicated: deduplicated,
+	}
+	threshold := model.High
+	failOnReachableOnly := false
+	if pol != nil {
+		if pol.FailOn != "" {
+			threshold = pol.FailOn
+		}
+		failOnReachableOnly = pol.FailOnReachableOnly
+	}
+	for _, f := range fs {
+		switch {
+		case f.Ignored:
+			ns.Ignored++
+		case f.Kind == model.KindSCA && (f.Reachability == model.ReachNotImported || f.Reachability == model.ReachNotCalled):
+			ns.Unreachable++
+		case failOnReachableOnly && f.Kind == model.KindSCA && f.Reachability != model.ReachCalled && f.Reachability != model.ReachImported:
+			ns.Unverified++
+		case threshold != policy.FailNever && f.Severity.Rank() < threshold.Rank():
+			ns.LowRiskNoFix++
+		case (f.Kind == model.KindSCA || f.Kind == model.KindContainer) && (f.Package == nil || f.Package.FixedVersion == ""):
+			ns.LowRiskNoFix++
+		default:
+			ns.Actionable++
+		}
+	}
+	return ns
 }
 
 // coverage records what the scanners could not see, and what they were told to skip.

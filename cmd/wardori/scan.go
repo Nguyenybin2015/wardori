@@ -241,6 +241,11 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 	if err := report.Write(c.OutOrStdout(), f.format, r, opt); err != nil {
 		return err
 	}
+	if f.format != "table" {
+		if nr := report.NoiseReductionLine(r.NoiseSummary); nr != "" {
+			fmt.Fprintf(c.ErrOrStderr(), "Noise reduction: %s\n", nr)
+		}
+	}
 	for _, o := range outputs {
 		if err := writeReportFile(o, r); err != nil {
 			return err
