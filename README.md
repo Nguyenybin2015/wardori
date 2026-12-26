@@ -10,7 +10,7 @@
 [![Licence: Apache-2.0](https://img.shields.io/github/license/Nguyenybin2015/wardori)](LICENSE)
 
 **AI-Native, Fail-Closed AppSec.**
-Read 90% less. Never let a crashed scanner pass as clean. Ship verified fixes inside your workflow.
+Cut scanner noise. Never let a crashed scanner pass as clean. Ship verified fixes inside your workflow.
 
 Self-hosted, Apache-2.0 application security. Wardori deduplicates open source scanners, ranks what is actually reachable and exploited, loops directly into AI coding agents over local stdio MCP, and verifies every auto-fix with automatic rollback. No account, no API key, no scan quota.
 
@@ -34,23 +34,8 @@ Self-hosted, Apache-2.0 application security. Wardori deduplicates open source s
 | Fail-closed CI | `exit 0` clean, `exit 1` policy violated, `exit 2` scanner crash or incomplete coverage (`--strict`), base-branch `--policy-ref`, `fail_on_reachable_only` |
 | AI Agent Loop | 7 local read-only stdio MCP tools (`wardori mcp`, including `wardori_verify`), token-efficient `--format agent`, `wardori verify`, and `wardori hook install` |
 | Self-verifying Auto-Fix | Fail-closed upgrades for `npm`, `pnpm`, `yarn` (v1 & Berry), Go modules, `requirements.txt`, `pyproject.toml`, `poetry`, and `uv` — plus `--verify` / `verify_cmd` automatic rollback on test failure |
-| Minimal governance dashboard | Zero-DB `wardori serve --local` in memory, or Docker Compose + PostgreSQL with OIDC SSO, per-project/env RBAC, Policy/Expiry Audit, and MTTR / Noise trends |
+| Minimal governance dashboard | Zero-DB `wardori serve --local` in memory, or Docker Compose + PostgreSQL with OIDC SSO, per-project/env RBAC, audit logs, and MTTR / 30-day trends |
 | Supply-chain hygiene | Signed multi-arch GHCR images (Cosign + SLSA provenance), SHA-256-pinned scanner downloads, and `wardori update` |
-
-## Noise-Reduction Benchmark (Framework — Real Measurements Pending)
-
-> **Transparency note:** Wardori does not publish synthetic or estimated benchmark numbers. The table below defines the reproducible benchmark protocol across real Go, TypeScript, and Python repositories. Cells marked `[Pending real measurement]` will be filled only after running the pinned `v0.4.0` binary on public benchmark targets and publishing the raw command logs.
-
-| Target stack | Benchmark repo (pinned commit) | Raw alerts (Trivy + OSV + Opengrep + Gitleaks) | Deduplicated findings | Actionable high-priority / reachable (`fail_on: high`) | Measured noise reduction |
-|---|---|---|---|---|---|
-| Go | `[Pending real measurement]` | `[Pending]` | `[Pending]` | `[Pending]` | `[Pending]` |
-| TypeScript (Node) | `[Pending real measurement]` | `[Pending]` | `[Pending]` | `[Pending]` | `[Pending]` |
-| Python | `[Pending real measurement]` | `[Pending]` | `[Pending]` | `[Pending]` | `[Pending]` |
-
-Reproducible measurement method (to be executed on `v0.4.0`):
-1. Run each underlying scanner (`trivy`, `osv-scanner`, `opengrep`, `gitleaks`) directly on the pinned commit and sum total raw alerts.
-2. Run `wardori scan . --deep -o json=wardori.json` on the same commit and record deduplicated finding count and policy-blocking actionable count (with `fail_on_reachable_only` noted separately).
-3. Publish exact versions, commit SHAs, and raw JSON counts alongside the numbers.
 
 ## Command line
 
@@ -73,7 +58,7 @@ wardori container alpine:latest          # container image scan
 wardori sbom . -o sbom.json              # CycloneDX / SPDX SBOM
 wardori fix .                            # show upgrade plan (touches nothing)
 wardori fix . --apply --verify           # apply upgrades + run verify_cmd; rollback on failure
-wardori verify --baseline before.json .  # confirm patched findings are closed without regressions
+wardori verify                           # fail-closed verification of git-changed files
 wardori hook install                     # wire Wardori into local AI agent hooks
 ```
 
@@ -96,7 +81,7 @@ Checked against each vendor's own pages on 2026-12-26; details, sources, and War
 | Account / API key | None for CLI or local MCP | Required | Accounts in your instance |
 | Price | Free | Free with test limits; Team $25/developer/month (5–10 developers); Enterprise credits | Community free; Pro $100/month + $0.15 per finding |
 | AI agent & CI safety | 7 local stdio MCP tools (`wardori_verify`), `--format agent`, `wardori hook install`, fail-closed `exit 2`, `--verify` rollback | Hosted Snyk Studio MCP (account + plan quotas) | No local scanner MCP (Pro adds Sensei AI triage) |
-| SSO & risk scoring | OIDC SSO, per-project RBAC, Policy/Expiry Audit, and open EPSS/KEV/reachability 0–1000 score included | SSO/RBAC and SBOM on Enterprise; proprietary Priority Score | Community uses local accounts only; SSO, MFA, and EPSS/KEV prioritization are Pro-only |
+| SSO & risk scoring | OIDC SSO, per-project RBAC, audit logs, and open EPSS/KEV/reachability 0–1000 score included | SSO/RBAC and SBOM on Enterprise; proprietary Priority Score | Community uses local accounts only; SSO, MFA, and EPSS/KEV prioritization are Pro-only |
 
 Also: [Wardori vs Aikido](docs/vs-aikido.md), a hosted code-to-cloud platform. Wardori has no IDE plugin, no DAST or cloud posture scanning, and no private vulnerability research feed; if you need those, the comparison pages say which tool to pick instead.
 
@@ -111,7 +96,7 @@ The image is `ghcr.io/nguyenybin2015/wardori` (`linux/amd64` and `linux/arm64`, 
 
     WARDORI_URL=http://localhost:8686 WARDORI_TOKEN=wdr_... wardori scan . --push
 
-Projects with a repository URL are cloned and rescanned daily, so new CVEs in unchanged code are caught automatically. The minimal governance dashboard tracks OIDC RBAC grants, policy and ignore-expiry audits, and MTTR / noise-reduction trends. Put a TLS proxy in front before exposing the server. See the [self-hosting guide](docs/self-hosting.md).
+Projects with a repository URL are cloned and rescanned daily, so new CVEs in unchanged code are caught automatically. The minimal governance dashboard tracks OIDC RBAC grants, audit logs, and MTTR / 30-day open-issue trends. Put a TLS proxy in front before exposing the server. See the [self-hosting guide](docs/self-hosting.md).
 
 ## Access control
 

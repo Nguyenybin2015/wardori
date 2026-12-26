@@ -27,7 +27,7 @@ wardori scan .
 ## What runs where
 
 - **The command line & local MCP** scan directories or container images, output `--format agent` / JSON / SARIF / HTML, run `wardori verify`, apply self-verifying auto-fixes, and serve `wardori serve --local` in memory with no database.
-- **The server** keeps findings over time, rescans repositories daily, and provides OIDC RBAC, Policy/Expiry Audit, and MTTR/Noise trends on Docker Compose and PostgreSQL.
+- **The server** keeps findings over time, rescans repositories daily, and provides OIDC RBAC, audit logs, and MTTR / 30-day open-issue trends on Docker Compose and PostgreSQL.
 - **The scanners** are separate programs with their own licences: Trivy, OSV-Scanner, Opengrep, Gitleaks and Syft, and optionally Grype, Checkov and `govulncheck`. `wardori tools install` downloads pinned versions and verifies their SHA-256 checksums.
 
 What leaves your machine during a scan is listed in the

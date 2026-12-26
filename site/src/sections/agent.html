@@ -2,7 +2,7 @@
   <div class="wrap">
     <div class="head">
       <p class="kicker">AI Agent Loop</p>
-      <h2 id="agent-title">Built for AI coding agents, not bolted on</h2>
+      <h2 id="agent-title">Local MCP server for Claude Code and Cursor</h2>
       <p>Agents scan after every edit. Metered cloud APIs burn quotas and ship uncommitted code off your machine. Wardori runs locally over stdio with zero account, compact output, and a closed verification loop.</p>
     </div>
 
@@ -30,14 +30,14 @@
 
         <div class="card">
           <h3>One-command hook setup</h3>
-          <p>Wire Wardori directly into local agent hooks so every edit or pre-commit check runs automatically and blocks silent failures.</p>
+          <p>Wire Wardori directly into local agent hooks so every turn or pre-commit check runs automatically and blocks silent failures.</p>
           <pre tabindex="0"><code>wardori hook install</code></pre>
         </div>
 
         <div class="card">
           <h3>Verify before closing the ticket</h3>
-          <p>After the agent patches code or dependencies, <code>wardori verify</code> (or <code>wardori_verify</code>) checks that the target finding is gone and no scanner errored.</p>
-          <pre tabindex="0"><code>wardori verify --baseline before.json .</code></pre>
+          <p>After the agent patches code or dependencies, <code>wardori verify</code> (or <code>wardori_verify</code>) checks changed files fail-closed so no finding or scanner crash slips through.</p>
+          <pre tabindex="0"><code>wardori verify</code></pre>
         </div>
       </div>
     </div>

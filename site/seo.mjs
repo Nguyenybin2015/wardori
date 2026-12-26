@@ -10,7 +10,7 @@ const jsonLd = (data) => `<script type="application/ld+json">${JSON.stringify({ 
 export const HOME = {
   path: '',
   title: 'Wardori: AI-native, fail-closed open source AppSec',
-  description: 'AI-native, fail-closed application security (Apache-2.0). Cut 90% of scanner noise, never pass a crashed scanner, connect 7 local MCP tools to AI coding agents, and run self-verifying auto-fixes with rollback.',
+  description: 'AI-native, fail-closed application security (Apache-2.0). Cut scanner noise with deduplication and reachability, never pass a crashed scanner, connect 7 local MCP tools to AI coding agents, and run self-verifying auto-fixes with rollback.',
 };
 
 export function head({ path, title, description, lang = 'en', crumb }) {
@@ -34,7 +34,7 @@ export function head({ path, title, description, lang = 'en', crumb }) {
   <meta property="og:image" content="${image}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Wardori: AI-native, fail-closed AppSec — read 90% less, never miss a crash, fix with proof">
+  <meta property="og:image:alt" content="Wardori: AI-native, fail-closed AppSec — cut scanner noise, never miss a crash, fix with proof">
   <meta name="twitter:card" content="summary_large_image">
   ${data.map(jsonLd).join('\n  ')}`;
 }

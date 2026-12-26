@@ -94,7 +94,9 @@ v1 & Berry v2+), Go modules, pinned `requirements.txt`, `pyproject.toml`,
 `poetry.lock`, and `uv.lock` (failing closed to `Manual` if the ecosystem CLI
 is missing; Bun lockfiles remain manual). Adding `--verify` runs `verify_cmd`
 from `.wardori.yml` and automatically rolls back the changes if verification
-fails. `wardori fix . --pr --verify` opens a pull request only when checks pass.
+fails. `--verify` (and `--verify-cmd` to override `verify_cmd`) is supported
+only with `--apply` (for example `wardori fix . --apply --verify`), not with
+`--pr`.
 
 **Do not run `--apply` or `--pr`, and do not edit code to fix findings, unless
 the user asks.** Show the plan first, let the user choose, and always run

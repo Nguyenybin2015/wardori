@@ -24,7 +24,7 @@ automatically (`--verify` / `verify_cmd`).
 | AI coding agents | 7 local stdio MCP tools (`wardori mcp`, including `wardori_verify`), `--format agent`, `wardori hook install`, and `SKILL.md` — runs on your laptop with no account or quota | Hosted AI AutoFix and PR review on paid plans |
 | Prioritisation & fail-closed CI | Transparent, point-by-point 0–1000 score (CVSS, EPSS, CISA KEV, fixability, reachability), `fail_on_reachable_only`, base-branch `--policy-ref`, and fail-closed `exit 2` | Reachability engine and production-vs-tooling noise suppression; proprietary scoring layer |
 | Self-verifying fixes | Fail-closed lockfile upgrades (`npm`, `pnpm`, `yarn`, Go, `requirements.txt`, `pyproject.toml`, `poetry`, `uv`) + `--verify` / `verify_cmd` automatic rollback on test failure | AI AutoFix suggestions and pull request security review on paid plans |
-| Dashboard & governance | Minimal self-hosted dashboard (`--local` or Postgres) with OIDC SSO, group sync, per-project/env RBAC, Policy/Expiry Audit, and MTTR/Noise trends — no user or repo cap | Hosted platform, with issue sync to Jira and Linear on paid plans; paid tiers bundle 10 users with repository caps |
+| Dashboard & governance | Minimal self-hosted dashboard (`--local` or Postgres) with OIDC SSO, group sync, per-project/env RBAC, audit logs, and MTTR / 30-day trends — no user or repo cap | Hosted platform, with issue sync to Jira and Linear on paid plans; paid tiers bundle 10 users with repository caps |
 
 ## When Aikido is the better choice
 

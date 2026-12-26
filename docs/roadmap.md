@@ -16,8 +16,8 @@ and OIDC SSO/RBAC — stays open source without feature paywalls.
   `poetry.lock`, and `uv.lock`, plus `--verify` and `.wardori.yml` `verify_cmd`
   with automatic rollback on verification failure.
 - **Tighter Noise & Governance Controls**: `fail_on_reachable_only` policy gating,
-  zero-DB `wardori serve --local`, OIDC RBAC, Policy/Expiry Audit, MTTR/Noise
-  trends, and SHA-256-verified `wardori update`.
+  Noise Reduction Summary, zero-DB `wardori serve --local`, OIDC RBAC, audit logs,
+  MTTR / 30-day trends, and SHA-256-verified `wardori update`.
 
 ## Near-term priorities
 
@@ -32,13 +32,7 @@ and OIDC SSO/RBAC — stays open source without feature paywalls.
 - Add Bun lockfile (`bun.lock`) support to `wardori fix` once upstream lockfile
   mutation is deterministic and fail-closed.
 
-### 3. Triage and issue-tracker sync
-- One-way and two-way issue creation for **GitHub Issues**, **GitLab Issues**,
-  **Linear**, and **Jira**, preserving Wardori's fingerprint deduplication so
-  re-scans update existing tickets instead of opening duplicates.
-- Signed webhook delivery with retry backoff for custom SecOps pipelines.
-
-### 4. Distribution and packaging
+### 3. Distribution and packaging
 - Official Homebrew tap (`brew install Nguyenybin2015/tap/wardori`) and GitHub
   Actions Marketplace listing.
 - Native Windows CLI builds alongside Linux and macOS (currently supported via WSL2).

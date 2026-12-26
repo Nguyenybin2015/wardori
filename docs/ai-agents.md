@@ -18,7 +18,7 @@ You can connect Wardori in three complementary ways:
 | `wardori_container_scan` | Scan a container image directly and return 0–1000 ranked findings with fix versions (rejects flag-like image refs starting with `-`). |
 | `wardori_explain` | Inspect a specific finding by `rule_id` or `fingerprint` (CVSS, EPSS, CISA KEV, reachability, aliases, remediation). |
 | `wardori_fix_plan` | Compute a read-only dependency upgrade plan (automatic and manual upgrades) without modifying files; fails closed to `Manual` when a package CLI is missing. |
-| `wardori_verify` | Re-scan after a patch (against a baseline report or target finding IDs/files) to confirm the finding is actually resolved and no scanner failed or introduced a regression. |
+| `wardori_verify` | Fast fail-closed verification of git-changed files relative to `base` / `HEAD` with optional `baseline` report diffing (`directory`, `base`, `baseline`, `only`, `offline`, `untrusted`, `limit`), returning token-minimal findings and setting `incomplete: true` if any scanner fails or a lockfile is missing. |
 | `wardori_tools_status` | Report which pinned, SHA-256-verified scanners are installed locally. |
 
 Add this entry to your MCP client configuration (Claude Code `.mcp.json`, Cursor `.cursor/mcp.json`, Gemini CLI `settings.json`, or Codex config):
@@ -58,7 +58,7 @@ To run Wardori automatically inside your agent loop without relying on the model
 wardori hook install
 ```
 
-`wardori hook install` configures local security hooks for supported coding agents (such as Claude Code and Cursor) so secret checks, targeted scans, or post-edit verification run automatically and fail closed when a scanner crashes. Inspect or remove installed hooks with the standard subcommands (`wardori hook status` / `wardori hook uninstall` when supported, or by checking the generated hook configuration).
+`wardori hook install` configures local security hooks for supported coding agents (such as Claude Code and Cursor) so secret checks, targeted scans, or post-edit verification run automatically and fail closed when a scanner crashes. Preview changes with `wardori hook install --dry-run`, or inspect and remove installed hooks directly in the generated files (`.git/hooks/pre-commit`, `.claude/settings.json`, `.cursor/rules/wardori-verify.mdc`).
 
 ## 4. Install the Agent Skill
 

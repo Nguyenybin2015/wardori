@@ -21,7 +21,7 @@
         <h3>Verified fix workflow</h3>
         <pre tabindex="0"><code>wardori fix .                           # inspect plan; touches nothing
 wardori fix . --apply --verify          # apply + run verify_cmd; rollback on failure
-wardori fix . --pr --verify             # open a PR only when checks pass</code></pre>
+wardori fix . --pr                      # open a pull or merge request with the plan</code></pre>
         <ol class="steps">
           <li><b>1. Plan</b><span>Separates safe automatic upgrades from manual breaking bumps.</span></li>
           <li><b>2. Stage &amp; apply</b><span>Runs the native package manager with a strict environment allowlist.</span></li>

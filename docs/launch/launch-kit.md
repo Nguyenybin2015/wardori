@@ -1,28 +1,24 @@
 # Wardori v0.4.0 Launch Kit
 
-Engineering-first launch drafts for **Wardori `v0.4.0`** built around the
-first-principles positioning: **AI-Native, Fail-Closed AppSec — read 90% less,
-never let a crashed scanner pass as clean, and ship self-verifying fixes inside
-your workflow.**
+Engineering-first drafts for launching Wardori `v0.4.0` using real CLI text output
+and static dashboard screenshots (no video, no Show HN). Keep every claim grounded
+in the repository, and leave the limits section intact — security engineers trust
+honest scope boundaries.
 
-Use real CLI text output and static dashboard screenshots only. Keep every claim
-grounded in the repository, never fabricate benchmark numbers, and keep the
-honest limits section intact.
+## What's new in v0.4.0
 
-## What's new in `v0.4.0`
-
-- **AI Agent Verification Loop (`wardori mcp`, `--format agent`, `wardori verify`, `wardori hook install`)** — pure-stdlib local stdio MCP server now exposes **7 read-only tools** (`wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_tools_status`). `--format agent` cuts token bloat for LLM context windows, `wardori verify` confirms patched findings are closed without regressions, and `wardori hook install` wires Wardori directly into local agent hooks.
-- **Self-Verifying Auto-Fix (`--verify` & `verify_cmd`)** — fail-closed lockfile upgrades across `npm`, `pnpm`, `yarn` (Classic v1 & Berry v2+), Go modules, pinned `requirements.txt`, `pyproject.toml`, `poetry.lock`, and `uv.lock`. Running with `--verify` executes `verify_cmd` from `.wardori.yml` and rolls back changes automatically if tests or builds fail.
-- **Tighter Noise & Fail-Closed Governance** — `fail_on_reachable_only` policy gating, `exit 2` on scanner crashes or `--strict` coverage gaps, base-branch `--policy-ref`, zero-DB `wardori serve --local`, plus OIDC RBAC, Policy/Expiry Audit, and MTTR/Noise trends in the self-hosted server.
+- **AI Agent Verification Loop**: `wardori verify` (fast fail-closed check on git-changed files), `--format agent` (token-minimal JSON output), `wardori hook install` (non-destructive setup for git pre-commit, Claude Code `Stop` hook, and Cursor rule), and `wardori_verify` as the 7th local stdio MCP tool.
+- **Self-Verifying Auto-Fix**: `wardori fix . --apply --verify` runs `verify_cmd` from `.wardori.yml` (or `--verify-cmd`) after applying lockfile upgrades (`npm`, `pnpm`, `yarn`, Go, `requirements.txt`, `pyproject.toml`, `poetry`, `uv`) and rolls back all modified files atomically if tests fail.
+- **Noise Reduction & Reachability Gating**: `NoiseSummary` in CLI tables and PR comments (`raw -> actionable` separating proven `unreachable`, `unverified reachability`, `deduplicated`, `low-risk/no-fix`, and `ignored`), plus `fail_on_reachable_only: true` in `.wardori.yml`.
+- **Zero-DB Local Mode & Self-Update**: `wardori serve --local` opens the dashboard in RAM with no PostgreSQL or Docker, and `wardori update` verifies SHA-256 against `checksums.txt`.
 
 ## Honest limits today
 
 - No IDE extension yet.
-- No two-way Jira/Linear sync yet.
-- No DAST, CSPM/cloud posture, or runtime WAF (deliberately out of scope — see `docs/roadmap.md` Anti-Roadmap).
-- Call-graph reachability is Go-only (`--deep` via `govulncheck`); JS/TS and Python use import-level reachability.
-- Auto-fix covers `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, Go modules, pinned `requirements.txt`, `pyproject.toml`, `poetry.lock`, and `uv.lock`; Bun lockfiles remain manual.
-- Public benchmark numbers on Go / TypeScript / Python repos are tracked in a reproducible framework in `README.md` and will only be published after real `v0.4.0` runs.
+- No two-way Jira/Linear sync (deliberately out of scope — see Anti-Roadmap).
+- No DAST or cloud posture (CSPM) scanning.
+- Call-graph reachability is Go-only (`govulncheck`); JS/TS and Python use import-level reachability, other languages report `unknown`.
+- Auto-fix covers `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, Go modules, `requirements.txt`, `pyproject.toml`, `poetry.lock`, and `uv.lock` — Bun lockfiles (`bun.lock`/`bun.lockb`) remain manual.
 
 ---
 
@@ -30,176 +26,145 @@ honest limits section intact.
 
 ### 1. Reddit
 
-Attach 1–2 real screenshots (`docs/screenshots/overview.png`, `docs/screenshots/issues.png`, or `docs/screenshots/access.png`) plus real CLI output from `wardori scan . --format agent`.
+Attach 1–2 real screenshots (`docs/screenshots/overview.png`, `docs/screenshots/access.png`) plus real CLI output from `wardori scan .` and `wardori verify --format agent`.
 
-#### `r/selfhosted`
-**Title**: Wardori v0.4.0 (Apache-2.0) – AI-native, fail-closed self-hosted AppSec with zero-DB `--local` mode, OIDC RBAC, and self-verifying auto-fix
+#### `r/devsecops` & `r/netsec`
+**Title**: Wardori v0.4.0 (Apache-2.0) – Fail-closed AppSec for CI & AI coding agents: `wardori verify`, 7 local MCP tools, and test-verified auto-fix rollback
 
 **Body**:
-I built **Wardori** for teams and homelabs that want real AppSec without sending uncommitted code to a vendor cloud, burning per-scan quotas, or hitting an enterprise paywall for OIDC SSO.
+Two things still break developer trust in AppSec: (1) a scanner crashes or skips an unlocked manifest and CI quietly turns green, and (2) AI coding agents introduce or fix code at high speed while cloud security APIs meter every scan and drown context windows in raw SARIF/JSON.
 
-What's in `v0.4.0`:
-- **Zero-DB locally, minimal governance for teams**: run `wardori serve --local` to inspect a scan or JSON report in memory with no Postgres or Docker, or deploy the signed multi-arch `ghcr.io/nguyenybin2015/wardori:v0.4.0` image (Cosign + SLSA provenance) with Docker Compose for OIDC SSO, per-project/env RBAC, Policy/Expiry Audit, and MTTR/Noise trends.
-- **AI Agent Loop over local stdio**: `wardori mcp` exposes 7 read-only tools (including `wardori_verify`), `--format agent` strips JSON boilerplate for LLM context windows, and `wardori hook install` wires local coding-agent hooks with zero account or quota.
-- **Fail-closed by default**: `exit 2` whenever a scanner crashes or `--strict` catches an unpinned manifest — a broken scan never passes as green.
-- **Self-verifying auto-fix**: upgrades lockfiles across `npm`, `pnpm`, `yarn`, Go, `requirements.txt`, `pyproject.toml`, `poetry`, and `uv`, and rolls back automatically if `verify_cmd` fails (`--verify`).
-- **Built-in verified updates**: `wardori update` checks SHA-256 against `checksums.txt` before atomically replacing the binary.
+**Wardori v0.4.0** (Apache-2.0, single Go binary) focuses on three invariants:
+- **Fail-closed CI & base-branch policy protection**: `exit 0` clean, `exit 1` policy violated, `exit 2` scanner crash or incomplete coverage (`--strict`), plus `--policy-ref` so a PR cannot weaken `.wardori.yml`.
+- **Closed loop for Claude Code / Cursor / Codex / Gemini CLI**: 7 local read-only stdio MCP tools (`wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_tools_status`), token-minimal `--format agent` output, and `wardori hook install` (git pre-commit, Claude Code `Stop` hook, Cursor rule) with zero account or scan quota.
+- **Noise reduction & self-verifying fixes**: cross-scanner CVE/GHSA deduplication, transparent 0–1000 scoring (CVSS, EPSS, CISA KEV, fixability, reachability), `fail_on_reachable_only`, and `wardori fix . --apply --verify` which runs your `verify_cmd` and atomically rolls back lockfiles if tests fail.
 
-Honest limits: no IDE plugin, no two-way Jira sync, no DAST/CSPM (deliberately on our Anti-Roadmap), call-graph reachability is Go-only, and Bun lockfiles stay manual.
-
-*(Attach `docs/screenshots/overview.png` and `docs/screenshots/access.png` + CLI output)*
+Honest limits: no DAST/CSPM, no IDE extension, Go-only call-graph reachability (import-level for JS/TS and Python), and Bun lockfiles stay manual.
 
 Repo: https://github.com/Nguyenybin2015/wardori
 Website & docs: https://nguyenybin2015.github.io/wardori/
 
-#### `r/devsecops` & `r/netsec`
-**Title**: Wardori v0.4.0 (Apache-2.0) – AI-native, fail-closed AppSec: 7 local MCP tools (`wardori_verify`), `fail_on_reachable_only`, and `--verify` auto-fix rollback
+#### `r/selfhosted`
+**Title**: Wardori v0.4.0 (Apache-2.0) – Self-hosted AppSec scanner & dashboard with OIDC SSO (no Pro paywall) and zero-DB `--local` mode
 
 **Body**:
-Running raw Trivy, OSV-Scanner, Opengrep, and Gitleaks in CI creates three recurring failure modes: alert fatigue from duplicate findings, silent passes when a scanner crashes mid-job, and AI coding agents burning cloud scan quotas or shipping unverified patches.
+I built **Wardori** for teams and homelabs that want dependency, SAST, container, IaC, secret, and licence scanning without sending code to a vendor cloud — and without hitting an SSO paywall.
 
-**Wardori v0.4.0** (Apache-2.0, Go) addresses those directly:
-- **Noise cutting with explainable math**: CVE/GHSA alias deduplication, transparent 0–1000 scoring (CVSS, EPSS, CISA KEV, fixability, reachability), and a new `fail_on_reachable_only` policy gate in `.wardori.yml`.
-- **Fail-closed CI invariant**: `exit 0` clean, `exit 1` policy violated, `exit 2` scanner failure or `--strict` coverage gap, plus `--baseline`, `--untrusted`, and `--policy-ref` to load `.wardori.yml` from the base branch.
-- **Closed AI Agent Verification Loop**: 7 read-only local stdio MCP tools (`wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_tools_status`), compact `--format agent` output, and `wardori hook install`.
-- **Self-verifying auto-fix**: fail-closed lockfile remediation for `npm`, `pnpm`, `yarn` (v1 & Berry), Go, `requirements.txt`, `pyproject.toml`, `poetry`, and `uv`. With `--verify`, Wardori runs `verify_cmd` and rolls back automatically on failure.
-- **Minimal governance dashboard**: `wardori serve --local` (in-memory) or Docker + Postgres with OIDC RBAC, Policy/Expiry Audit, and MTTR/Noise trends.
+What's practical for self-hosters in `v0.4.0`:
+- **Try it without Postgres**: `wardori serve --local` opens the read-only web dashboard in memory straight from a local scan or JSON report.
+- **Single Compose stack for teams**: multi-arch `ghcr.io/nguyenybin2015/wardori:v0.4.0` (`linux/amd64`, `linux/arm64`, Cosign-signed + SLSA provenance) + PostgreSQL.
+- **Included in Apache-2.0**: OIDC SSO (Google Workspace, Entra ID, Okta, Keycloak), group sync, per-project/environment RBAC, audit logs, daily scheduled rescans, and Slack alerts.
+- **Built-in updates**: `wardori update` verifies SHA-256 against `checksums.txt` before atomically replacing the binary.
 
-Honest limits: no DAST/CSPM, no Jira sync, no IDE extension, Go-only call-graph reachability (import-level for JS/TS and Python), Bun lockfiles manual.
+Honest limits: no IDE plugin, no DAST/CSPM, Go-only call-graph reachability, and Bun lockfiles stay manual.
+
+*(Attach `docs/screenshots/overview.png` and `docs/screenshots/access.png`)*
 
 Repo: https://github.com/Nguyenybin2015/wardori
 Website & docs: https://nguyenybin2015.github.io/wardori/
 
 #### `r/golang`
-**Title**: Wardori v0.4.0 – AI-native, fail-closed AppSec binary in Go (pure-stdlib 7-tool stdio MCP, `--verify` rollback, atomic updates)
+**Title**: Wardori v0.4.0 – Apache-2.0 AppSec CLI & dashboard in Go (pure-stdlib stdio MCP, 7 direct deps, atomic rollback on failed `verify_cmd`)
 
 **Body**:
-Sharing `v0.4.0` of **Wardori** — a single Go binary (CLI + embedded web server/worker) that orchestrates OSS security scanners fail-closed, exposes a local stdio MCP server for AI coding agents, and verifies dependency upgrades with automatic rollback.
+Sharing `v0.4.0` of **Wardori** — a single Go binary (CLI + embedded web server/worker) that runs OSS scanners in parallel, deduplicates by CVE/GHSA alias, enriches with EPSS/CISA KEV and `govulncheck` reachability, and serves a dashboard backed by PostgreSQL (`pgx/v5`) or in-memory (`wardori serve --local`).
 
-Go engineering notes:
-- **Minimal direct dependencies**: small, auditable `go.mod` with a pure-stdlib newline-delimited JSON-RPC 2.0 MCP server (`internal/mcp`) exposing 7 read-only tools (`wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_tools_status`).
-- **Fail-closed remediation with rollback**: `internal/fix/` stages upgrades in isolated directories using a strict `allowedEnv` allowlist, fails closed to `Manual` when an ecosystem CLI (`pnpm`/`yarn`/`poetry`/`uv`) is missing, and rolls back automatically when `verify_cmd` exits non-zero under `--verify`.
-- **Token-efficient output & hooks**: `--format agent` for compact deterministic output, `wardori verify` for post-patch checks, and `wardori hook install` for local agent workflows.
-- **Zero-DB or PostgreSQL**: `wardori serve --local` runs the dashboard in memory; the server mode uses `pgx/v5` with OIDC RBAC, Policy/Expiry Audit, and MTTR/Noise trends.
+Go-specific engineering notes in `v0.4.0`:
+- **Minimal dependency tree**: `go.mod` has 7 direct dependencies (`cobra`, `pgx/v5`, `go-oidc/v3`, `oauth2`, `x/crypto`, `x/mod`, `yaml.v3`).
+- **Pure-stdlib stdio MCP (`internal/mcp`)**: newline-delimited JSON-RPC 2.0 with a 16 MiB frame cap serving 7 read-only tools including `wardori_verify`, plus token-minimal `--format agent` output.
+- **Atomic verified rollback (`internal/fix/verify.go`)**: snapshots target manifests/lockfiles (rejecting symlinks and path traversal), runs `verify_cmd` with a strict `allowedEnv` allowlist, and atomically restores every modified file on non-zero exit.
+- **Fail-closed CI**: `exit 0` clean, `exit 1` policy violated, `exit 2` incomplete/scanner error, and the repo self-scans in CI with `--strict`.
 
 Repo: https://github.com/Nguyenybin2015/wardori
-Releases: https://github.com/Nguyenybin2015/wardori/releases
+Website & docs: https://nguyenybin2015.github.io/wardori/
 
 ---
 
 ### 2. Dev.to & Hashnode Technical Articles
 
-#### Article 1 — Closing the AI Coding Agent Security Loop Locally (`wardori mcp` + `wardori_verify` + `--verify` rollback)
+#### Article 1 — Closing the AI coding agent security loop locally with `wardori mcp` & `wardori verify`
 ```yaml
-title: "AI-Native, Fail-Closed AppSec: Closing the scan-fix-verify loop locally with 7 MCP tools"
+title: "Closing the AI coding agent security loop locally: fail-closed verification without cloud scan quotas"
 tags: security, mcp, opensource, devsecops
 canonical_url: https://nguyenybin2015.github.io/wardori/
 ```
 
 **Outline & key points**:
-1. **Why legacy AppSec breaks when AI agents write code**:
-   - Agents scan on every edit; metered cloud APIs burn quotas and send uncommitted code off-machine.
-   - Raw scanner JSON wastes context tokens, and unverified patches often break builds or fail to close the finding.
-2. **Inside Wardori v0.4.0's AI Agent Loop**:
-   - 7 pure-stdlib local stdio MCP tools (`wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_tools_status`) with zero account or quota.
-   - Compact `--format agent` output + one-command `wardori hook install`.
-3. **Self-verifying auto-fix with rollback**:
-   - `wardori fix . --apply --verify` runs `verify_cmd` from `.wardori.yml` and restores original lockfiles automatically if tests fail across `npm`, `pnpm`, `yarn`, Go, `requirements.txt`, `pyproject.toml`, `poetry`, and `uv`.
-4. **Honest trade-offs vs Snyk & Aikido**:
-   - Where hosted platforms still win (IDE plugins, DAST/CSPM, proprietary research feeds).
-   - Where Wardori wins (Apache-2.0, local stdio MCP, fail-closed `exit 2`, `fail_on_reachable_only`, transparent 0–1000 scoring, Anti-Roadmap focus).
+1. **Why cloud-metered AppSec breaks agentic workflows**: agents scan repeatedly after edits; per-seat/credit limits punish fast iteration and push uncommitted code off-machine.
+2. **Real run on a public repository**: show raw scanner counts vs. Wardori's deduplicated, reachable `NoiseSummary` and compact `--format agent` JSON.
+3. **The closed loop in `v0.4.0`**: `wardori mcp` (7 local read-only stdio tools including `wardori_verify`), `wardori hook install` (git pre-commit, Claude Code `Stop` hook, Cursor `.mdc` rule), and `wardori fix . --apply --verify` with atomic rollback when tests fail.
+4. **Honest trade-offs vs Snyk & Aikido**: where hosted platforms win (IDE plugins, DAST/CSPM, private research feeds) vs. where Wardori wins (Apache-2.0, zero quota, fail-closed `exit 2`, local stdio MCP).
 
-#### Article 2 — Fail-Closed AppSec & Minimal Governance without the SSO Paywall
+#### Article 2 — Self-hosted AppSec without the SSO paywall: Wardori v0.4.0 vs DefectDojo OSS
 ```yaml
-title: "Fail-Closed AppSec without bloat: why Wardori v0.4.0 ships OIDC RBAC, --local mode, and an Anti-Roadmap"
+title: "Self-hosted AppSec without the SSO paywall: Wardori v0.4.0 vs DefectDojo OSS"
 tags: selfhosted, security, devsecops, golang
 canonical_url: https://nguyenybin2015.github.io/wardori/
 ```
 
 **Outline & key points**:
-1. **The hidden failure mode in CI security**:
-   - Scanners crash, hit OOM, or skip manifests without lockfiles — and many pipelines still exit `0`.
-   - Wardori enforces `exit 2` on scanner errors and `--strict` coverage gaps, plus base-branch `--policy-ref` so a PR cannot weaken `.wardori.yml`.
-2. **Noise control that stays auditable**:
-   - CVE/GHSA alias deduplication, open 0–1000 scoring (CVSS + EPSS + CISA KEV + reachability), and `fail_on_reachable_only`.
-3. **Minimal governance dashboard (`--local` or Postgres)**:
-   - Zero-DB `wardori serve --local` for instant triage; Docker Compose + Postgres for OIDC SSO, per-project/env RBAC, Policy/Expiry Audit, and MTTR/Noise trends — all in Apache-2.0.
-4. **Why we published an Anti-Roadmap**:
-   - Clear boundaries against DefectDojo (500-tool SecOps hub) and Aikido (code-to-cloud/runtime suite).
+1. **Two different jobs**: DefectDojo OSS is a mature 500-tool SecOps hub (no built-in scanning; OIDC SSO and EPSS/KEV sit in Pro). Wardori is a developer-and-agent-first fail-closed scanner + minimal governance dashboard.
+2. **Two deployment modes**: `wardori serve --local` (zero Postgres/Docker) and single Docker Compose stack with PostgreSQL + OIDC SSO + RBAC included in Apache-2.0.
+3. **Fail-closed invariants**: `exit 2` on scanner crashes or `--strict` gaps, `--policy-ref` base-branch protection, `fail_on_reachable_only`, and atomic rollback in `wardori fix --apply --verify`.
+4. **Honest limits & Anti-Roadmap**: why Wardori deliberately skips 500-tool ingestion, DAST/CSPM, and Jira 2-way sync.
 
 ---
 
 ### 3. Cộng đồng Việt Nam (Viblo & Unikorn)
 
-#### Viblo — Bài 1 (AI-Native AppSec & vòng lặp scan-fix-verify cục bộ)
-**Tiêu đề**: AppSec AI-Native & Fail-Closed cho Claude Code / Cursor với Wardori v0.4.0: 7 MCP tool cục bộ, `--format agent` và auto-fix tự rollback
+#### Viblo — Bài 1
+**Tiêu đề**: Khép kín vòng lặp bảo mật cho Claude Code & Cursor bằng `wardori mcp` và `wardori verify` — chạy 100% cục bộ, không giới hạn quota
 
 **Tags**: `DevSecOps`, `Security`, `Open Source`, `AI`, `MCP`
 
 **Nội dung chính**:
-- **Bài toán thực tế**: Khi dùng AI coding agent (Claude Code, Cursor, Codex, Gemini CLI), agent cần quét bảo mật liên tục sau mỗi lần sửa code. Nếu dùng cloud AppSec tính phí theo seat/credit, chi phí tăng nhanh, mã nguồn chưa commit phải đi ra ngoài, JSON thô từ scanner tốn hàng nghìn token, và bản vá của AI dễ làm gãy test mà không ai kiểm chứng.
-- **Cách Wardori v0.4.0 giải quyết theo First Principles**:
-  - **Cắt nhiễu trước khi vào prompt**: gộp trùng CVE/GHSA giữa Trivy + OSV-Scanner + Opengrep + Gitleaks, chấm điểm minh bạch 0–1000 (CVSS, EPSS, CISA KEV, reachability), xuất ngắn gọn bằng `--format agent`.
-  - **7 MCP tool read-only qua stdio (`wardori mcp`)**: `wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_tools_status` — không cần tài khoản, không API key, không giới hạn lượt quét.
-  - **Tự động hóa trong luồng làm việc**: `wardori hook install` cài hook cục bộ cho agent, còn `wardori verify` / `wardori_verify` kiểm chứng lại sau khi vá để chắc chắn lỗi đã đóng và không sinh lỗi mới.
-  - **Self-verifying Auto-Fix**: hỗ trợ `npm`, `pnpm`, `yarn` (v1 & Berry), Go, `requirements.txt`, `pyproject.toml`, `poetry`, `uv`; dùng `wardori fix . --apply --verify` để chạy `verify_cmd` trong `.wardori.yml` và tự rollback nếu test fail.
-- **Giới hạn thực tế (nói thẳng)**: chưa có IDE extension, chưa sync 2 chiều Jira/Linear, call-graph reachability mới hỗ trợ Go (JS/TS và Python ở mức import), Bun lockfile vẫn nâng cấp thủ công.
-- **Liên kết**:
-  - GitHub: https://github.com/Nguyenybin2015/wardori
-  - Docs: https://nguyenybin2015.github.io/wardori/
+- Vấn đề thực tế: AI coding agent viết và sửa code liên tục; dùng scanner cloud theo seat/credit vừa tốn quota vừa đẩy mã nguồn chưa commit lên máy chủ bên thứ ba.
+- Giải pháp trong **Wardori v0.4.0** (Apache-2.0, viết bằng Go): `wardori mcp` gồm 7 tool read-only qua stdio (kèm `wardori_verify`), output siêu gọn `--format agent`, và cài hook tự động bằng một lệnh `wardori hook install` (git pre-commit, Claude Code `Stop` hook, Cursor rule).
+- Tự động vá dependency có kiểm chứng: `wardori fix . --apply --verify` chạy test qua `verify_cmd` và tự động rollback nguyên tử nếu test lỗi.
+- Đính kèm output CLI thật (`NoiseSummary` + `--format agent`) và mục giới hạn trung thực.
+- Repo: https://github.com/Nguyenybin2015/wardori | Docs: https://nguyenybin2015.github.io/wardori/
 
-#### Viblo — Bài 2 (Fail-Closed CI, Dashboard tối giản & Anti-Roadmap)
-**Tiêu đề**: Vì sao scanner crash không bao giờ được phép pass CI: Kiến trúc Fail-Closed AppSec và Dashboard tối giản của Wardori v0.4.0
+#### Viblo — Bài 2
+**Tiêu đề**: Tự host AppSec không bị khóa OIDC SSO và EPSS/KEV: So sánh kiến trúc Wardori v0.4.0 và DefectDojo OSS
 
 **Tags**: `Self-Hosted`, `AppSec`, `DevSecOps`, `Golang`, `Docker`
 
 **Nội dung chính**:
-- **Lỗ hổng thầm lặng trong CI**: Khi scanner bị lỗi mạng, OOM hoặc gặp `package.json` không có lockfile, nhiều pipeline vẫn trả về xanh. Wardori thiết kế **fail-closed**: `exit 0` sạch, `exit 1` vi phạm policy, `exit 2` scanner crash hoặc thiếu phạm vi kiểm tra (`--strict`), kết hợp `--policy-ref` đọc `.wardori.yml` từ base branch để PR không thể tự nới lỏng luật.
-- **Kiểm soát nhiễu có cơ sở**: cờ `fail_on_reachable_only` và `verify_cmd` trong `.wardori.yml`, chấm điểm 0–1000 minh bạch từng điểm cộng.
-- **Dashboard tối giản cho governance**:
-  - Chạy nhanh không cần Postgres/Docker bằng `wardori serve --local`.
-  - Triển khai cho team bằng Docker Compose với image đa kiến trúc ký Cosign + SLSA, tích hợp sẵn OIDC SSO, phân quyền RBAC theo project/environment, Policy/Expiry Audit và biểu đồ xu hướng MTTR/Noise — hoàn toàn trong bản Apache-2.0.
-- **Anti-Roadmap**: giải thích vì sao Wardori chủ động không làm DAST/CSPM/WAF hay hub import 500 tool như DefectDojo, để giữ hệ thống gọn, nhanh và dễ kiểm toán.
-- Đính kèm ảnh chụp dashboard thật + so sánh trung thực với Snyk, Aikido và DefectDojo.
+- Phân biệt rõ bài toán: DefectDojo OSS quản lý backlog từ 500+ tool nhưng không tự quét và khóa OIDC SSO/EPSS ở bản Pro; Wardori tập trung chạy quét fail-closed + dashboard quản trị tối giản.
+- Hai chế độ triển khai: `wardori serve --local` (không cần Postgres/Docker) và Docker Compose có sẵn OIDC SSO, RBAC, audit log và MTTR trong Apache-2.0.
+- Cơ chế an toàn CI (`exit 0/1/2`, `--strict`, `--policy-ref`, `fail_on_reachable_only`) và bảng so sánh thẳng thắn điểm mạnh/yếu của hai công cụ.
 
-#### Unikorn — Ra mắt sản phẩm open-source Wardori v0.4.0
+#### Unikorn — Ra mắt Wardori v0.4.0
 **Tên sản phẩm**: Wardori (`v0.4.0`)
-**Tagline**: AI-Native, Fail-Closed AppSec mã nguồn mở (Apache-2.0) — đọc ít đi 90%, không bao giờ lọt lỗi do scanner crash, và tự vá có kiểm chứng ngay trong luồng làm việc.
+**Tagline**: Công cụ bảo mật AppSec mã nguồn mở (Apache-2.0) chạy cục bộ cho Claude Code, Cursor và CI — không cần tài khoản, không giới hạn lượt quét.
 
-**Mô tả ngắn (đính kèm `docs/screenshots/overview.png`, `docs/screenshots/access.png` và output CLI thật từ `wardori scan . --format agent`)**:
-Wardori là một binary Go duy nhất giúp đội ngũ kỹ thuật và AI coding agents xử lý bảo mật ứng dụng theo đúng nguyên lý gốc: không spam hàng nghìn cảnh báo trùng lặp, không bao giờ cho qua khi scanner gặp lỗi, và không tự sửa mù quáng không kiểm chứng.
+**Mô tả ngắn (đính kèm ảnh dashboard + output CLI thật)**:
+Khi dùng Cursor hoặc Claude Code để ship nhanh, rất dễ vô tình lộ secret hoặc kéo nhầm gói thư viện dính CVE. **Wardori v0.4.0** là một binary Go duy nhất chạy hoàn toàn trên máy bạn (hoặc tự host cho team), gộp trùng cảnh báo và chấm điểm minh bạch 0–1000 dựa trên rủi ro khai thác thực tế.
 
-Điểm nổi bật của **v0.4.0**:
-- **AI Agent Loop hoàn chỉnh**: `wardori mcp` thuần stdlib qua stdio gồm **7 tool read-only** (bổ sung `wardori_verify`), định dạng `--format agent` tiết kiệm token, `wardori verify` và `wardori hook install` cho Claude Code, Cursor, Codex, Gemini CLI — không cần tài khoản hay quota.
-- **Self-Verifying Auto-Fix**: nâng cấp dependency an toàn cho `npm`, `pnpm`, `yarn` (v1 & Berry), Go, `requirements.txt`, `pyproject.toml`, `poetry`, `uv`, kèm `--verify` / `verify_cmd` tự động rollback nếu test hoặc build fail.
-- **Fail-Closed CI & Policy chặt chẽ**: `exit 2` khi scanner crash, `--policy-ref` chống PR tự hạ chuẩn, và `fail_on_reachable_only` tập trung vào lỗ hổng thực sự gọi tới.
-- **Dashboard tối giản**: mở ngay trên máy không cần DB bằng `wardori serve --local`, hoặc tự host bằng Docker Compose với đầy đủ OIDC RBAC, Policy/Expiry Audit và MTTR/Noise trend.
+Điểm nổi bật trong **v0.4.0**:
+- **Khép vòng lặp cho AI Agent**: `wardori mcp` (7 tool read-only qua stdio, không gửi code lên cloud), `wardori verify` chỉ kiểm tra file vừa sửa với output gọn `--format agent`, và `wardori hook install` gắn nhanh cho git, Claude Code và Cursor.
+- **Tự sửa dependency có kiểm chứng**: `wardori fix . --apply --verify` hỗ trợ `npm`, `pnpm`, `yarn`, Go, `requirements.txt`, `pyproject.toml`, `poetry`, `uv` — tự rollback toàn bộ nếu lệnh test (`verify_cmd`) bị lỗi.
+- **Không cần dựng server để xem dashboard**: `wardori serve --local` mở ngay giao diện web từ RAM; khi dùng cho team mới cần Docker Compose + Postgres (đã bao gồm sẵn OIDC SSO và phân quyền RBAC).
 
-**Giới hạn hiện tại (minh bạch)**: chưa có IDE extension, chưa có sync 2 chiều Jira/Linear, chủ động không làm DAST/CSPM (theo Anti-Roadmap), call-graph reachability mới hỗ trợ Go, và lockfile của Bun vẫn xử lý thủ công.
+**Giới hạn hiện tại (nói thẳng)**: chưa có IDE extension, chưa hỗ trợ DAST/CSPM, call-graph reachability mới hỗ trợ Go (JS/TS và Python ở mức import), và lockfile của Bun vẫn cần nâng cấp thủ công.
 
-Rất mong nhận góp ý kỹ thuật, báo cáo false positive hoặc star từ cộng đồng builder Việt Nam!
 - GitHub: https://github.com/Nguyenybin2015/wardori
-- Docs & Demo: https://nguyenybin2015.github.io/wardori/
+- Docs: https://nguyenybin2015.github.io/wardori/
 
 ---
 
 ## Week 2 — Backlinks, Directories & Community Follow-up
 
-### Awesome-list PR snippets
+### Awesome-list & MCP directory snippets
 
+- **`awesome-mcp-servers` / Smithery / Glama / PulseMCP**:
+  `- [Wardori](https://github.com/Nguyenybin2015/wardori) 🏠 - Local, zero-account AppSec MCP server (SCA, SAST, secrets, IaC, containers) with 7 read-only stdio tools including diff-only \`wardori_verify\` and read-only fix plans — no API key or cloud upload.`
 - **`awesome-selfhosted`** (Security / Vulnerability Scanning):
-  `- [Wardori](https://nguyenybin2015.github.io/wardori/) - AI-native, fail-closed self-hosted AppSec scanner and minimal OIDC governance dashboard with zero-DB \`--local\` mode, 7 local MCP tools, and self-verifying auto-fix. ([Source Code](https://github.com/Nguyenybin2015/wardori)) \`Apache-2.0\` \`Go\``
+  `- [Wardori](https://nguyenybin2015.github.io/wardori/) - Self-hosted, fail-closed application security scanner and minimal dashboard with EPSS/KEV ranking, OIDC SSO, local AI agent MCP, and zero-DB \`--local\` mode. ([Source Code](https://github.com/Nguyenybin2015/wardori)) \`Apache-2.0\` \`Go\``
 - **`awesome-appsec`**:
-  `- [Wardori](https://github.com/Nguyenybin2015/wardori) - Apache-2.0 AI-native, fail-closed AppSec CLI and self-hosted dashboard with CVE/GHSA deduplication, explainable EPSS/KEV/reachability scoring, \`fail_on_reachable_only\`, and self-verifying auto-fix with rollback.`
+  `- [Wardori](https://github.com/Nguyenybin2015/wardori) - Apache-2.0 fail-closed AppSec CLI and self-hosted dashboard with alias deduplication, explainable EPSS/KEV/reachability scoring, 7 local MCP tools, and test-verified auto-fix rollback.`
 - **`awesome-devsecops`**:
-  `- [Wardori](https://github.com/Nguyenybin2015/wardori) - Fail-closed AppSec engine (Trivy, OSV-Scanner, Opengrep, Gitleaks, Syft) with \`exit 2\` crash safety, base-branch \`--policy-ref\`, \`verify_cmd\` rollback, and OIDC RBAC dashboard.`
-- **`awesome-mcp-servers`**:
-  `- [Wardori](https://github.com/Nguyenybin2015/wardori) 🏠 - Pure-stdlib local stdio MCP server (\`wardori mcp\`) exposing 7 read-only AppSec tools (\`wardori_scan\`, \`wardori_diff\`, \`wardori_container_scan\`, \`wardori_explain\`, \`wardori_fix_plan\`, \`wardori_verify\`, \`wardori_tools_status\`) with no account or quota.`
-
-### Agent Skills directories
-- Skill file: `skills/wardori-security-scan/SKILL.md`
-- MCP command: `wardori mcp` (stdio, zero-account, read-only, 7 tools)
-- Hook command: `wardori hook install`
+  `- [Wardori](https://github.com/Nguyenybin2015/wardori) - Fail-closed AppSec CLI and CI gate (\`exit 2\` on scanner crashes, \`--policy-ref\`, \`fail_on_reachable_only\`, test-verified dependency rollback) with self-hosted OIDC dashboard.`
 
 ### Post-launch triage
-- Monitor GitHub Issues (`.github/ISSUE_TEMPLATE/false_positive.yml`, `scanner_request.yml`) and Discussions (`Show and tell`, `Ideas / New Scanners`, `Q&A`) daily during Weeks 1–2 to respond quickly to false-positive reports and publish real `v0.4.0` benchmark runs in `README.md`.
+- Monitor GitHub Issues (`.github/ISSUE_TEMPLATE/false_positive.yml`, `scanner_request.yml`) and Discussions daily during Weeks 1–2 to respond quickly to false-positive reports.
