@@ -9,7 +9,8 @@ vulnerability data.
 curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
 ```
 
-This installs `wardori` to `~/.local/bin` and downloads the scanners. Run it again to update.
+This installs `wardori` to `~/.local/bin` and downloads the scanners. To update later, run `wardori update`
+(or `wardori update --check` to check without changing anything).
 
 To build from source instead, get the code and have Go 1.27 and Node 22 ready:
 
