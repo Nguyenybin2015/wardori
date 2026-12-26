@@ -94,6 +94,7 @@ type Finding struct {
 	Ignored      bool         `json:"ignored,omitempty"`
 	IgnoreReason string       `json:"ignoreReason,omitempty"`
 	IgnoreUntil  *time.Time   `json:"ignoreUntil,omitempty"`
+	Related      []string     `json:"-"` // CVEs that an advisory calls related, but not the same flaw
 	SecretTag    string       `json:"-"` // tells secrets in the same place apart; part of the fingerprint
 }
 

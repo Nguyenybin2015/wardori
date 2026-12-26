@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -160,7 +161,7 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 	cfg.Offline, cfg.Untrusted, cfg.Jobs = f.offline, f.untrusted, f.jobs
 	describe(ctx, &cfg, scanFlags{})
 	if f.staged {
-		staged, cleanup, err := exportIndex(ctx, dir)
+		staged, cleanup, err := exportCommit(ctx, dir, "")
 		if err != nil {
 			return nil, err
 		}
@@ -250,9 +251,9 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 
 	r.Notes = append(r.Notes, notes...)
 
-	failed := failedScanners(r)
+	scanFailures := failedScanners(r)
 	gaps := verifyCoverageGaps(r)
-	incomplete := len(failed) > 0 || len(gaps) > 0
+	incomplete := len(scanFailures) > 0 || len(gaps) > 0
 
 	candidates := r.Findings
 	known := 0
@@ -263,6 +264,17 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 	}
 
 	matched := filterFindingsByFiles(candidates, filteredChanged)
+	if resolvedBase != "INDEX" {
+		elsewhere, failed, err := newFindingsElsewhere(ctx, dir, resolvedBase, cfg, candidates, matched)
+		if err != nil {
+			return nil, err
+		}
+		matched = append(matched, elsewhere...)
+		for _, f := range failed {
+			scanFailures = append(scanFailures, "at "+resolvedBase+": "+f)
+		}
+		incomplete = incomplete || len(failed) > 0
+	}
 	filtered := *r
 	filtered.Findings = matched
 	if filtered.Findings == nil {
@@ -277,11 +289,54 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 		Report:         r,
 		FilteredReport: &filtered,
 		Violations:     violations,
-		FailedScanners: failed,
+		FailedScanners: scanFailures,
 		CoverageGaps:   gaps,
 		Incomplete:     incomplete,
 		Known:          known,
 	}, nil
+}
+
+// newFindingsElsewhere returns the findings in files that did not change but
+// that the change caused: a new caller can pass user input to an old function,
+// and the report names the function. Only a scan of the base commit tells those
+// from old findings, so it runs if there are any candidates. It also returns
+// the scanners that failed on the base commit.
+func newFindingsElsewhere(ctx context.Context, dir, base string, cfg engine.Config, all, matched []model.Finding) (fresh []model.Finding, failed []string, err error) {
+	seen := map[string]bool{}
+	for _, f := range matched {
+		seen[f.Fingerprint] = true
+	}
+	kinds := map[model.Kind]bool{}
+	var candidates []model.Finding
+	for _, f := range all {
+		if !seen[f.Fingerprint] && !f.Ignored && (f.Kind == model.KindCode || f.Kind == model.KindIaC) {
+			kinds[f.Kind] = true
+			candidates = append(candidates, f)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, nil, nil
+	}
+	old, cleanup, err := exportCommit(ctx, dir, base)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer cleanup()
+	cfg.Target, cfg.Kinds = old, kinds
+	r, err := engine.Scan(ctx, cfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("scan %s: %w", base, err)
+	}
+	for _, f := range r.Findings {
+		seen[f.Fingerprint] = true
+	}
+	for _, f := range candidates {
+		// A file that git ignores is not part of the change.
+		if _, err := os.Lstat(filepath.Join(old, filepath.FromSlash(f.Location.File))); err == nil && !seen[f.Fingerprint] {
+			fresh = append(fresh, f)
+		}
+	}
+	return fresh, failedScanners(r), nil
 }
 
 // runFullCoverage checks directory coverage across all kinds so missing lockfiles

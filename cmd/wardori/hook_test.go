@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -310,5 +311,53 @@ func TestGitHookSnippetReplacesOldBlock(t *testing.T) {
 	}
 	if _, err := withGitHookSnippet(gitHookStartMarker+"\n", "x"); err == nil {
 		t.Error("block without an end was accepted")
+	}
+}
+
+func TestClaudeHookCommand(t *testing.T) {
+	bin := t.TempDir()
+	fake := "#!/bin/sh\necho '{\"findings\":[]}'\nexit $FAKE_EXIT\n"
+	if err := os.WriteFile(filepath.Join(bin, "wardori"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const first, again = `{"stop_hook_active": false, "last_assistant_message": "\"stop_hook_active\": true"}`, `{"stop_hook_active":true}`
+	for _, c := range []struct {
+		scan, input string
+		want        int
+	}{
+		{"0", first, 0}, {"1", first, 2}, {"1", again, 2}, {"2", first, 2}, {"2", again, 1},
+	} {
+		cmd := exec.Command("sh", "-c", claudeVerifyCommandString(""))
+		cmd.Env = append(os.Environ(), "FAKE_EXIT="+c.scan)
+		cmd.Stdin = strings.NewReader(c.input)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		_ = cmd.Run()
+		if got := cmd.ProcessState.ExitCode(); got != c.want {
+			t.Errorf("scan exit %s, input %s: exit %d, want %d", c.scan, c.input, got, c.want)
+		}
+		if stdout.Len() > 0 || !strings.Contains(stderr.String(), "findings") {
+			t.Errorf("findings must be on stderr: stdout %q, stderr %q", stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestClaudeHookUpgradesOldCommand(t *testing.T) {
+	for _, c := range []struct{ command, action string }{
+		{"wardori verify --format agent; echo '" + claudeHookMark + "'", "updated"},
+		{"my-wrapper wardori verify", "unchanged"},
+	} {
+		dir := t.TempDir()
+		settings, _ := json.Marshal(map[string]any{"hooks": map[string]any{"Stop": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": c.command, "timeout": 60}}}}}})
+		writeFile(t, filepath.Join(dir, ".claude", "settings.json"), string(settings))
+		res, err := installClaudeHook(dir, claudeVerifyCommandString(""), false)
+		if err != nil || res.Action != c.action {
+			t.Errorf("%s: action = %q, err = %v, want %q", c.command, res.Action, err, c.action)
+		}
+		got, _ := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
+		if strings.Count(string(got), "wardori verify") != 1 || !strings.Contains(string(got), `"timeout": 60`) && !strings.Contains(string(got), `"timeout":60`) {
+			t.Errorf("%s: settings = %s", c.command, got)
+		}
 	}
 }

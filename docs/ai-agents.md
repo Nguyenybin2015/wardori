@@ -48,7 +48,7 @@ After the agent edits code or upgrades dependencies, verify the fix instead of a
 wardori verify --baseline before.json .
 ```
 
-`wardori verify` re-runs the relevant checks fail-closed (`exit 2` if any scanner errors), confirms target findings are gone, and flags any newly introduced findings. It checks every file that changed since the branch left the default branch, committed or not, and reads `.wardori.yml` from that commit. Use `--base <ref>` to compare with another commit and `--staged` to check what is staged instead of the working tree. In a repository whose default branch is checked out and has no remote, commits cannot be told apart: only uncommitted changes are checked and the report says so.
+`wardori verify` re-runs the relevant checks fail-closed (`exit 2` if any scanner errors), confirms target findings are gone, and flags any newly introduced findings. It checks every file that changed since the branch left the default branch, committed or not, and unchanged files in which the change causes a new code or infrastructure finding. It reads `.wardori.yml` from that commit. Use `--base <ref>` to compare with another commit and `--staged` to check what is staged instead of the working tree. In a repository whose default branch is checked out and has no remote, commits cannot be told apart: only uncommitted changes are checked and the report says so.
 
 For dependency upgrades, combine with `wardori fix . --apply --verify` so Wardori installs the upgrades in a temporary copy of the project, runs `verify_cmd` from `.wardori.yml` there, and changes your manifests and lockfiles only if it passes.
 
@@ -60,7 +60,7 @@ To run Wardori automatically inside your agent loop without relying on the model
 wardori hook install
 ```
 
-`wardori hook install` configures local security hooks for supported coding agents (such as Claude Code and Cursor) so secret checks, targeted scans, or post-edit verification run automatically and fail closed when a scanner crashes. The git hook checks the staged files. Local hooks can be skipped (`git commit --no-verify`), so keep the same check in CI. Preview changes with `wardori hook install --dry-run`, or inspect and remove installed hooks directly in the generated files (`.git/hooks/pre-commit`, `.claude/settings.json`, `.cursor/rules/wardori-verify.mdc`).
+`wardori hook install` configures local security hooks for supported coding agents (such as Claude Code and Cursor) so secret checks, targeted scans, or post-edit verification run automatically and fail closed when a scanner crashes. The Claude Code hook sends Claude back with the findings when the policy is violated; when a scan cannot finish, it does so once and then only warns you. The Cursor rule is an instruction to the agent and cannot block it. The git hook checks the staged files. Local hooks can be skipped (`git commit --no-verify`), so keep the same check in CI. Preview changes with `wardori hook install --dry-run`, or inspect and remove installed hooks directly in the generated files (`.git/hooks/pre-commit`, `.claude/settings.json`, `.cursor/rules/wardori-verify.mdc`).
 
 ## 4. Install the Agent Skill
 

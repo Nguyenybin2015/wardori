@@ -201,13 +201,14 @@ func join(fs []model.Finding) model.Finding {
 	pkg := *fs[0].Package
 	out.Package = &pkg
 	var all []string
-	out.Aliases, out.Sources, out.References, out.CWE = nil, nil, nil, nil
+	out.Aliases, out.Sources, out.References, out.CWE, out.Related = nil, nil, nil, nil, nil
 	for i := range fs {
 		f := &fs[i]
 		all = union(all, ids(f))
 		out.Sources = union(out.Sources, f.Sources)
 		out.References = union(out.References, f.References)
 		out.CWE = union(out.CWE, f.CWE)
+		out.Related = union(out.Related, f.Related)
 		out.Title = cmp.Or(out.Title, f.Title)
 		out.Description = cmp.Or(out.Description, f.Description)
 		out.Remediation = cmp.Or(out.Remediation, f.Remediation)

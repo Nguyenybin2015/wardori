@@ -76,8 +76,13 @@ func policyAt(ctx context.Context, dir, ref string) (string, func(), error) {
 }
 
 func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return gitOutputEnv(ctx, dir, nil, args...)
+}
+
+func gitOutputEnv(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
 	full := append([]string{"-C", dir, "-c", "core.quotepath=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
@@ -183,9 +188,9 @@ func gitChangedFiles(ctx context.Context, dir, baseRef string, staged bool) (c g
 	return c, err
 }
 
-// exportIndex writes the files staged for commit to a temporary directory and
-// returns the one that corresponds to dir.
-func exportIndex(ctx context.Context, dir string) (string, func(), error) {
+// exportCommit writes the files of a commit, or those staged for commit if it is
+// empty, to a temporary directory and returns the one that corresponds to dir.
+func exportCommit(ctx context.Context, dir, commit string) (string, func(), error) {
 	top, err := gitOutput(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", nil, err
@@ -194,22 +199,31 @@ func exportIndex(ctx context.Context, dir string) (string, func(), error) {
 	if err != nil {
 		return "", nil, err
 	}
-	tmp, err := os.MkdirTemp("", "wardori-staged-")
+	tmp, err := os.MkdirTemp("", "wardori-export-")
 	if err != nil {
 		return "", nil, err
 	}
 	cleanup := func() { os.RemoveAll(tmp) }
 	fail := func(err error) (string, func(), error) {
 		cleanup()
-		return "", nil, fmt.Errorf("export staged files: %w", err)
+		return "", nil, fmt.Errorf("export files from git: %w", err)
 	}
 	if tmp, err = filepath.EvalSymlinks(tmp); err != nil { // scanners report real paths
 		return fail(err)
 	}
-	if _, err := gitOutput(ctx, strings.TrimRight(string(top), "\r\n"), "checkout-index", "--all", "--ignore-skip-worktree-bits", "--prefix="+tmp+"/"); err != nil {
+	root := strings.TrimRight(string(top), "\r\n")
+	files := filepath.Join(tmp, "files")
+	var env []string
+	if commit != "" {
+		env = []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")} // leave the real one alone
+		if _, err := gitOutputEnv(ctx, root, env, "read-tree", commit+"^{tree}"); err != nil {
+			return fail(err)
+		}
+	}
+	if _, err := gitOutputEnv(ctx, root, env, "checkout-index", "--all", "--ignore-skip-worktree-bits", "--prefix="+files+"/"); err != nil {
 		return fail(err)
 	}
-	out := filepath.Join(tmp, filepath.FromSlash(strings.TrimRight(string(prefix), "\r\n")))
+	out := filepath.Join(files, filepath.FromSlash(strings.TrimRight(string(prefix), "\r\n")))
 	if err := os.MkdirAll(out, 0o700); err != nil { // nothing staged below dir
 		return fail(err)
 	}

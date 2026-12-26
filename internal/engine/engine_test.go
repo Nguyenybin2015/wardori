@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -237,5 +238,17 @@ func TestScanOffline(t *testing.T) {
 	}
 	if b, _ := json.Marshal(r); !strings.Contains(string(b), `"findings":[]`) {
 		t.Errorf("%s", b)
+	}
+}
+
+// The website explains the score with this finding.
+func TestWebsiteScore(t *testing.T) {
+	f := model.Finding{CVSS: 6.9, KEV: true, EPSS: 0.99999, Reachability: model.ReachCalled, Package: &model.Package{FixedVersion: "v0.17.0"}}
+	page, err := os.ReadFile("../../site/src/sections/rank.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf(">%d</span>", score(&f)); !strings.Contains(string(page), want) {
+		t.Errorf("rank.html does not show %s", want)
 	}
 }

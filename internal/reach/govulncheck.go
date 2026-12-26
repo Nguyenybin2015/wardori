@@ -25,7 +25,6 @@ const govulncheckTimeout = 10 * time.Minute
 type vulnResult struct {
 	symbolLevel bool
 	ids         map[string][]string        // OSV id -> itself and its aliases
-	related     map[string][]string        // OSV id -> related vulnerability IDs
 	called      map[string]map[string]bool // OSV id -> module -> a vulnerable symbol is called
 }
 
@@ -60,6 +59,7 @@ func runGovulncheck(ctx context.Context, t *tree, modules map[string]*goModule, 
 		for _, f := range findings {
 			res.apply(f, trustAbsence)
 		}
+		spreadCalled(findings)
 	}
 	return errors.Join(errs...)
 }
@@ -78,26 +78,33 @@ func (r *vulnResult) apply(f *model.Finding, trustAbsence bool) {
 			matched, called = true, called || c
 		}
 	}
-	if !called {
-		for id, names := range r.related {
-			if !slices.ContainsFunc(names, func(n string) bool {
-				return strings.EqualFold(n, f.RuleID) || slices.ContainsFunc(f.Aliases, func(a string) bool { return strings.EqualFold(a, n) })
-			}) {
-				continue
-			}
-			// A related-only match can prove a call path exists (fail-closed)
-			// but never proves the related vulnerability is not called.
-			if c, ok := r.called[id][f.Package.Name]; ok && c {
-				called = true
-				break
-			}
-		}
-	}
 	switch {
 	case called:
 		f.Reachability = model.ReachCalled
 	case matched && r.symbolLevel && trustAbsence:
 		f.Reachability = model.ReachNotCalled
+	}
+}
+
+// spreadCalled marks the findings that an advisory of a called one names as
+// related, in the same module. The Go database tracks the flaw in Go under its
+// own CVE and only relates it to the one for the protocol: CVE-2023-44487, known
+// to be exploited, is CVE-2023-39325 there. The opposite proves nothing.
+func spreadCalled(fs []*model.Finding) {
+	var called []*model.Finding
+	for _, f := range fs {
+		if f.Reachability == model.ReachCalled {
+			called = append(called, f)
+		}
+	}
+	for _, f := range fs {
+		if slices.ContainsFunc(called, func(c *model.Finding) bool {
+			return c.Package.Name == f.Package.Name && slices.ContainsFunc(c.Related, func(id string) bool {
+				return id == f.RuleID || slices.Contains(f.Aliases, id)
+			})
+		}) {
+			f.Reachability = model.ReachCalled
+		}
 	}
 }
 
@@ -170,9 +177,8 @@ func govulncheck(ctx context.Context, bin, dir string) (*vulnResult, error) {
 
 func parseGovulncheck(r io.Reader) (*vulnResult, error) {
 	res := &vulnResult{
-		ids:     map[string][]string{},
-		related: map[string][]string{},
-		called:  map[string]map[string]bool{},
+		ids:    map[string][]string{},
+		called: map[string]map[string]bool{},
 	}
 	dec := json.NewDecoder(r)
 	for {
@@ -184,7 +190,6 @@ func parseGovulncheck(r io.Reader) (*vulnResult, error) {
 			OSV *struct {
 				ID      string   `json:"id"`
 				Aliases []string `json:"aliases"`
-				Related []string `json:"related"`
 			} `json:"osv"`
 			Finding *struct {
 				OSV   string `json:"osv"`
@@ -204,9 +209,6 @@ func parseGovulncheck(r io.Reader) (*vulnResult, error) {
 		}
 		if o := msg.OSV; o != nil {
 			res.ids[o.ID] = append([]string{o.ID}, o.Aliases...)
-			if len(o.Related) > 0 {
-				res.related[o.ID] = slices.Clone(o.Related)
-			}
 		}
 		// The first frame is the vulnerable symbol. It has a function only when
 		// a call path from first-party code was found.

@@ -1,4 +1,4 @@
-const STEPS = [525, 675, 816, 866, 966];
+const STEPS = [483, 633, 783, 833, 933];
 
 export function init({ gsap, root, mm }) {
   const stage = root.querySelector('.stage');
@@ -32,6 +32,6 @@ export function init({ gsap, root, mm }) {
     const reveal = () => setTimeout(() => scrollTo(0, tl.scrollTrigger.end)); // after the browser has scrolled to it
     first.addEventListener('focusin', reveal);
 
-    return () => { number.textContent = 966; first.removeEventListener('focusin', reveal); };
+    return () => { number.textContent = 933; first.removeEventListener('focusin', reveal); };
   });
 }

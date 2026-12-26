@@ -13,6 +13,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
   when there is no such branch and commits cannot be checked
 - The git hook checked the working tree instead of what is being committed. It now runs `wardori verify --staged`;
   run `wardori hook install` again to update an installed hook
+- `wardori verify` missed a finding in an unchanged file that the change caused, such as new user input reaching an
+  old function. It now scans the base commit as well when there are code or infrastructure findings elsewhere
+- The Claude Code hook printed the findings where Claude does not read them. It also blocked again and again when a
+  scan could not finish; now it blocks once. `wardori hook install` updates the hook that 0.4.0 installed
+- `--deep` never marked CVE-2023-44487 (HTTP/2 rapid reset) as called: govulncheck does not report the `related`
+  ids that 0.4.0 looked for. They now come from OSV-Scanner
+- The example score on the website is now the one that Wardori gives
 
 ## 0.4.0 - 2026-12-27
 

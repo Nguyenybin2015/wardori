@@ -330,3 +330,30 @@ func TestVerifyStagedChecksTheIndex(t *testing.T) {
 		t.Errorf("clean file staged, bad on disk: violations = %d, want 0", n)
 	}
 }
+
+func TestVerifyFindsNewFlowIntoUnchangedFile(t *testing.T) {
+	needOpengrep(t)
+	dir := initTestGitRepo(t)
+	writeFile(t, filepath.Join(dir, "sink.py"), "import subprocess\ndef run(c): return subprocess.check_output(c, shell=True)\n")
+	writeFile(t, filepath.Join(dir, "old.py"), evilApp) // not caused by the change
+	writeFile(t, filepath.Join(dir, "app.py"), "x = 1\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "base")
+	runGit(t, dir, "switch", "-q", "-c", "feature")
+
+	writeFile(t, filepath.Join(dir, "app.py"), "x = 2\n")
+	if n := violations(t, dir, verifyFlags{}); n != 0 {
+		t.Errorf("harmless change: violations = %d, want 0", n)
+	}
+	writeFile(t, filepath.Join(dir, "app.py"), "from flask import Flask, request\nfrom sink import run\napp = Flask(__name__)\n@app.route(\"/a\")\ndef a(): return run(request.args[\"d\"])\n")
+	for _, staged := range []bool{false, true} {
+		out, err := executeVerify(t.Context(), dir, verifyFlags{jobs: 1, staged: staged})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Violations) != 1 || out.Violations[0].Location.File != "sink.py" {
+			t.Errorf("staged=%v: violations = %+v, want one in sink.py", staged, out.Violations)
+		}
+		runGit(t, dir, "add", ".")
+	}
+}

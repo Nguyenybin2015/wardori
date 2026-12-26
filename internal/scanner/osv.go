@@ -110,6 +110,7 @@ type osvPackage struct {
 
 type osvVuln struct {
 	ID, Summary, Details string
+	Related              []string
 	Affected             []struct {
 		Package struct{ Name, Ecosystem string }
 		Ranges  []struct {
@@ -166,6 +167,11 @@ func (v *osvVuln) addTo(f *model.Finding, installed string) {
 	}
 	if v.Details != "" && (f.Description == "" || ghsa) {
 		f.Description = v.Details
+	}
+	for _, id := range v.Related {
+		if strings.HasPrefix(id, "CVE-") { // distributions list dozens of their own
+			f.Related = append(f.Related, id)
+		}
 	}
 	f.CWE = append(f.CWE, v.DatabaseSpecific.CWEs...)
 	f.References = append(f.References, "https://osv.dev/vulnerability/"+v.ID)

@@ -421,51 +421,24 @@ func TestFileCgoRiskIgnoresBuildIgnore(t *testing.T) {
 	}
 }
 
-func TestGovulncheckRelatedMatching(t *testing.T) {
-	calledJSON := `
-{"config":{"scan_level":"symbol","scan_mode":"source"}}
-{"osv":{"id":"GO-2023-2102","aliases":["CVE-2023-39325"],"related":["CVE-2023-44487"]}}
-{"finding":{"osv":"GO-2023-2102","trace":[{"module":"golang.org/x/net","function":"http2.Server.ServeConn"}]}}
-`
-	res, err := parseGovulncheck(strings.NewReader(calledJSON))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fRelated := model.Finding{
-		Kind:    model.KindSCA,
-		RuleID:  "CVE-2023-44487",
-		Package: &model.Package{Ecosystem: "go", Name: "golang.org/x/net", File: "go.mod"},
-	}
-	res.apply(&fRelated, true)
-	if fRelated.Reachability != model.ReachCalled {
-		t.Errorf("related CVE when symbol called: got %q, want %q", fRelated.Reachability, model.ReachCalled)
-	}
-
-	uncalledJSON := `
-{"config":{"scan_level":"symbol","scan_mode":"source"}}
-{"osv":{"id":"GO-2023-2102","aliases":["CVE-2023-39325"],"related":["CVE-2023-44487"]}}
-{"finding":{"osv":"GO-2023-2102","trace":[{"module":"golang.org/x/net","function":""}]}}
-`
-	res2, err := parseGovulncheck(strings.NewReader(uncalledJSON))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fDirect := model.Finding{
-		Kind:    model.KindSCA,
-		RuleID:  "CVE-2023-39325",
-		Package: &model.Package{Ecosystem: "go", Name: "golang.org/x/net", File: "go.mod"},
-	}
-	fRelated2 := model.Finding{
-		Kind:    model.KindSCA,
-		RuleID:  "CVE-2023-44487",
-		Package: &model.Package{Ecosystem: "go", Name: "golang.org/x/net", File: "go.mod"},
-	}
-	res2.apply(&fDirect, true)
-	res2.apply(&fRelated2, true)
-	if fDirect.Reachability != model.ReachNotCalled {
-		t.Errorf("direct alias when symbol not called: got %q, want %q", fDirect.Reachability, model.ReachNotCalled)
-	}
-	if fRelated2.Reachability != "" {
-		t.Errorf("related-only CVE when symbol not called must not be marked not_called: got %q", fRelated2.Reachability)
+func TestSpreadCalled(t *testing.T) {
+	const rapidReset = "CVE-2023-44487"
+	for name, c := range map[string]struct {
+		module string
+		reach  model.Reachability
+		want   model.Reachability
+	}{
+		"called":       {"golang.org/x/net", model.ReachCalled, model.ReachCalled},
+		"not called":   {"golang.org/x/net", model.ReachNotCalled, model.ReachImported},
+		"other module": {"example.com/other", model.ReachCalled, model.ReachImported},
+	} {
+		inGo := finding("go", c.module, "go.mod", true)
+		inGo.RuleID, inGo.Related, inGo.Reachability = "CVE-2023-39325", []string{rapidReset}, c.reach
+		f := finding("go", "golang.org/x/net", "go.mod", true)
+		f.RuleID, f.Reachability = rapidReset, model.ReachImported
+		spreadCalled([]*model.Finding{&f, &inGo})
+		if f.Reachability != c.want {
+			t.Errorf("%s: got %q, want %q", name, f.Reachability, c.want)
+		}
 	}
 }

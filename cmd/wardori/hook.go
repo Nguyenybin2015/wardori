@@ -229,15 +229,18 @@ func verifyCommandString(base string, staged bool) string {
 	return cmd + " --format agent"
 }
 
-// claudeVerifyCommandString wraps verifyCommandString so Claude Code Stop hooks
-// block on both policy violations (exit 1 -> 2) and incomplete/failed scans (exit != 0 -> 2),
-// printing a clear message distinguishing the two cases.
+// claudeHookMark is in every command that this program wrote for Claude Code.
+const claudeHookMark = "(exit 1 -> 2 to block Claude Code)"
+
+// claudeVerifyCommandString wraps verifyCommandString for a Claude Code Stop
+// hook. Only exit code 2 blocks, and then Claude reads stderr, not stdout, so
+// the findings go there. A scan that cannot finish blocks once: Claude may be
+// unable to repair a scanner, and would be sent back forever.
 func claudeVerifyCommandString(base string) string {
-	cmd := verifyCommandString(base, false)
-	return fmt.Sprintf(
-		`%s; rc=$?; if [ "$rc" -eq 1 ]; then echo "wardori: policy violations found (exit 1 -> 2 to block Claude Code)" >&2; exit 2; elif [ "$rc" -ne 0 ]; then echo "wardori: verification incomplete or scanner failed (exit $rc, fail-closed)" >&2; exit 2; fi`,
-		cmd,
-	)
+	return `input=$(cat); ` + verifyCommandString(base, false) + ` >&2; rc=$?; ` +
+		`if [ "$rc" -eq 1 ]; then echo "wardori: policy violations found, listed above ` + claudeHookMark + `" >&2; exit 2; ` +
+		`elif [ "$rc" -ne 0 ]; then echo "wardori: verification incomplete or scanner failed (exit $rc). This is not a pass." >&2; ` +
+		`if printf '%s' "$input" | grep -Eq '"stop_hook_active": *true'; then exit 1; fi; exit 2; fi`
 }
 
 func installHooks(ctx context.Context, dir string, targets []string, base string, dryRun bool) ([]hookInstallResult, error) {
@@ -388,10 +391,6 @@ func installClaudeHook(dir, verifyCmdStr string, dryRun bool) (hookInstallResult
 		stopHooks = arr
 	}
 
-	if hasWardoriClaudeHook(stopHooks) {
-		return hookInstallResult{Target: "claude", Path: settingsPath, Action: "unchanged"}, nil
-	}
-
 	entry := map[string]any{
 		"hooks": []any{
 			map[string]any{
@@ -400,7 +399,13 @@ func installClaudeHook(dir, verifyCmdStr string, dryRun bool) (hookInstallResult
 			},
 		},
 	}
-	stopHooks = append(stopHooks, entry)
+	if old := wardoriClaudeHook(stopHooks); old == nil {
+		stopHooks = append(stopHooks, entry)
+	} else if cmd, _ := old["command"].(string); cmd != verifyCmdStr && strings.Contains(cmd, claudeHookMark) {
+		old["command"] = verifyCmdStr // written by an earlier version
+	} else {
+		return hookInstallResult{Target: "claude", Path: settingsPath, Action: "unchanged"}, nil
+	}
 	hooksMap["Stop"] = stopHooks
 	root["hooks"] = hooksMap
 
@@ -418,7 +423,8 @@ func installClaudeHook(dir, verifyCmdStr string, dryRun bool) (hookInstallResult
 	return hookInstallResult{Target: "claude", Path: settingsPath, Action: action, Preview: string(encoded)}, nil
 }
 
-func hasWardoriClaudeHook(entries []any) bool {
+// wardoriClaudeHook returns the hook that runs wardori verify, or nil.
+func wardoriClaudeHook(entries []any) map[string]any {
 	for _, e := range entries {
 		m, ok := e.(map[string]any)
 		if !ok {
@@ -434,11 +440,11 @@ func hasWardoriClaudeHook(entries []any) bool {
 				continue
 			}
 			if cmd, ok := hm["command"].(string); ok && strings.Contains(cmd, "wardori verify") {
-				return true
+				return hm
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 func cursorRuleContent(verifyCmdStr string) string {
