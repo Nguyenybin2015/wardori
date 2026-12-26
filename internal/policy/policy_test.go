@@ -57,18 +57,18 @@ scanners: [checkov]
 
 func TestLoadErrors(t *testing.T) {
 	for name, tt := range map[string]struct{ yaml, want string }{
-		"unknown key":     {"failon: high", "failon"},
-		"unknown nested":  {"ignore: [{id: a, reason: b, until: c}]", "until"},
-		"version":         {"version: 2", "version 2"},
-		"severity":        {"fail_on: hihg", "hihg"},
-		"no reason":       {"ignore: [{id: a}]", "reason is required"},
-		"no matcher":      {"ignore: [{reason: a}]", "at least one of"},
-		"bad date":        {"ignore: [{id: a, reason: b, expires: 31/12/2026}]", "YYYY-MM-DD"},
-		"escaping glob":   {"exclude: ['../x']", ".."},
-		"flag-like glob":  {"exclude: ['--config=x']", "must not start"},
-		"scanner":         {"scanners: [trviy]", "trviy"},
+		"unknown key":      {"failon: high", "failon"},
+		"unknown nested":   {"ignore: [{id: a, reason: b, until: c}]", "until"},
+		"version":          {"version: 2", "version 2"},
+		"severity":         {"fail_on: hihg", "hihg"},
+		"no reason":        {"ignore: [{id: a}]", "reason is required"},
+		"no matcher":       {"ignore: [{reason: a}]", "at least one of"},
+		"bad date":         {"ignore: [{id: a, reason: b, expires: 31/12/2026}]", "YYYY-MM-DD"},
+		"escaping glob":    {"exclude: ['../x']", ".."},
+		"flag-like glob":   {"exclude: ['--config=x']", "must not start"},
+		"scanner":          {"scanners: [trviy]", "trviy"},
 		"multiline verify": {"verify_cmd: |\n  go test ./...\n  echo hi", "verify_cmd"},
-		"second document": {"version: 1\n---\nversion: 1", "one YAML document"},
+		"second document":  {"version: 1\n---\nversion: 1", "one YAML document"},
 	} {
 		if _, err := load(t, tt.yaml); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: got error %v, want %q", name, err, tt.want)
