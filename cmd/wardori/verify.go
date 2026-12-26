@@ -160,21 +160,18 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 
 	// Fast path when no files changed: still run coverage check (fail-closed on missing lockfiles).
 	if len(filteredChanged) == 0 {
-		cov, covErr := scanner.Cover(ctx, cfg.Options)
+		covRun := runFullCoverage(ctx, cfg.Options)
 		var gaps []string
-		var scanners []model.ScannerRun
-		if covErr != nil {
-			scanners = append(scanners, model.ScannerRun{Name: "coverage", Status: "error", Error: covErr.Error()})
-			gaps = append(gaps, "coverage: "+firstLine(covErr.Error()))
-		} else {
-			covRun := cov.Run([]model.Kind{model.KindSCA, model.KindLicense})
-			scanners = append(scanners, covRun)
-			if covRun.Status != "ok" || covRun.Error != "" {
-				gaps = append(gaps, "coverage: "+firstLine(covRun.Error))
-			} else {
-				// Record a clean verify check so report.BuildAgentReport does not treat 0 scanners as NoneRan.
-				scanners = append(scanners, model.ScannerRun{Name: "verify", Kinds: []model.Kind{model.KindSecret}, Status: "ok"})
+		scanners := []model.ScannerRun{covRun}
+		if covRun.Status != "ok" || covRun.Error != "" {
+			msg := firstLine(covRun.Error)
+			if msg == "" {
+				msg = "incomplete coverage"
 			}
+			gaps = append(gaps, "coverage: "+msg)
+		} else {
+			// Record a clean verify check so report.BuildAgentReport does not treat 0 scanners as NoneRan.
+			scanners = append(scanners, model.ScannerRun{Name: "verify", Kinds: []model.Kind{model.KindSecret}, Status: "ok"})
 		}
 		r := &model.Report{
 			SchemaVersion: 1,
@@ -203,6 +200,22 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 	r, err := engine.Scan(ctx, cfg)
 	if err != nil {
 		return nil, err
+	}
+
+	// Ensure missing lockfiles are always checked fail-closed even when only code/docs changed.
+	if cfg.Kinds != nil && !cfg.Kinds[model.KindSCA] && !cfg.Kinds[model.KindLicense] {
+		covRun := runFullCoverage(ctx, cfg.Options)
+		replaced := false
+		for i := range r.Scanners {
+			if r.Scanners[i].Name == "coverage" {
+				r.Scanners[i] = covRun
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			r.Scanners = append(r.Scanners, covRun)
+		}
 	}
 
 	failed := failedScanners(r)
@@ -237,6 +250,18 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 		Incomplete:     incomplete,
 		Known:          known,
 	}, nil
+}
+
+// runFullCoverage checks directory coverage across all kinds so missing lockfiles
+// are detected fail-closed regardless of which files changed.
+func runFullCoverage(ctx context.Context, opts scanner.Options) model.ScannerRun {
+	fullOpts := opts
+	fullOpts.Kinds = nil
+	cov, covErr := scanner.Cover(ctx, fullOpts)
+	if covErr != nil {
+		return model.ScannerRun{Name: "coverage", Status: "error", Error: covErr.Error()}
+	}
+	return cov.Run([]model.Kind{model.KindSCA, model.KindLicense})
 }
 
 // verifyCoverageGaps returns any coverage gaps (such as missing lockfiles or

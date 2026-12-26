@@ -72,6 +72,9 @@ func BuildAgentReport(r *model.Report, opt Options) AgentReport {
 	}
 	for _, run := range s.Partial {
 		out.Gaps = append(out.Gaps, clean(run.Name)+": "+scannerError(run))
+		if run.Name == "coverage" && run.Error != "" {
+			out.Incomplete = true
+		}
 	}
 	for _, note := range r.Notes {
 		if n := clean(note); n != "" {
@@ -90,16 +93,12 @@ func BuildAgentReport(r *model.Report, opt Options) AgentReport {
 	}
 
 	switch {
-	case out.Incomplete || len(out.Gaps) > 0:
-		if out.Incomplete {
-			out.Status = "incomplete"
-		} else if len(out.Findings) > 0 {
-			out.Status = "findings"
-		} else {
-			out.Status = "incomplete"
-		}
+	case out.Incomplete:
+		out.Status = "incomplete"
 	case len(out.Findings) > 0:
 		out.Status = "findings"
+	case len(out.Gaps) > 0:
+		out.Status = "incomplete"
 	default:
 		out.Status = "clean"
 	}

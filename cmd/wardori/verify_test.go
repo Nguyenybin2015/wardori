@@ -173,4 +173,37 @@ func TestVerifyCleanAndFailClosedMissingLockfile(t *testing.T) {
 	if !strings.Contains(err.Error(), "incomplete") || !strings.Contains(err.Error(), "lockfile") {
 		t.Errorf("unexpected error for missing lockfile: %v", err)
 	}
+
+	// 3. Same unlocked repo with a modified code file -> MUST still fail closed (exit 2)
+	// and emit incomplete=true, status="incomplete" in agent output.
+	writeFile(t, filepath.Join(unlockedDir, "app.go"), "package main\nfunc main() {}\n")
+	var out3 bytes.Buffer
+	c3 := rootCmd()
+	c3.SetOut(&out3)
+	c3.SetErr(&bytes.Buffer{})
+	c3.SetArgs([]string{"verify", unlockedDir})
+	err3 := c3.Execute()
+	if err3 == nil {
+		t.Fatalf("verify reported clean despite missing lockfile when code file changed! output:\n%s", out3.String())
+	}
+	if !strings.Contains(err3.Error(), "incomplete") || !strings.Contains(err3.Error(), "lockfile") {
+		t.Errorf("unexpected error for missing lockfile with modified code file: %v", err3)
+	}
+	var ar3 report.AgentReport
+	if uErr := json.Unmarshal(out3.Bytes(), &ar3); uErr != nil {
+		t.Fatalf("unmarshal agent report with missing lockfile: %v\n%s", uErr, out3.String())
+	}
+	if !ar3.Incomplete || ar3.Status != "incomplete" {
+		t.Errorf("expected incomplete=true and status=\"incomplete\", got %+v", ar3)
+	}
+	foundLockfileGap := false
+	for _, g := range ar3.Gaps {
+		if strings.Contains(g, "lockfile") {
+			foundLockfileGap = true
+			break
+		}
+	}
+	if !foundLockfileGap {
+		t.Errorf("expected gap mentioning lockfile, got %+v", ar3.Gaps)
+	}
 }

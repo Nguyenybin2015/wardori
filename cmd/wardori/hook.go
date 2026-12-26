@@ -6,11 +6,116 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 )
+
+var validHookBaseRef = regexp.MustCompile(`^[A-Za-z0-9._/@~^][A-Za-z0-9._/@~^-]*$`)
+
+func validateHookBaseRef(base string) (string, error) {
+	if base == "" {
+		return "", nil
+	}
+	if strings.TrimSpace(base) != base ||
+		strings.HasPrefix(base, "-") ||
+		strings.HasPrefix(base, "/") ||
+		strings.HasSuffix(base, "/") ||
+		strings.HasSuffix(base, ".") ||
+		strings.Contains(base, "..") ||
+		strings.Contains(base, "//") ||
+		!validHookBaseRef.MatchString(base) {
+		return "", fmt.Errorf("invalid --base ref %q", base)
+	}
+	return base, nil
+}
+
+func shellSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func checkNotSymlink(p string) error {
+	st, err := os.Lstat(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to follow symlink: %s", p)
+	}
+	return nil
+}
+
+func rejectSymlinksUnder(root, target string) error {
+	cleanRoot := filepath.Clean(root)
+	cleanTarget := filepath.Clean(target)
+	rel, err := filepath.Rel(cleanRoot, cleanTarget)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		// Target is outside root (e.g., git worktree shared hooks dir).
+		if err := checkNotSymlink(filepath.Dir(cleanTarget)); err != nil {
+			return err
+		}
+		return checkNotSymlink(cleanTarget)
+	}
+	cur := cleanRoot
+	for _, seg := range strings.Split(rel, string(os.PathSeparator)) {
+		if seg == "" || seg == "." {
+			continue
+		}
+		cur = filepath.Join(cur, seg)
+		if err := checkNotSymlink(cur); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func atomicWriteFile(root, target string, data []byte, perm os.FileMode) error {
+	if err := rejectSymlinksUnder(root, target); err != nil {
+		return err
+	}
+	dir := filepath.Dir(target)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", dir, err)
+	}
+	if err := rejectSymlinksUnder(root, target); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".wardori-hook-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp file in %s: %w", dir, err)
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		cleanup()
+		return fmt.Errorf("write temp file %s: %w", tmpName, err)
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		cleanup()
+		return fmt.Errorf("chmod temp file %s: %w", tmpName, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return fmt.Errorf("sync temp file %s: %w", tmpName, err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("close temp file %s: %w", tmpName, err)
+	}
+	if err := os.Rename(tmpName, target); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("rename %s to %s: %w", tmpName, target, err)
+	}
+	return nil
+}
 
 const (
 	gitHookStartMarker = "# >>> wardori pre-commit hook >>>"
@@ -50,8 +155,8 @@ func hookInstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if strings.HasPrefix(base, "-") {
-				return fmt.Errorf("invalid --base ref %q", base)
+			if _, err := validateHookBaseRef(base); err != nil {
+				return err
 			}
 			results, err := installHooks(c.Context(), abs, selected, base, dryRun)
 			if err != nil {
@@ -114,14 +219,18 @@ func parseHookTargets(raw []string) ([]string, error) {
 }
 
 func verifyCommandString(base string) string {
-	if strings.TrimSpace(base) != "" {
-		return fmt.Sprintf("wardori verify --base %s --format agent", strings.TrimSpace(base))
+	if base != "" {
+		return fmt.Sprintf("wardori verify --base %s --format agent", shellSingleQuote(base))
 	}
 	return "wardori verify --format agent"
 }
 
 func installHooks(ctx context.Context, dir string, targets []string, base string, dryRun bool) ([]hookInstallResult, error) {
-	verifyCmdStr := verifyCommandString(base)
+	validBase, err := validateHookBaseRef(base)
+	if err != nil {
+		return nil, err
+	}
+	verifyCmdStr := verifyCommandString(validBase)
 	var results []hookInstallResult
 	for _, t := range targets {
 		var (
@@ -157,11 +266,17 @@ fi
 }
 
 func installGitPreCommit(ctx context.Context, dir, verifyCmdStr string, dryRun bool) (hookInstallResult, error) {
+	if err := checkNotSymlink(filepath.Join(dir, ".git")); err != nil {
+		return hookInstallResult{}, fmt.Errorf("git pre-commit hook: %w", err)
+	}
 	hooksDir, err := gitHooksDir(ctx, dir)
 	if err != nil {
 		return hookInstallResult{}, fmt.Errorf("git pre-commit hook: %w", err)
 	}
 	hookPath := filepath.Join(hooksDir, "pre-commit")
+	if err := rejectSymlinksUnder(dir, hookPath); err != nil {
+		return hookInstallResult{}, fmt.Errorf("git pre-commit hook: %w", err)
+	}
 	snippet := gitPreCommitSnippet(verifyCmdStr)
 
 	existing, err := os.ReadFile(hookPath)
@@ -185,10 +300,13 @@ func installGitPreCommit(ctx context.Context, dir, verifyCmdStr string, dryRun b
 		updated := b.String()
 		if !dryRun {
 			mode := os.FileMode(0o755)
-			if st, statErr := os.Stat(hookPath); statErr == nil {
+			if st, statErr := os.Lstat(hookPath); statErr == nil {
+				if st.Mode()&os.ModeSymlink != 0 {
+					return hookInstallResult{}, fmt.Errorf("refusing to follow symlink: %s", hookPath)
+				}
 				mode = st.Mode().Perm() | 0o111
 			}
-			if err := os.WriteFile(hookPath, []byte(updated), mode); err != nil {
+			if err := atomicWriteFile(dir, hookPath, []byte(updated), mode); err != nil {
 				return hookInstallResult{}, fmt.Errorf("write %s: %w", hookPath, err)
 			}
 		}
@@ -197,10 +315,7 @@ func installGitPreCommit(ctx context.Context, dir, verifyCmdStr string, dryRun b
 
 	content := "#!/bin/sh\nset -e\n\n" + snippet
 	if !dryRun {
-		if err := os.MkdirAll(hooksDir, 0o755); err != nil {
-			return hookInstallResult{}, fmt.Errorf("create %s: %w", hooksDir, err)
-		}
-		if err := os.WriteFile(hookPath, []byte(content), 0o755); err != nil {
+		if err := atomicWriteFile(dir, hookPath, []byte(content), 0o755); err != nil {
 			return hookInstallResult{}, fmt.Errorf("write %s: %w", hookPath, err)
 		}
 	}
@@ -209,6 +324,9 @@ func installGitPreCommit(ctx context.Context, dir, verifyCmdStr string, dryRun b
 
 func installClaudeHook(dir, verifyCmdStr string, dryRun bool) (hookInstallResult, error) {
 	settingsPath := filepath.Join(dir, ".claude", "settings.json")
+	if err := rejectSymlinksUnder(dir, settingsPath); err != nil {
+		return hookInstallResult{}, fmt.Errorf("claude hook: %w", err)
+	}
 	root := map[string]any{}
 	action := "created"
 
@@ -233,21 +351,20 @@ func installClaudeHook(dir, verifyCmdStr string, dryRun bool) (hookInstallResult
 		hooksMap = map[string]any{}
 	}
 
-	var postToolUse []any
-	if existing, exists := hooksMap["PostToolUse"]; exists && existing != nil {
+	var stopHooks []any
+	if existing, exists := hooksMap["Stop"]; exists && existing != nil {
 		arr, ok := existing.([]any)
 		if !ok {
-			return hookInstallResult{}, fmt.Errorf("%s: existing hooks.PostToolUse is not a JSON array", settingsPath)
+			return hookInstallResult{}, fmt.Errorf("%s: existing hooks.Stop is not a JSON array", settingsPath)
 		}
-		postToolUse = arr
+		stopHooks = arr
 	}
 
-	if hasWardoriClaudeHook(postToolUse) {
+	if hasWardoriClaudeHook(stopHooks) {
 		return hookInstallResult{Target: "claude", Path: settingsPath, Action: "unchanged"}, nil
 	}
 
 	entry := map[string]any{
-		"matcher": "Edit|Write",
 		"hooks": []any{
 			map[string]any{
 				"type":    "command",
@@ -255,8 +372,8 @@ func installClaudeHook(dir, verifyCmdStr string, dryRun bool) (hookInstallResult
 			},
 		},
 	}
-	postToolUse = append(postToolUse, entry)
-	hooksMap["PostToolUse"] = postToolUse
+	stopHooks = append(stopHooks, entry)
+	hooksMap["Stop"] = stopHooks
 	root["hooks"] = hooksMap
 
 	encoded, err := json.MarshalIndent(root, "", "  ")
@@ -266,10 +383,7 @@ func installClaudeHook(dir, verifyCmdStr string, dryRun bool) (hookInstallResult
 	encoded = append(encoded, '\n')
 
 	if !dryRun {
-		if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
-			return hookInstallResult{}, fmt.Errorf("create %s: %w", filepath.Dir(settingsPath), err)
-		}
-		if err := os.WriteFile(settingsPath, encoded, 0o644); err != nil {
+		if err := atomicWriteFile(dir, settingsPath, encoded, 0o644); err != nil {
 			return hookInstallResult{}, fmt.Errorf("write %s: %w", settingsPath, err)
 		}
 	}
@@ -315,6 +429,9 @@ Before completing any code, dependency, or infrastructure change:
 
 func installCursorRule(dir, verifyCmdStr string, dryRun bool) (hookInstallResult, error) {
 	rulePath := filepath.Join(dir, ".cursor", "rules", "wardori-verify.mdc")
+	if err := rejectSymlinksUnder(dir, rulePath); err != nil {
+		return hookInstallResult{}, fmt.Errorf("cursor rule: %w", err)
+	}
 	content := cursorRuleContent(verifyCmdStr)
 
 	existing, err := os.ReadFile(rulePath)
@@ -329,10 +446,7 @@ func installCursorRule(dir, verifyCmdStr string, dryRun bool) (hookInstallResult
 	}
 
 	if !dryRun {
-		if err := os.MkdirAll(filepath.Dir(rulePath), 0o755); err != nil {
-			return hookInstallResult{}, fmt.Errorf("create %s: %w", filepath.Dir(rulePath), err)
-		}
-		if err := os.WriteFile(rulePath, []byte(content), 0o644); err != nil {
+		if err := atomicWriteFile(dir, rulePath, []byte(content), 0o644); err != nil {
 			return hookInstallResult{}, fmt.Errorf("write %s: %w", rulePath, err)
 		}
 	}

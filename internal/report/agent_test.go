@@ -130,3 +130,27 @@ func TestAgentFormatFailClosedAndSanitization(t *testing.T) {
 		t.Errorf("agent format leaked control char %q", m)
 	}
 }
+
+func TestAgentFormatCoverageGapIncompleteWithFindings(t *testing.T) {
+	r := sample()
+	r.Scanners = append(r.Scanners, model.ScannerRun{
+		Name:   "coverage",
+		Status: "ok",
+		Error:  "dependencies not checked, versions are not pinned by a lockfile: package.json",
+	})
+
+	out := render(t, "agent", r, Options{})
+	var got AgentReport
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("unmarshal agent report: %v\n%s", err, out)
+	}
+	if !got.Incomplete || got.Status != "incomplete" {
+		t.Errorf("expected incomplete=true and status=\"incomplete\" with coverage gap, got incomplete=%v status=%q", got.Incomplete, got.Status)
+	}
+	if len(got.Gaps) == 0 {
+		t.Errorf("expected coverage gap to be reported in gaps: %+v", got)
+	}
+	if len(got.Findings) == 0 {
+		t.Errorf("expected active findings to remain included: %+v", got)
+	}
+}
