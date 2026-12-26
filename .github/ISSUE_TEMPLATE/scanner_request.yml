@@ -1,0 +1,30 @@
+name: Scanner or ecosystem request
+description: Request a new scanner, reachability language, auto-fix ecosystem, or issue tracker integration
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - New scanner / engine
+        - Reachability analysis language
+        - Auto-fix ecosystem (e.g. pnpm, yarn, poetry)
+        - Issue tracker / webhook integration (Jira, Linear, GitHub/GitLab Issues)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Problem and use case
+      description: "Describe the repositories, languages, or workflows where this is needed."
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Upstream tool or specification
+      description: "Name of the open-source tool, licence, CLI output format (JSON/SARIF), or API details."
+    validations:
+      required: false

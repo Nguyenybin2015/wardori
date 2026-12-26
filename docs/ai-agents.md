@@ -2,11 +2,35 @@
 
 Wardori needs no account and no API key, so an AI coding agent (Claude Code,
 Cursor, Codex, Gemini CLI and similar) can install it, run a scan and read
-the JSON report on its own. This repository ships an Agent Skill at
-[`skills/wardori-security-scan/SKILL.md`](https://github.com/Nguyenybin2015/wardori/blob/main/skills/wardori-security-scan/SKILL.md)
-that teaches an agent the commands, exit codes and safety rules.
+the JSON report on its own. You can connect Wardori in two ways: as a **local
+MCP server (`wardori mcp`)** over stdio, or via the bundled **Agent Skill**
+(`skills/wardori-security-scan/SKILL.md`).
 
-## Install the skill
+## Connect via local MCP server (`wardori mcp`)
+
+`wardori mcp` runs a read-only Model Context Protocol server over stdio — no
+account, no API key, and no scan quota. It exposes four tools:
+
+- `wardori_scan` — scan a directory (supports `only`, `offline`, `untrusted`, `deep`, `limit`) and return findings ranked 0–1000 plus scanner completeness warnings.
+- `wardori_explain` — inspect a specific finding by `rule_id` or `fingerprint` (CVSS, EPSS, CISA KEV, reachability, aliases, remediation).
+- `wardori_fix_plan` — compute a read-only dependency upgrade plan (automatic and manual upgrades) without modifying files.
+- `wardori_tools_status` — report which scanners are installed and pinned.
+
+Add this entry to your MCP client configuration (Claude Code `.mcp.json`,
+Cursor `.cursor/mcp.json`, Gemini CLI `settings.json`, or Codex config):
+
+```json
+{
+  "mcpServers": {
+    "wardori": {
+      "command": "wardori",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+## Install the Agent Skill
 
 Copy the skill folder into the place your agent loads skills from, for
 example for Claude Code:

@@ -1,1 +1,8 @@
 blank_issues_enabled: true
+contact_links:
+  - name: GitHub Discussions
+    url: https://github.com/Nguyenybin2015/wardori/discussions
+    about: Ask questions, share self-hosting setups, or discuss roadmap ideas.
+  - name: Security Policy
+    url: https://github.com/Nguyenybin2015/wardori/blob/main/SECURITY.md
+    about: Privately report security vulnerabilities in Wardori.
