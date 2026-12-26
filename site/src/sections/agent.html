@@ -1,0 +1,47 @@
+<section data-section="agent" id="agent" aria-labelledby="agent-title">
+  <div class="wrap">
+    <div class="head">
+      <p class="kicker">AI Agent Loop</p>
+      <h2 id="agent-title">Built for AI coding agents, not bolted on</h2>
+      <p>Agents scan after every edit. Metered cloud APIs burn quotas and ship uncommitted code off your machine. Wardori runs locally over stdio with zero account, compact output, and a closed verification loop.</p>
+    </div>
+
+    <div class="grid">
+      <div class="tools">
+        <h3>7 local MCP tools over stdio</h3>
+        <p class="sub">Start <code>wardori mcp</code> in Claude Code, Cursor, Codex, or Gemini CLI. Pure Go stdlib, read-only by default, no API key or scan limit.</p>
+        <ol class="tool-list">
+          <li><code>wardori_scan</code><span>Deduplicated 0&ndash;1000 ranked scan with completeness warnings</span></li>
+          <li><code>wardori_diff</code><span>Compare baseline vs head so agents fix only PR regressions</span></li>
+          <li><code>wardori_container_scan</code><span>Scan container images directly with fix versions</span></li>
+          <li><code>wardori_explain</code><span>Inspect CVSS, EPSS, KEV, reachability, and aliases by ID</span></li>
+          <li><code>wardori_fix_plan</code><span>Read-only upgrade plan; fails closed if a package CLI is missing</span></li>
+          <li><code>wardori_verify</code><span>Re-scan patched files and confirm findings are closed without regressions</span></li>
+          <li><code>wardori_tools_status</code><span>Report installed, SHA-256-pinned scanner binaries</span></li>
+        </ol>
+      </div>
+
+      <div class="loop">
+        <div class="card">
+          <h3>Token-efficient agent output</h3>
+          <p><code>--format agent</code> strips scanner boilerplate into a compact, deterministic summary so your model spends context on the fix, not JSON noise.</p>
+          <pre tabindex="0"><code>wardori scan . --format agent</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>One-command hook setup</h3>
+          <p>Wire Wardori directly into local agent hooks so every edit or pre-commit check runs automatically and blocks silent failures.</p>
+          <pre tabindex="0"><code>wardori hook install</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>Verify before closing the ticket</h3>
+          <p>After the agent patches code or dependencies, <code>wardori verify</code> (or <code>wardori_verify</code>) checks that the target finding is gone and no scanner errored.</p>
+          <pre tabindex="0"><code>wardori verify --baseline before.json .</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <p class="more"><a href="./docs/ai-agents/">Connect Claude Code, Cursor, Codex, or Gemini CLI</a></p>
+  </div>
+</section>

@@ -7,7 +7,7 @@ gsap.registerPlugin(ScrollTrigger);
 // Every section is src/sections/<name>.{html,css,js}. The script is optional and
 // exports init({ gsap, ScrollTrigger, root, mm }). Sections start in page order,
 // because pinned sections shift the start of everything below them.
-const order = ['nav', 'hero', 'film', 'merge', 'rank', 'coverage', 'honest', 'access', 'install', 'footer'];
+const order = ['nav', 'hero', 'film', 'merge', 'rank', 'agent', 'autofix', 'coverage', 'honest', 'access', 'install', 'footer'];
 import.meta.glob('./sections/*.css', { eager: true });
 const scripts = import.meta.glob('./sections/*.js', { eager: true });
 
