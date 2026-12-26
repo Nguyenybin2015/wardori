@@ -252,6 +252,35 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   return data as T;
 }
 
+export async function apiText(path: string, signal?: AbortSignal): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: 'GET',
+      headers: { Accept: 'text/markdown' },
+      credentials: 'same-origin',
+      signal,
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new ApiError(0, 'Cannot reach the Wardori server. Check your connection and that the server is running.');
+  }
+  const text = await res.text();
+  if (!res.ok) {
+    if (res.status === 401) onUnauthorized();
+    if (res.status === 403) onForbidden();
+    let message = `Request failed (HTTP ${res.status}).`;
+    try {
+      const data = text ? JSON.parse(text) as { error?: unknown } : undefined;
+      if (typeof data?.error === 'string' && data.error) message = data.error;
+    } catch {
+      if (text.trim()) message = text.trim();
+    }
+    throw new ApiError(res.status, message);
+  }
+  return text;
+}
+
 /** Loads `path`; keeps the previous data on screen while a new path or a reload is in flight. */
 export function useApi<T>(path: string | null) {
   const [state, setState] = useState<{ data?: T; error?: ApiError | Error; loading: boolean }>({ loading: path !== null });
