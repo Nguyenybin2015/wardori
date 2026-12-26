@@ -205,9 +205,17 @@ func checkHeader(r *model.Report) (err error) {
 		return badReport("startedAt is in the future; check the clock of the machine that ran the scan")
 	case len(r.Branch) > 255 || len(r.Commit) > 100:
 		return badReport("branch or commit is too long")
+	case !validBranch(r.Branch):
+		return badReport("invalid branch name")
 	}
 	if r.Scanners == nil {
 		r.Scanners = []model.ScannerRun{} // stored as JSON, where nil would be null
+	}
+	if r.Notes == nil {
+		r.Notes = []string{}
+	} else {
+		var nc reportCheck
+		nc.cutList(&r.Notes, 50)
 	}
 	return nil
 }

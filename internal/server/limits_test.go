@@ -476,7 +476,7 @@ func TestApplyKeepsReport(t *testing.T) {
 	r := testReport(f)
 	for range 2 {
 		e.s.applyTx(t.Context(), func(tx pgx.Tx) error {
-			_, err := e.s.apply(t.Context(), tx, p.ID, r, 0, nil)
+			_, err := e.s.apply(t.Context(), tx, p.ID, r, 0, 0, nil)
 			if err != nil {
 				t.Error(err)
 			}

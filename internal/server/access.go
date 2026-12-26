@@ -288,13 +288,20 @@ const accessLock = 0x61636373 // first key of the per-organisation advisory lock
 // write runs a transaction with the caller's rights as they are now. Until it
 // ends, changes to rights in the organisation wait, so none can be missed.
 func (s *server) write(ctx context.Context, c *caller, fn func(pgx.Tx, *caller) error) error {
-	return s.db.tx(ctx, func(tx pgx.Tx) error {
-		c, err := c.confirm(ctx, tx)
-		if err != nil {
-			return err
+	var err error
+	for range maxAttempts {
+		err = s.db.tx(ctx, func(tx pgx.Tx) error {
+			c, err := c.confirm(ctx, tx)
+			if err != nil {
+				return err
+			}
+			return fn(tx, c)
+		})
+		if !isDeadlock(err) {
+			break
 		}
-		return fn(tx, c)
-	})
+	}
+	return err
 }
 
 // confirm loads the caller again and keeps the result valid until the end of the transaction.
@@ -307,19 +314,26 @@ func (c *caller) confirm(ctx context.Context, tx pgx.Tx) (*caller, error) {
 
 // administer runs a transaction that changes who may do what. One runs at a time per organisation.
 func (s *server) administer(ctx context.Context, c *caller, fn func(pgx.Tx, *caller) error) error {
-	return s.db.tx(ctx, func(tx pgx.Tx) error {
-		if err := lockAccess(ctx, tx, c.org); err != nil {
-			return err
+	var err error
+	for range maxAttempts {
+		err = s.db.tx(ctx, func(tx pgx.Tx) error {
+			if err := lockAccess(ctx, tx, c.org); err != nil {
+				return err
+			}
+			c, err := c.reload(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if c.token || c.orgRole() < admin {
+				return errForbidden
+			}
+			return fn(tx, c)
+		})
+		if !isDeadlock(err) {
+			break
 		}
-		c, err := c.reload(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if c.token || c.orgRole() < admin {
-			return errForbidden
-		}
-		return fn(tx, c)
-	})
+	}
+	return err
 }
 
 func lockAccess(ctx context.Context, tx pgx.Tx, org int64) error {

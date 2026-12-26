@@ -48,6 +48,7 @@ type Config struct {
 	SecretKey           string   // base64 of 32 bytes; encrypts client secrets, needed for single sign-on
 	Scan                func(ctx context.Context, dir string, p ScanRequest) (*model.Report, error)
 	Logger              *slog.Logger
+	OnListen            func(addr string)
 }
 
 type ScanRequest struct{ Project, Branch, Commit, SourceRepo string }
@@ -112,6 +113,9 @@ func Run(ctx context.Context, cfg Config) error {
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	s.log.Info("listening", "addr", ln.Addr().String())
+	if cfg.OnListen != nil {
+		cfg.OnListen(ln.Addr().String())
+	}
 
 	select {
 	case err = <-served:
@@ -120,6 +124,7 @@ func Run(ctx context.Context, cfg Config) error {
 		stop, done := context.WithTimeout(context.Background(), 20*time.Second)
 		defer done()
 		err = srv.Shutdown(stop)
+		<-served
 	}
 	cancel()
 	worker.Wait()

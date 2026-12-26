@@ -189,6 +189,7 @@ func (p *Policy) Apply(fs []model.Finding, pkgs []model.Package, now time.Time) 
 			if !out[i].Ignored && r.matches(&out[i]) {
 				out[i].Ignored = true
 				out[i].IgnoreReason = r.Reason
+				out[i].IgnoreUntil = r.until()
 			}
 		}
 	}
@@ -216,6 +217,18 @@ func (p *Policy) Violations(fs []model.Finding) []model.Finding {
 		out = append(out, f)
 	}
 	return out
+}
+
+func (r IgnoreRule) until() *time.Time {
+	if r.Expires == "" {
+		return nil
+	}
+	last, err := time.Parse(dateLayout, r.Expires)
+	if err != nil {
+		return nil
+	}
+	end := last.UTC().AddDate(0, 0, 1)
+	return &end
 }
 
 func (r IgnoreRule) active(now time.Time) bool {

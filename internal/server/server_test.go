@@ -977,11 +977,20 @@ func TestRunShutdown(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
 	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	errc := make(chan error, 1)
+	ready := make(chan string, 1)
 	cfg := e.s.cfg
 	cfg.Addr = "127.0.0.1:0"
+	cfg.OnListen = func(addr string) { ready <- addr }
 	go func() { errc <- Run(ctx, cfg) }()
-	time.Sleep(300 * time.Millisecond)
+	select {
+	case <-ready:
+	case err := <-errc:
+		t.Fatalf("Run exited before listening: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("server did not start listening")
+	}
 	cancel()
 	select {
 	case err := <-errc:

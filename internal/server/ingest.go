@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -77,7 +78,7 @@ func (s *server) ingest(w http.ResponseWriter, r *http.Request, c *caller) error
 			if err != nil {
 				return err
 			}
-			if res, err = s.apply(ctx, tx, project, rep, 0, up.digest); err != nil {
+			if res, err = s.apply(ctx, tx, project, rep, 0, 0, up.digest); err != nil {
 				return err
 			}
 			// Only now, so that revoking a token does not have to wait for its reports.
@@ -130,19 +131,81 @@ func ingestTarget(ctx context.Context, tx pgx.Tx, c *caller, rep *model.Report) 
 const projectLock = 0x70726f6a // first key of the per-project advisory lock
 
 type known struct {
-	id     int64
-	kind   model.Kind
-	status string
-	by     string // who ignored it: user, policy or empty
-	reason string
-	until  *time.Time
+	id      int64
+	kind    model.Kind
+	sources []string
+	status  string
+	by      string // who ignored it: user, policy or empty
+	reason  string
+	until   *time.Time
 }
 
 type findingEvent struct{ fingerprint, actor, action, note string }
 
+func kindHasPerSource(state map[string]time.Time, k model.Kind) bool {
+	suffix := ":" + string(k)
+	for key := range state {
+		if strings.HasPrefix(key, "src:") && strings.HasSuffix(key, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isFreshFor(r *model.Report, origState map[string]time.Time, sources []string, k model.Kind) bool {
+	srcs := model.EffectiveSources(sources, k)
+	if len(srcs) == 0 {
+		return !r.StartedAt.Before(origState[string(k)])
+	}
+	if !kindHasPerSource(origState, k) {
+		return !r.StartedAt.Before(origState[string(k)])
+	}
+	legacyFloor, hasLegacy := origState["legacy:"+string(k)]
+	for _, src := range srcs {
+		if t, ok := origState["src:"+src+":"+string(k)]; ok {
+			if r.StartedAt.Before(t) {
+				return false
+			}
+		} else if hasLegacy && r.StartedAt.Before(legacyFloor) {
+			return false
+		}
+	}
+	return true
+}
+
+func activelyIgnored(f *model.Finding, now time.Time) bool {
+	return f.Ignored && (f.IgnoreUntil == nil || f.IgnoreUntil.After(now))
+}
+
+func allScannersFailed(r *model.Report) (bool, string) {
+	var ran int
+	var errs []string
+	for _, s := range r.Scanners {
+		if s.Name == "coverage" || s.IsEnrichment() || s.Name == "licences" || s.Name == "reach-deep" || (s.Status == "skipped" && len(s.Kinds) == 0) {
+			continue
+		}
+		ran++
+		if s.Status != "error" {
+			return false, ""
+		}
+		msg := s.Name
+		if s.Error != "" {
+			msg += ": " + s.Error
+		}
+		errs = append(errs, msg)
+	}
+	if ran == 0 {
+		return false, ""
+	}
+	out := "all scanners failed: " + strings.Join(errs, "; ")
+	cut(&out, 1000)
+	return true, out
+}
+
 // apply records a validated report and moves the project's findings to the state
-// it describes. scanID is the running scan that produced it, or 0 for a pushed report.
-func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model.Report, scanID int64, digest []byte) (ingestResult, error) {
+// it describes. scanID is the running scan that produced it (with its lease
+// attempts), or 0 for a pushed report.
+func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model.Report, scanID int64, attempts int, digest []byte) (ingestResult, error) {
 	res := ingestResult{ProjectID: projectID, URL: fmt.Sprintf("%s/projects/%d", s.cfg.PublicURL, projectID)}
 
 	// The advisory lock serialises the reports of a project. The row lock only keeps
@@ -164,7 +227,7 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		return res, err
 	}
 	countOpen := func() error {
-		return tx.QueryRow(ctx, "SELECT count(*) FROM findings WHERE project_id = $1 AND status = 'open'", projectID).Scan(&res.Open)
+		return tx.QueryRow(ctx, "SELECT count(*) FROM findings WHERE project_id = $1 AND "+effectiveOpen, projectID).Scan(&res.Open)
 	}
 	if digest != nil {
 		err := tx.QueryRow(ctx, "SELECT id FROM scans WHERE project_id = $1 AND digest = $2", projectID, digest).Scan(&res.ScanID)
@@ -174,7 +237,7 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 			return res, err
 		}
 	}
-	if err := saveScan(ctx, tx, projectID, r, scanID, digest, &res.ScanID); err != nil {
+	if err := saveScan(ctx, tx, projectID, r, scanID, attempts, digest, &res.ScanID); err != nil {
 		return res, err
 	}
 
@@ -183,8 +246,10 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		return res, err
 	}
 	if r.Branch != "" && branch != "" && r.Branch != branch {
-		for _, f := range r.Findings {
-			if e, ok := old[f.Fingerprint]; !f.Ignored && (!ok || e.status == statusFixed) {
+		now := time.Now()
+		for i := range r.Findings {
+			f := &r.Findings[i]
+			if e, ok := old[f.Fingerprint]; !activelyIgnored(f, now) && (!ok || e.status == statusFixed) {
 				res.New++
 			}
 		}
@@ -194,22 +259,52 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		branch = r.Branch
 	}
 
-	// Freshness is tracked per kind, because CI often runs separate jobs for
-	// e.g. dependencies and code, and pushes them in any order.
+	// Freshness is tracked per kind and per source, because CI often runs
+	// separate jobs or scanners and pushes them in any order.
+	origState := maps.Clone(state)
 	present := map[model.Kind]bool{}
 	for _, f := range r.Findings {
 		present[f.Kind] = true
 	}
-	fresh := func(key string) bool { return !r.StartedAt.Before(state[key]) }
-	current := map[model.Kind]bool{}
-	for k := range kinds {
-		k := model.Kind(k)
-		if current[k] = fresh(string(k)); current[k] && (present[k] || r.Complete(k)) {
-			state[string(k)] = r.StartedAt
+	fresh := func(key string) bool { return !r.StartedAt.Before(origState[key]) }
+	updateState := func(key string) {
+		if !r.StartedAt.Before(state[key]) {
+			state[key] = r.StartedAt
 		}
 	}
-	if fresh("packages") && (len(r.Packages) > 0 || r.Complete(model.KindSCA) || r.Complete(model.KindContainer)) {
-		state["packages"] = r.StartedAt
+	recordLegacy := func(k model.Kind) {
+		if !kindHasPerSource(origState, k) && !origState[string(k)].IsZero() {
+			if _, exists := state["legacy:"+string(k)]; !exists {
+				state["legacy:"+string(k)] = origState[string(k)]
+			}
+		}
+	}
+	for _, sc := range r.Scanners {
+		if sc.Name != "coverage" && sc.Status == "ok" && sc.Error == "" {
+			for _, sk := range sc.Kinds {
+				if r.Complete(sk) && isFreshFor(r, origState, []string{sc.Name}, sk) {
+					recordLegacy(sk)
+					updateState("src:" + sc.Name + ":" + string(sk))
+				}
+			}
+		}
+	}
+	for _, f := range r.Findings {
+		if isFreshFor(r, origState, f.Sources, f.Kind) {
+			for _, src := range model.EffectiveSources(f.Sources, f.Kind) {
+				recordLegacy(f.Kind)
+				updateState("src:" + src + ":" + string(f.Kind))
+			}
+		}
+	}
+	for k := range kinds {
+		k := model.Kind(k)
+		if fresh(string(k)) && (present[k] || r.Complete(k)) {
+			updateState(string(k))
+		}
+	}
+	if fresh("packages") && (r.Complete(model.KindSCA) || r.Complete(model.KindContainer)) {
+		updateState("packages")
 		if err := replacePackages(ctx, tx, projectID, r.Packages); err != nil {
 			return res, err
 		}
@@ -223,7 +318,7 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		f := &r.Findings[i]
 		e, existed := old[f.Fingerprint]
 		delete(old, f.Fingerprint) // what remains was not in the report
-		if !current[f.Kind] {
+		if !isFreshFor(r, origState, f.Sources, f.Kind) || (existed && !isFreshFor(r, origState, e.sources, e.kind)) {
 			continue
 		}
 		next, evs := transition(e, existed, f, now, note)
@@ -232,8 +327,8 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 			res.New++
 			res.urgent.add(f.Severity)
 		}
-		data := *f                                  // the report must stay as it is, for another attempt
-		data.Ignored, data.IgnoreReason = false, "" // kept in columns
+		data := *f                                                         // the report must stay as it is, for another attempt
+		data.Ignored, data.IgnoreReason, data.IgnoreUntil = false, "", nil // kept in columns
 		queueUpsert(batch, org, projectID, &data, next)
 		if batch.Len() == 1000 {
 			if err := tx.SendBatch(ctx, batch).Close(); err != nil {
@@ -250,7 +345,7 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 
 	var gone []int64
 	for fp, e := range old {
-		if e.status != statusFixed && current[e.kind] && r.Complete(e.kind) {
+		if e.status != statusFixed && isFreshFor(r, origState, e.sources, e.kind) && r.CompleteSources(e.sources, e.kind) {
 			gone = append(gone, e.id)
 			events = append(events, findingEvent{fp, "scan", "fixed", note})
 			if e.status == statusOpen {
@@ -277,13 +372,13 @@ func transition(e known, existed bool, f *model.Finding, now time.Time, note str
 	add := func(actor, action, note string) {
 		evs = append(evs, findingEvent{f.Fingerprint, actor, action, note})
 	}
-	expired := e.by == "user" && e.until != nil && !e.until.After(now)
+	expired := (e.by == "user" || e.by == "policy") && e.until != nil && !e.until.After(now)
 	next := known{status: statusOpen}
 	switch {
 	case e.by == "user" && !expired:
 		next = known{status: statusIgnored, by: "user", reason: e.reason, until: e.until}
-	case f.Ignored:
-		next = known{status: statusIgnored, by: "policy", reason: f.IgnoreReason}
+	case activelyIgnored(f, now):
+		next = known{status: statusIgnored, by: "policy", reason: f.IgnoreReason, until: f.IgnoreUntil}
 	}
 
 	switch {
@@ -298,27 +393,36 @@ func transition(e known, existed bool, f *model.Finding, now time.Time, note str
 	case e.status == statusIgnored && next.status == statusOpen:
 		add("policy", "reopened", "no longer ignored by policy")
 	}
-	if next.by == "policy" && (e.by != "policy" || e.status == statusFixed) {
+	if next.by == "policy" && (e.by != "policy" || e.status == statusFixed || expired) {
 		add("policy", "ignored", next.reason)
 	}
 	return next, evs
 }
 
-func saveScan(ctx context.Context, tx pgx.Tx, projectID int64, r *model.Report, scanID int64, digest []byte, id *int64) error {
+func saveScan(ctx context.Context, tx pgx.Tx, projectID int64, r *model.Report, scanID int64, attempts int, digest []byte, id *int64) error {
+	now := time.Now()
 	var n counts
-	for _, f := range r.Findings {
-		if !f.Ignored {
-			n.add(f.Severity)
+	for i := range r.Findings {
+		if !activelyIgnored(&r.Findings[i], now) {
+			n.add(r.Findings[i].Severity)
 		}
 	}
-	if scanID == 0 {
-		return tx.QueryRow(ctx, `INSERT INTO scans (project_id, status, trigger, branch, commit, finished_at, digest, counts, scanners)
-			VALUES ($1, 'done', 'push', $2, $3, now(), $4, $5, $6) RETURNING id`,
-			projectID, r.Branch, r.Commit, digest, n, r.Scanners).Scan(id)
+	status, errMsg := "done", ""
+	if failed, msg := allScannersFailed(r); failed {
+		status, errMsg = "failed", msg
 	}
-	err := tx.QueryRow(ctx, `UPDATE scans SET status = 'done', finished_at = now(), branch = $3, commit = $4, counts = $5, scanners = $6
-		WHERE id = $1 AND project_id = $2 AND status = 'running' RETURNING id`,
-		scanID, projectID, r.Branch, r.Commit, n, r.Scanners).Scan(id)
+	notes := r.Notes
+	if notes == nil {
+		notes = []string{}
+	}
+	if scanID == 0 {
+		return tx.QueryRow(ctx, `INSERT INTO scans (project_id, status, trigger, branch, commit, error, finished_at, digest, counts, scanners, notes)
+			VALUES ($1, $2, 'push', $3, $4, $5, now(), $6, $7, $8, $9) RETURNING id`,
+			projectID, status, r.Branch, r.Commit, errMsg, digest, n, r.Scanners, notes).Scan(id)
+	}
+	err := tx.QueryRow(ctx, `UPDATE scans SET status = $3, finished_at = now(), error = $4, branch = $5, commit = $6, counts = $7, scanners = $8, notes = $9
+		WHERE id = $1 AND project_id = $2 AND status = 'running' AND attempts = $10 RETURNING id`,
+		scanID, projectID, status, errMsg, r.Branch, r.Commit, n, r.Scanners, notes, attempts).Scan(id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fail(http.StatusConflict, "the scan was cancelled")
 	}
@@ -327,14 +431,14 @@ func saveScan(ctx context.Context, tx pgx.Tx, projectID int64, r *model.Report, 
 
 func loadKnown(ctx context.Context, tx pgx.Tx, projectID int64) (map[string]known, error) {
 	// Locked so that a concurrent triage is not overwritten.
-	rows, _ := tx.Query(ctx, `SELECT fingerprint, id, kind, status, ignored_by, ignore_reason, ignore_until
+	rows, _ := tx.Query(ctx, `SELECT fingerprint, id, kind, coalesce(data->'sources', '[]'::jsonb), status, ignored_by, ignore_reason, ignore_until
 		FROM findings WHERE project_id = $1 ORDER BY id FOR UPDATE`, projectID)
 	old := map[string]known{}
 	var fp string
 	var e known
-	_, err := pgx.ForEachRow(rows, []any{&fp, &e.id, &e.kind, &e.status, &e.by, &e.reason, &e.until}, func() error {
+	_, err := pgx.ForEachRow(rows, []any{&fp, &e.id, &e.kind, &e.sources, &e.status, &e.by, &e.reason, &e.until}, func() error {
 		old[fp] = e
-		e.until = nil
+		e.sources, e.until = nil, nil
 		return nil
 	})
 	return old, err

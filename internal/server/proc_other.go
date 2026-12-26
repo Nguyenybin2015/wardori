@@ -2,6 +2,13 @@
 
 package server
 
-import "os/exec"
+import (
+	"io/fs"
+	"os/exec"
+)
 
 func killGroup(*exec.Cmd) {}
+
+func pidAlive(int) bool { return true }
+
+func ownedBySelf(fs.FileInfo) bool { return false }
