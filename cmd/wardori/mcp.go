@@ -94,6 +94,48 @@ func buildMCPServer() *mcp.Server {
 		},
 	}, handleMCPToolsStatus)
 
+	srv.Register(mcp.Tool{
+		Name: "wardori_diff",
+		Description: "Compare a baseline Wardori JSON report against a head JSON report (or a live directory scan) " +
+			"and return only newly introduced and fixed findings so the agent can focus strictly on PR regressions.",
+		InputSchema: map[string]any{
+			"type":     "object",
+			"required": []string{"base_report"},
+			"properties": map[string]any{
+				"base_report": map[string]any{"type": "string", "description": "Path to the baseline Wardori JSON report (e.g. from main)"},
+				"head_report": map[string]any{"type": "string", "description": "Optional path to the head Wardori JSON report; if omitted, scans directory live"},
+				"directory":   map[string]any{"type": "string", "description": "Directory to scan when head_report is omitted (default: .)"},
+				"only": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string", "enum": []string{"sca", "code", "iac", "secret", "license"}},
+					"description": "Limit live scan kinds when head_report is omitted",
+				},
+				"offline": map[string]any{"type": "boolean", "description": "Run live scan offline when head_report is omitted"},
+				"limit":   map[string]any{"type": "integer", "description": "Maximum added/fixed findings to return (default: 50, max: 200)"},
+			},
+		},
+	}, handleMCPDiff)
+
+	srv.Register(mcp.Tool{
+		Name: "wardori_container_scan",
+		Description: "Scan a container image reference (e.g. nginx:1.25 or ghcr.io/org/app:v1.0.0) and return " +
+			"0-1000 priority-ranked vulnerabilities with fix versions and scanner completeness status.",
+		InputSchema: map[string]any{
+			"type":     "object",
+			"required": []string{"image"},
+			"properties": map[string]any{
+				"image":   map[string]any{"type": "string", "description": "Container image reference to scan (must not start with '-')"},
+				"offline": map[string]any{"type": "boolean", "description": "Run without network access using cached databases"},
+				"with": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string", "enum": []string{"grype"}},
+					"description": "Optional extra image scanners to include (e.g. [\"grype\"])",
+				},
+				"limit": map[string]any{"type": "integer", "description": "Maximum findings to return (default: 50, max: 200)"},
+			},
+		},
+	}, handleMCPContainerScan)
+
 	return srv
 }
 
@@ -337,4 +379,174 @@ func handleMCPToolsStatus(_ context.Context, _ json.RawMessage) (any, error) {
 		})
 	}
 	return map[string]any{"tools": out}, nil
+}
+
+func clampMCPLimit(limit int) int {
+	if limit <= 0 {
+		return 50
+	}
+	if limit > 200 {
+		return 200
+	}
+	return limit
+}
+
+type mcpDiffSummary struct {
+	Project        string          `json:"project"`
+	BaseTarget     string          `json:"baseTarget"`
+	HeadTarget     string          `json:"headTarget"`
+	AddedCount     int             `json:"addedCount"`
+	FixedCount     int             `json:"fixedCount"`
+	KnownCount     int             `json:"knownCount"`
+	Incomplete     bool            `json:"incomplete"`
+	FailedScanners []string        `json:"failedScanners,omitempty"`
+	Warnings       []string        `json:"warnings,omitempty"`
+	Truncated      bool            `json:"truncated,omitempty"`
+	Added          []model.Finding `json:"added"`
+	Fixed          []model.Finding `json:"fixed"`
+}
+
+func handleMCPDiff(ctx context.Context, raw json.RawMessage) (any, error) {
+	var in struct {
+		BaseReport string   `json:"base_report"`
+		HeadReport string   `json:"head_report"`
+		Directory  string   `json:"directory"`
+		Only       []string `json:"only"`
+		Offline    bool     `json:"offline"`
+		Limit      int      `json:"limit"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("invalid arguments: %w", err)
+	}
+	if strings.TrimSpace(in.BaseReport) == "" {
+		return nil, fmt.Errorf("base_report is required")
+	}
+	base, err := readReport(in.BaseReport)
+	if err != nil {
+		return nil, err
+	}
+
+	var head *model.Report
+	if strings.TrimSpace(in.HeadReport) != "" {
+		head, err = readReport(in.HeadReport)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		dir := in.Directory
+		if strings.TrimSpace(dir) == "" {
+			dir = "."
+		}
+		abs, err := resolveDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		cfg, err := scanConfig(abs, "directory", abs)
+		if err != nil {
+			return nil, err
+		}
+		if cfg.Kinds, err = parseKinds(in.Only); err != nil {
+			return nil, err
+		}
+		cfg.Offline = in.Offline
+		describe(ctx, &cfg, scanFlags{})
+		head, err = engine.Scan(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	added, fixed := engine.Diff(base, head)
+	limit := clampMCPLimit(in.Limit)
+	truncated := false
+	shownAdded := added
+	if len(shownAdded) > limit {
+		shownAdded = shownAdded[:limit]
+		truncated = true
+	}
+	shownFixed := fixed
+	if len(shownFixed) > limit {
+		shownFixed = shownFixed[:limit]
+		truncated = true
+	}
+	failed := failedScanners(head)
+
+	return mcpDiffSummary{
+		Project:        head.Project,
+		BaseTarget:     base.Target,
+		HeadTarget:     head.Target,
+		AddedCount:     len(added),
+		FixedCount:     len(fixed),
+		KnownCount:     openCount(head) - len(added),
+		Incomplete:     len(failed) > 0,
+		FailedScanners: failed,
+		Warnings:       partialScanners(head),
+		Truncated:      truncated,
+		Added:          shownAdded,
+		Fixed:          shownFixed,
+	}, nil
+}
+
+func handleMCPContainerScan(ctx context.Context, raw json.RawMessage) (any, error) {
+	var in struct {
+		Image   string   `json:"image"`
+		Offline bool     `json:"offline"`
+		With    []string `json:"with"`
+		Limit   int      `json:"limit"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("invalid arguments: %w", err)
+	}
+	image := strings.TrimSpace(in.Image)
+	if image == "" || strings.HasPrefix(image, "-") {
+		return nil, fmt.Errorf("invalid image reference %q", in.Image)
+	}
+	cfg, err := scanConfig(image, "image", "")
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range in.With {
+		if w != "grype" {
+			return nil, fmt.Errorf("unknown opt-in container scanner %q (supported: grype)", w)
+		}
+		cfg.Extra[w] = true
+	}
+	cfg.Offline = in.Offline
+	describe(ctx, &cfg, scanFlags{})
+
+	r, err := engine.Scan(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	limit := clampMCPLimit(in.Limit)
+	open := make([]model.Finding, 0, len(r.Findings))
+	for _, f := range r.Findings {
+		if !f.Ignored {
+			open = append(open, f)
+		}
+	}
+	truncated := false
+	shown := open
+	if len(shown) > limit {
+		shown = shown[:limit]
+		truncated = true
+	}
+
+	failed := failedScanners(r)
+	violations := cfg.Policy.Violations(r.Findings)
+
+	return mcpScanSummary{
+		Project:         r.Project,
+		Target:          r.Target,
+		TotalFindings:   len(r.Findings),
+		OpenFindings:    len(open),
+		PolicyViolated:  len(violations) > 0,
+		ViolationsCount: len(violations),
+		Incomplete:      len(failed) > 0,
+		FailedScanners:  failed,
+		Warnings:        partialScanners(r),
+		Truncated:       truncated,
+		Findings:        shown,
+	}, nil
 }

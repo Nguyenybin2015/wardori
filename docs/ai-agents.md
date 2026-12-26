@@ -9,9 +9,11 @@ MCP server (`wardori mcp`)** over stdio, or via the bundled **Agent Skill**
 ## Connect via local MCP server (`wardori mcp`)
 
 `wardori mcp` runs a read-only Model Context Protocol server over stdio — no
-account, no API key, and no scan quota. It exposes four tools:
+account, no API key, and no scan quota. It exposes six tools:
 
 - `wardori_scan` — scan a directory (supports `only`, `offline`, `untrusted`, `deep`, `limit`) and return findings ranked 0–1000 plus scanner completeness warnings.
+- `wardori_diff` — compare a baseline JSON report against a head JSON report or live directory scan so the agent fixes only newly introduced PR findings.
+- `wardori_container_scan` — scan a container image directly and return 0–1000 ranked findings with fix versions.
 - `wardori_explain` — inspect a specific finding by `rule_id` or `fingerprint` (CVSS, EPSS, CISA KEV, reachability, aliases, remediation).
 - `wardori_fix_plan` — compute a read-only dependency upgrade plan (automatic and manual upgrades) without modifying files.
 - `wardori_tools_status` — report which scanners are installed and pinned.
