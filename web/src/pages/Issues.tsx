@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { envLabel, withEnv } from '../access';
-import { KINDS, REACHES, SEVERITIES, useApi, type Issue, type Page, type Project } from '../api';
+import { apiText, KINDS, REACHES, SEVERITIES, useApi, type Issue, type Page, type Project } from '../api';
+import { AI_EXPORT_PRIVACY, aiExportPath } from '../ai-export';
 import { Link, navigate, useLocation } from '../router';
 import { cap, Empty, Env, EnvPicker, Icon, kindLabel, Load, n, PageHead, Pager, plural, REACH, Sev, Time } from '../ui';
 
@@ -66,8 +67,33 @@ export function IssueList({ projectId }: { projectId?: string }) {
     navigate(withEnv(path + (status === 'open' ? '' : `?status=${status}`), environment), { keepScroll: true });
   };
 
+  const [aiState, setAiState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
+  const [aiError, setAiError] = useState('');
+  const copyForAI = async () => {
+    setAiState('busy');
+    setAiError('');
+    try {
+      const markdown = await apiText(aiExportPath(projectId ?? project, environment));
+      await navigator.clipboard.writeText(markdown);
+      setAiState('done');
+    } catch (e) {
+      setAiState('failed');
+      setAiError(e instanceof Error ? e.message : 'Could not copy the issue export.');
+    }
+  };
+
   return (
     <>
+      {status === 'open' && (
+        <div className="filters">
+          <button type="button" className="btn" disabled={aiState === 'busy'} onClick={() => void copyForAI()}>
+            <Icon name="copy" />
+            {aiState === 'busy' ? 'Preparing...' : aiState === 'done' ? 'Copied' : aiState === 'failed' ? 'Copy failed' : 'Copy for AI'}
+          </button>
+          <small className="muted">{AI_EXPORT_PRIVACY}</small>
+        </div>
+      )}
+      {aiError && <p className="muted" role="alert">{aiError}</p>}
       <div className="filters" role="search" aria-label="Filter issues">
         <div className="seg" role="group" aria-label="Status">
           {(['open', 'ignored', 'fixed'] as const).map((s) => (
