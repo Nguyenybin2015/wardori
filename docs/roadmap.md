@@ -21,10 +21,9 @@ and OIDC SSO/RBAC — stays open source without feature paywalls.
 
 ## Near-term priorities
 
-### 1. Reproducible noise-reduction benchmarks
-- Publish open, reproducible benchmark runs on pinned Go, TypeScript, and Python
-  repositories comparing raw scanner alert volume against deduplicated,
-  reachable, policy-blocking findings in `README.md`.
+### 1. Less noise in code and secret findings
+- The [benchmarks](benchmarks.md) show what is left: sample keys in test fixtures and path traversal findings that
+  need a human.
 
 ### 2. Deeper reachability and broader ecosystem support
 - Extend reachability beyond Go call graphs (`govulncheck`) and JS/TS + Python

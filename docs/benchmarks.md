@@ -1,52 +1,76 @@
-# Reproducible Benchmarks
+# Benchmarks
 
-Measured output from **Wardori** (`a37aef3`, `v0.4.2` codebase) comparing raw
-scanner findings vs. actionable findings after filtering (`NoiseSummary`), and
-full JSON output (`--format json`) vs. token-minimal agent output
-(`--format agent`).
+What Wardori `v0.4.3` reports on 12 open source projects, where it cuts noise and where it does not. Measured
+online on 2026-12-27. Every scan finished with no failed scanner.
 
-Every run below was executed offline (`--offline`) with no network intelligence
-enrichment (`EPSS`/`KEV`) and no local `osv-scanner` database, so numbers
-reflect Trivy + Opengrep + Gitleaks + filtering alone and demonstrate Wardori's
-fail-closed incomplete-scan reporting.
+**In short:** 2,388 raw findings became 768 actionable ones. Duplicates account for 598 of the difference, low
+severity or no available fix for 794, and test code for 228. Reachability removed none.
 
-## Results (2026-12-26)
+## Results
 
-| Repository | Ecosystem | Commit | Raw findings | Actionable | Filtered | `--format json` | `--format agent` | Size reduction |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [`OWASP/NodeGoat`](https://github.com/OWASP/NodeGoat) | JavaScript / Node.js | `c5cb68a` | 387 | 249 | 138 low-risk/no-fix | 1,473,567 B (1.41 MiB) | 87,744 B (85.7 KiB) | **94.0%** (16.8× smaller) |
-| [`pallets/flask`](https://github.com/pallets/flask) | Python | `49943b5` | 100 | 29 | 71 low-risk/no-fix | 220,253 B (215.1 KiB) | 23,251 B (22.7 KiB) | **89.4%** (9.5× smaller) |
-| [`Nguyenybin2015/wardori`](https://github.com/Nguyenybin2015/wardori) | Go | `a37aef3` | 8 | 0 | 8 ignored | 56,563 B (55.2 KiB) | 280 B | **99.5%** (202× smaller) |
+| Repository | Raw | Duplicates | Low or no fix | Test code | Actionable |
+|---|---:|---:|---:|---:|---:|
+| gitea v28.5.0 | 373 | 94 | 151 | 14 | 114 |
+| traefik v3.8.3 | 740 | 38 | 230 | 153 | 319 |
+| directus v12.8.0 | 110 | 23 | 35 | 39 | 13 |
+| umami v3.5.1 | 89 | 43 | 13 | 0 | 33 |
+| paperless-ngx v3.6.3 | 44 | 17 | 18 | 1 | 8 |
+| netbox v4.7.8 | 53 | 5 | 43 | 0 | 5 |
+| memos v0.31.0 | 254 | 116 | 91 | 1 | 46 |
+| caddy v2.11.9 | 54 | 12 | 21 | 11 | 10 |
+| documenso v2.23.1 | 113 | 34 | 34 | 6 | 39 |
+| uptime-kuma 2.5.13 | 367 | 172 | 94 | 2 | 99 |
+| mealie v3.33.0 | 128 | 44 | 39 | 1 | 44 |
+| healthchecks v5.1 | 63 | 0 | 25 | 0 | 38 |
+| **Total** | **2,388** | **598** | **794** | **228** | **768** |
 
-## What else was observed
+"Raw" is what the scanners inside Wardori report together, so a vulnerability that both Trivy and OSV-Scanner find
+counts twice. "Actionable" is high or critical, with a fix if it is a dependency, and not in test code. It does not
+mean confirmed: these projects have not reviewed the findings.
 
-- **Fail-closed offline reporting:** Because no offline OSV database was cached on the machine, all three `--format agent` runs explicitly set `"status": "incomplete"`, `"incomplete": true`, and surfaced the missing `osv-scanner` error instead of returning a silent pass.
-- **Unpinned lockfile detection (`pallets/flask`):** Wardori emitted a coverage warning for unpinned dependencies in `examples/javascript/pyproject.toml` and `examples/tutorial/pyproject.toml`.
-- **Self-scan coverage (`Nguyenybin2015/wardori`):** Checked 132 packages with 0 open findings (92 test/fixture files excluded by repo policy).
+The 768 are 297 vulnerable dependencies, 338 possible secrets, 105 code findings and 28 infrastructure findings.
+Upgrading 98 packages fixes the 297 dependency findings.
 
-## Reproduce these runs
+### Compared with 0.4.1
+
+| | 0.4.1 | 0.4.3 | Change |
+|---|---:|---:|---:|
+| First six repositories, used to find what to improve | 724 | 492 | −32% |
+| Last six, chosen before measuring the change | 297 | 276 | −7% |
+
+Expect something closer to the second row on your own code. Most of the first is test code in traefik and directus.
+
+## Where Wardori does not help
+
+- **Trivy filters dependencies as well.** `trivy fs --severity HIGH,CRITICAL --ignore-unfixed` leaves 179 dependency
+  findings here. Wardori leaves 183 outside development dependencies, which Trivy skips by default. If you only need
+  dependency alerts, that command is enough.
+- **Reachability changed nothing.** No actionable finding was dropped because the code does not import it. A separate
+  run of 0.4.1 with `--deep` on gitea found the same two called vulnerabilities as `govulncheck` and removed nothing.
+- **Fake secrets are the largest group.** 267 of the 338 are in traefik, nearly all sample keys in test fixtures. They still
+  fail the build, because a real key in a test is a real leak. Ignore them by path in `.wardori.yml`.
+- **Code findings need a human.** We read 40 of the code and infrastructure findings from the first six repositories,
+  picked at random, and found none that was clearly exploitable. gitea still has 53, mostly path traversal.
+- **Four OSV-Scanner results are missing.** They are unpinned packages in traefik's `docs/requirements.txt`. Wardori
+  warns about the unpinned file instead. Nothing that Trivy reported for dependencies is missing.
+
+## Output for AI agents
+
+`--format agent` came to 464 KB for the 12 repositories, against 7.2 MB for Wardori's own `--format json` (94% smaller).
+Full JSON is the easy comparison: with 0.4.1 on the first six repositories, a filtered Trivy table was about 81,000
+tokens and the agent output about 80,000. The agent output also covers code, secrets and infrastructure.
+
+## Reproduce
+
+[`bench/`](https://github.com/Nguyenybin2015/wardori/tree/main/bench) has the pinned versions and the script. It took
+12 minutes on an Apple silicon Mac.
 
 ```sh
-git clone --depth 1 https://github.com/OWASP/NodeGoat.git /tmp/nodegoat
-git clone --depth 1 https://github.com/pallets/flask.git /tmp/flask
-
-wardori scan /tmp/nodegoat --offline --format table
-wardori scan /tmp/nodegoat --offline --format json > /tmp/ng.json
-wardori scan /tmp/nodegoat --offline --format agent > /tmp/ng.agent
-wc -c /tmp/ng.json /tmp/ng.agent
-
-wardori scan /tmp/flask --offline --format table
-wardori scan /tmp/flask --offline --format json > /tmp/fl.json
-wardori scan /tmp/flask --offline --format agent > /tmp/fl.agent
-wc -c /tmp/fl.json /tmp/fl.agent
+git clone https://github.com/Nguyenybin2015/wardori.git
+cd wardori
+wardori tools install
+bench/run.sh
 ```
 
-For full online runs (including `osv-scanner` CVE/GHSA alias deduplication,
-EPSS, CISA KEV, and `govulncheck` Go call-graph reachability), drop
-`--offline` (and add `--deep` for Go repositories).
-
-## Honest caveats
-
-- These offline runs do **not** measure cross-scanner deduplication between Trivy and OSV-Scanner or EPSS/KEV re-ranking; online runs typically reduce noise further.
-- Call-graph reachability is Go-only (`govulncheck`). JS/TS and Python use import-level reachability; other languages report `unknown`.
-- Byte reduction is a direct proxy for LLM context-window token reduction across Claude Code, Cursor, Codex, and Gemini CLI, though exact token counts vary slightly by tokenizer.
+Advisory databases change daily, so your dependency counts will be a little different. The script prints counts only,
+because a code finding that a project has not reviewed should be reported to that project first.

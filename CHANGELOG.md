@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.4.3 - 2026-12-27
 
 ### Changed
 - Code and infrastructure findings in test code no longer fail the build. They are still reported, marked as test

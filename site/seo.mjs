@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 export const SITE = 'https://nguyenybin2015.github.io/wardori/';
 const REPO = 'https://github.com/Nguyenybin2015/wardori';
 const MCP_REGISTRY = 'https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Nguyenybin2015/wardori';
-const VERSION = '0.4.2';
+const VERSION = '0.4.3';
 const GA_ID = (process.env.GA_MEASUREMENT_ID ?? 'G-HZD1C62NDS').trim();
 const analytics = () => (/^G-[A-Z0-9]+$/i.test(GA_ID)
   ? `\n  <script async src="https://www.googletagmanager.com/gtag/js?id=${GA_ID}"></script>\n  <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_ID}');</script>`
@@ -33,8 +33,8 @@ const FAQ = [
     a: 'Wardori distinguishes clean scans (exit 0), policy violations (exit 1), and scanner crashes or incomplete coverage (exit 2 with `--strict`). With `--policy-ref`, CI reads `.wardori.yml` from the base branch so a pull request cannot weaken its own security gate.',
   },
   {
-    q: 'How much noise and token overhead does `--format agent` remove?',
-    a: 'On an offline OWASP/NodeGoat scan (Wardori v0.4.1), noise filtering reduced 387 raw findings to 249 actionable findings (138 low-risk/no-fix filtered), and `--format agent` produced 87.7 KB compared to 1.47 MB for `--format json` (94.0% smaller, 16.8x fewer bytes/tokens).',
+    q: 'How much scanner noise does Wardori remove?',
+    a: 'On 12 open source projects, Wardori v0.4.3 turned 2,388 raw findings into 768 actionable ones: 598 were duplicates, 794 were low severity or had no fix, and 228 were in test code. Reachability removed none. `--format agent` was 94% smaller than `--format json`.',
   },
 ];
 
@@ -80,7 +80,7 @@ export function writeIndexes(pages, dir, docsDir) {
   writeFileSync(new URL('sitemap.xml', dir), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   writeFileSync(new URL('robots.txt', dir), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
   // The short index that language models look for: https://llmstxt.org
-  writeFileSync(new URL('llms.txt', dir), `# Wardori\n\n> ${HOME.description}\n\nVersion: v${VERSION} (Apache-2.0)\nSource: ${REPO}\nContainer image: ghcr.io/nguyenybin2015/wardori:v${VERSION} (linux/amd64, linux/arm64, Cosign-signed)\nOfficial MCP Registry: io.github.Nguyenybin2015/wardori (${MCP_REGISTRY})\nMCP server: \`wardori mcp\` (7 local read-only stdio tools: wardori_scan, wardori_diff, wardori_container_scan, wardori_explain, wardori_fix_plan, wardori_verify, wardori_tools_status)\nAgent skill: ${REPO}/blob/main/skills/wardori-security-scan/SKILL.md\nQuickstart: \`curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/scripts/install.sh | sh && wardori tools install && wardori scan . --strict\`\nLocal dashboard (no DB/Docker): \`wardori serve --local\`\nMeasured benchmark (OWASP/NodeGoat, offline, v0.4.1): 387 raw -> 249 actionable (138 low-risk/no-fix filtered); \`--format json\` 1.47 MB vs \`--format agent\` 87.7 KB (94.0% smaller, 16.8x fewer bytes/tokens).
+  writeFileSync(new URL('llms.txt', dir), `# Wardori\n\n> ${HOME.description}\n\nVersion: v${VERSION} (Apache-2.0)\nSource: ${REPO}\nContainer image: ghcr.io/nguyenybin2015/wardori:v${VERSION} (linux/amd64, linux/arm64, Cosign-signed)\nOfficial MCP Registry: io.github.Nguyenybin2015/wardori (${MCP_REGISTRY})\nMCP server: \`wardori mcp\` (7 local read-only stdio tools: wardori_scan, wardori_diff, wardori_container_scan, wardori_explain, wardori_fix_plan, wardori_verify, wardori_tools_status)\nAgent skill: ${REPO}/blob/main/skills/wardori-security-scan/SKILL.md\nQuickstart: \`curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/scripts/install.sh | sh && wardori tools install && wardori scan . --strict\`\nLocal dashboard (no DB/Docker): \`wardori serve --local\`\nMeasured benchmark (12 open source projects, v0.4.3): 2,388 raw findings -> 768 actionable (598 duplicates, 794 low severity or no fix, 228 in test code; reachability removed none). \`--format agent\` was 94% smaller than \`--format json\`.
 Benchmarks page: ${SITE}docs/benchmarks/\nFull text of the documentation: ${SITE}llms-full.txt\n\n## Docs\n\n${pages.map((p) => `- [${p.name}](${SITE}${p.path}): ${p.description}`).join('\n')}\n`);
   // The full documentation in one file, generated from the same ../docs/*.md
   // sources as the HTML pages, so the two can never disagree.
