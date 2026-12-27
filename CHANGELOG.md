@@ -6,17 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 
 ### Added
 - `wdr-js-markdown-xss`: Markdown from a request or the database rendered with marked and sent without cleaning
+- `wdr-js-markdown-unsafe-links`: a Markdown renderer that escapes HTML but lets `javascript:` links through
 - `wdr-js-merge-prototype-pollution`: a request body passed to a recursive merge that follows `__proto__`
-- A [measurement of the Claude Code hook](docs/benchmarks.md#the-claude-code-hook) on 24 tasks, with scripts
+- A [measurement of the Claude Code hook](docs/benchmarks.md#the-claude-code-hook), with tasks, attacks and scripts
 
 ### Changed
 - The Claude Code hook sends Claude back once per turn. Before, it blocked until Claude Code gave up and the user got an
   empty reply. If the check still fails, it warns the user. Run `wardori hook install` again to update an installed hook
+- Open redirects in JavaScript and Python are high instead of medium, so they now fail the build. The rules know many
+  more checks: on NetBox and Healthchecks all 37 earlier findings are gone, because those addresses are checked
+- `--format agent`, the hook and the MCP server give the full advice of Wardori's own rules, not the first sentence
+- The advice for server-side request forgery explains how to connect to the address that was checked. Checking a name
+  and then requesting it leaves DNS rebinding open
 
 ### Fixed
+- JavaScript, Python and Ruby rules lost request data in `req.body && req.body.url`
+- Flask redirects are reported when a check forgets tabs: browsers read `/<tab>/host` as `//host`
 - `wdr-py-template-injection` reported templates that run in Jinja's `SandboxedEnvironment`
-- `wdr-py-sql-injection` did not recognise column names checked with `x not in A or y not in B`, or by comparing all
-  keys of an object with a list
+- SQL rules recognise names compared with a list one by one, in a loop, with `all`, `any`, `every`, `some`, `find` or
+  `filter`, and conditions with `or`
+- Path rules recognise `os.path.commonpath`, `path.relative` and `inside ? path : null`
 - JavaScript rules did not recognise `if (!allowed.includes(x)) return ...;` without braces
 - The release workflow downloads a fixed version of `mcp-publisher` and checks its checksum
 

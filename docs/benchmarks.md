@@ -65,18 +65,18 @@ tokens and the agent output about 80,000. The agent output also covers code, sec
 We gave Claude Haiku 5.5 and Sonnet 5.5 tasks that are easy to get wrong, then attacked the code before and after
 Wardori's check.
 
-| | 0.4.3, 16 tasks | 0.4.4, same 16 | 0.4.4, 8 new |
-|---|---:|---:|---:|
-| Runs | 160 | 160 | 80 |
-| First version could be attacked | 3 | 3 | 4 |
-| Final version could be attacked | 3 | 2 | 0 |
-| Runs blocked | 35 | 15 | 34 |
-| of those, false | 23 | 2 | 24 |
-| Feature broken by the agent's fix | 2 | 0 | 0 |
+| | 0.4.3, 16 tasks | 0.4.4, 8 unseen tasks |
+|---|---:|---:|
+| Runs | 160 | 80 |
+| First version could be attacked | 19 | 13 |
+| Final version could be attacked | 14 | 2 |
+| Runs blocked | 35 | 24 |
+| of those, false | 23 | 13 |
+| Feature broken by the agent's fix | 2 | 1 |
 
-In 0.4.3 the hook fixed nothing, and 26 runs ended with an empty reply because it kept blocking. In 0.4.4 it blocks once
-per turn and fixed 5 of 7. On the tasks that the rules were not tuned for, most blocks are still false; each costs the
-agent one extra round. The agents rarely wrote code that we could attack in the first place.
+In 0.4.4 the agents fixed all 11 vulnerable versions that the hook stopped; 2 were not reported. About half of the blocks
+are false, and each costs the agent one extra round. The tasks differ between the columns: on the same 80 programs, 0.4.3
+catches 3 of the 13 and has 38 false blocks.
 [Method, limits and scripts](https://github.com/Nguyenybin2015/wardori/tree/main/bench/agents).
 
 ## Reproduce
