@@ -12,6 +12,8 @@ from fastapi.responses import FileResponse, HTMLResponse
 from django.http import HttpResponse
 from django.utils.html import format_html
 from django.utils.http import url_has_allowed_host_and_scheme
+from jinja2 import Environment
+from jinja2.sandbox import ImmutableSandboxedEnvironment, SandboxedEnvironment
 from lxml import etree
 from markupsafe import escape
 from sqlalchemy import text
@@ -209,3 +211,84 @@ class SearchView(View):
         open(doc.path)
         # ok: wdr-py-ssrf
         requests.get(f"{self.base_url}/search/{q}")
+
+
+@app.get("/sorted")
+def sorted_list():
+    sort = request.args.get("sort", "id")
+    direction = request.args.get("dir", "asc").lower()
+    if sort not in COLUMNS or direction not in ("asc", "desc"):
+        abort(400)
+    # ok: wdr-py-sql-injection
+    cur.execute(f"SELECT * FROM notes ORDER BY {sort} {direction.upper()}")
+    q = request.args["q"]
+    # ruleid: wdr-py-sql-injection
+    cur.execute(f"SELECT * FROM notes WHERE q = '{q}' ORDER BY {sort}")
+
+
+@app.get("/sorted-badly")
+def sorted_badly():
+    sort = request.args.get("sort", "id")
+    direction = request.args.get("dir", "asc")
+    # Lets a bad column through when the direction is good.
+    if sort not in COLUMNS and direction not in ("asc", "desc"):
+        abort(400)
+    # ruleid: wdr-py-sql-injection
+    cur.execute(f"SELECT * FROM notes ORDER BY {sort}")
+
+
+@app.patch("/me")
+def patch_me():
+    data = request.get_json(silent=True)
+    allowed = {r["name"] for r in cur.execute("PRAGMA table_info(users)")} - PROTECTED
+    unknown = sorted(set(data) - allowed)
+    if unknown:
+        abort(400, description="unknown fields")
+    sets = ", ".join(f'"{k}" = ?' for k in data)
+    # ok: wdr-py-sql-injection
+    cur.execute(f"UPDATE users SET {sets} WHERE id = ?", (*data.values(), 1))
+    values = ", ".join(f"{k} = '{data[k]}'" for k in data)
+    # ruleid: wdr-py-sql-injection
+    cur.execute(f"UPDATE users SET {values}")
+
+
+@app.patch("/you")
+def patch_you():
+    data = request.get_json()
+    rejected = sorted(k for k in data if k not in EDITABLE)
+    if rejected:
+        return jsonify(error="unknown fields"), 400
+    sets = ", ".join(f'"{k}" = ?' for k in data)
+    # ok: wdr-py-sql-injection
+    cur.execute(f"UPDATE users SET {sets} WHERE id = ?", (*data.values(), 1))
+    pairs = ", ".join(f"{k} = '{v}'" for k, v in data.items())
+    # ruleid: wdr-py-sql-injection
+    cur.execute(f"UPDATE users SET {pairs}")
+
+
+@app.patch("/them")
+def patch_them():
+    data = request.get_json()
+    unknown = set(data) - EDITABLE
+    if unknown:
+        app.logger.warning("unknown fields")
+    sets = ", ".join(f'"{k}" = ?' for k in data)
+    # ruleid: wdr-py-sql-injection
+    cur.execute(f"UPDATE users SET {sets} WHERE id = ?", (*data.values(), 1))
+
+
+sandbox = SandboxedEnvironment(autoescape=True)
+plain = Environment(autoescape=True)
+
+
+@app.post("/mail")
+def mail():
+    source = request.json["template"]
+    # ok: wdr-py-template-injection
+    sandbox.from_string(source).render()
+    # ok: wdr-py-template-injection
+    ImmutableSandboxedEnvironment().from_string(source).render()
+    # ruleid: wdr-py-template-injection
+    plain.from_string(source).render()
+    # ruleid: wdr-py-template-injection
+    Environment().from_string(source).render()

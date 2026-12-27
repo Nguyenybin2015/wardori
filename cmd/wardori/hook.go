@@ -233,14 +233,15 @@ func verifyCommandString(base string, staged bool) string {
 const claudeHookMark = "(exit 1 -> 2 to block Claude Code)"
 
 // claudeVerifyCommandString wraps verifyCommandString for a Claude Code Stop
-// hook. Only exit code 2 blocks, and then Claude reads stderr, not stdout, so
-// the findings go there. A scan that cannot finish blocks once: Claude may be
-// unable to repair a scanner, and would be sent back forever.
+// hook. Exit code 2 sends Claude back to work with what is on stderr; exit code
+// 1 shows the start of stderr to the user. Claude is sent back once per turn:
+// it cannot clear a false positive or repair a scanner, and Claude Code would
+// repeat this until its own limit and end the turn without an answer.
 func claudeVerifyCommandString(base string) string {
-	return `input=$(cat); ` + verifyCommandString(base, false) + ` >&2; rc=$?; ` +
-		`if [ "$rc" -eq 1 ]; then echo "wardori: policy violations found, listed above ` + claudeHookMark + `" >&2; exit 2; ` +
-		`elif [ "$rc" -ne 0 ]; then echo "wardori: verification incomplete or scanner failed (exit $rc). This is not a pass." >&2; ` +
-		`if printf '%s' "$input" | grep -Eq '"stop_hook_active": *true'; then exit 1; fi; exit 2; fi`
+	return `input=$(cat); out=$(` + verifyCommandString(base, false) + ` 2>&1); rc=$?; if [ "$rc" -eq 0 ]; then exit 0; fi; ` +
+		`if [ "$rc" -eq 1 ]; then msg="policy violations found ` + claudeHookMark + `"; else msg="verification incomplete or scanner failed (exit $rc). This is not a pass"; fi; ` +
+		`if printf '%s' "$input" | grep -Eq '"stop_hook_active": *true'; then printf 'wardori: still not clean, check it yourself: %s\n%s\n' "$msg" "$out" >&2; exit 1; fi; ` +
+		`printf 'wardori: %s. Fix what is real without breaking the feature. If a finding is a false positive, leave the code and tell the user why.\n%s\n' "$msg" "$out" >&2; exit 2`
 }
 
 func installHooks(ctx context.Context, dir string, targets []string, base string, dryRun bool) ([]hookInstallResult, error) {

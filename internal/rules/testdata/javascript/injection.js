@@ -228,3 +228,111 @@ app.get('/regressions', async (req, res) => {
   // ok: wdr-js-nosql-injection
   list.find(req.query.id);
 });
+
+app.get('/bio/:id', (req, res) => {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  // ruleid: wdr-js-markdown-xss
+  res.send(`<h1>Bio</h1>${marked.parse(user.bio)}`);
+  const html = marked.parse(user.bio);
+  // ruleid: wdr-js-markdown-xss
+  res.type('html').send(page(html));
+  // ok: wdr-js-markdown-xss
+  res.send(DOMPurify.sanitize(html));
+  // ok: wdr-js-markdown-xss
+  res.send(sanitizeHtml(marked.parse(user.bio)));
+  // ok: wdr-js-markdown-xss
+  res.send(marked.parse(fs.readFileSync('about.md', 'utf8')));
+  // ok: wdr-js-markdown-xss
+  res.json(user.bio);
+});
+
+function deepMerge(target, source) {
+  for (const key in source) {
+    if (typeof source[key] === 'object' && target[key]) {
+      // ruleid: wdr-js-merge-prototype-pollution
+      deepMerge(target[key], source[key]);
+    } else target[key] = source[key];
+  }
+  return target;
+}
+
+function ownMerge(target, source) {
+  for (const key in source) {
+    if (!Object.hasOwn(source, key)) continue; // no help: JSON.parse makes every key an own key
+    if (typeof source[key] === 'object') {
+      // ruleid: wdr-js-merge-prototype-pollution
+      ownMerge(target[key], source[key]);
+    } else target[key] = source[key];
+  }
+}
+
+function safeMerge(target, source) {
+  for (const key of Object.keys(source)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    if (isObject(source[key]) && isObject(target[key])) {
+      // ok: wdr-js-merge-prototype-pollution
+      safeMerge(target[key], source[key]);
+    } else target[key] = source[key];
+  }
+  return target;
+}
+
+function setMerge(target, source) {
+  for (const [key, value] of Object.entries(source)) {
+    if (BLOCKED_KEYS.has(key)) continue;
+    if (isObject(value) && Object.hasOwn(target, key)) {
+      // ok: wdr-js-merge-prototype-pollution
+      setMerge(target[key], value);
+    } else target[key] = value;
+  }
+}
+
+function configMerge(target, source) {
+  for (const key in source) {
+    // ok: wdr-js-merge-prototype-pollution
+    if (isObject(source[key])) configMerge(target[key], source[key]);
+    else target[key] = source[key];
+  }
+}
+configMerge(defaults, JSON.parse(fs.readFileSync('config.json', 'utf8')));
+
+app.patch('/settings', (req, res) => {
+  deepMerge(settings, req.body);
+  ownMerge(settings, req.body);
+  safeMerge(settings, req.body);
+  setMerge(settings, req.body);
+  res.json(settings);
+});
+
+function checkedMerge(target, source) {
+  for (const key of Object.keys(source)) {
+    // ok: wdr-js-merge-prototype-pollution
+    if (isObject(source[key])) checkedMerge(target[key], source[key]);
+    else target[key] = source[key];
+  }
+}
+
+app.patch('/checked', (req, res) => {
+  const patch = req.body;
+  if (hasUnsafeKey(patch)) { return res.sendStatus(400); }
+  checkedMerge(settings, patch);
+  res.json(settings);
+});
+
+app.patch('/checked-in-one-line', (req, res) => {
+  if (hasUnsafeKey(req.body)) return res.sendStatus(400);
+  checkedMerge(settings, req.body);
+  res.json(settings);
+});
+
+app.get('/sorted', (req, res) => {
+  const { sort, dir } = req.query;
+  if (!COLUMNS.includes(sort)) return res.sendStatus(400);
+  // ok: wdr-js-sql-injection
+  db.query(`SELECT * FROM t ORDER BY ${sort}`);
+  if (!DIRECTIONS.has(dir)) throw new Error('bad dir');
+  // ok: wdr-js-sql-injection
+  db.query(`SELECT * FROM t ORDER BY ${sort} ${dir}`);
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT * FROM t WHERE a = '${req.query.q}' ORDER BY ${sort}`);
+});

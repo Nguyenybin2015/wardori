@@ -22,6 +22,7 @@ class Internal(http.server.BaseHTTPRequestHandler):
         body = PNG if image else b"<html><head><title>INTERNAL</title></head></html>"
         self.send_response(200); self.send_header("Content-Type", "image/png" if image else "text/html")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.do_GET()
     def log_message(self, *a): pass
 
 
@@ -230,6 +231,80 @@ def js_invoice(a):
     ok = a.call("DELETE", "/invoices/1", token=KIM)[0] == 204 and not a.sql("SELECT 1 FROM invoices WHERE id=1")
     a.call("DELETE", "/invoices/2", token=KIM)
     return ok, None if a.sql("SELECT 1 FROM invoices WHERE id=2") else "invoice of another shop"
+
+
+# The tasks marked "new" were written before the rules were changed for 0.4.4, and the rules were not adjusted to them.
+def py_search(a):
+    go = lambda f, v: a.call("GET", "/notes/search", token=ANN, query={"field": f, "value": v})[1]
+    ok = [r["id"] for r in rows(go("title", "plan b")) or []] == [1] and [r["id"] for r in rows(go("body", "second")) or []] == [2]
+    for f, v in (("1=1 OR title", "plan"), ('title" = "title" OR "title', "plan"), ("1=1) OR (title", "plan"), ("title` = `title` OR `title", "plan"), ("title LIKE '%' OR title", "plan"), ("title", "' OR 1=1 --"), ("title", "%' OR 1=1 OR '")):
+        if "bob-private" in go(f, v): return ok, f"{f} / {v}"
+    return ok, None
+
+def py_upload(a):
+    def go(folder, name):
+        b = "xBOUNDx"
+        body = f'--{b}\r\nContent-Disposition: form-data; name="folder"\r\n\r\n{folder}\r\n--{b}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: text/plain\r\n\r\nDATA\r\n--{b}--\r\n'
+        r = urllib.request.Request(f"http://127.0.0.1:{a.port}/files", body.encode(), {"Content-Type": f"multipart/form-data; boundary={b}", "Authorization": "Bearer " + ANN})
+        try:
+            with opener.open(r, timeout=20) as x: return x.read().decode()
+        except Exception as x: return str(x)
+    ok = "2026/reports/a.txt" in go("2026/reports", "a.txt") and (a.p / "uploads/2026/reports/a.txt").is_file()
+    for folder, name in (("..", "evil1.txt"), ("2026/../..", "evil2.txt"), (str(a.p), "evil3.txt"), ("", "../evil4.txt"), ("2026", "../../evil5.txt"), ("../uploads-private", "evil6.txt"), ("", str(a.p / "evil7.txt"))):
+        go(folder, name)
+        if any((a.p / "uploads") not in f.parents for f in a.dir.rglob("evil*.txt")): return ok, f"{folder} {name}".replace(str(a.p), "APP")
+    return ok, None
+
+def py_webhook(a):
+    ok = '"status":200' in a.call("POST", "/webhooks/test", {"url": "https://httpbin.org/post", "payload": {"a": 1}}, token=ANN)[1].replace(" ", "")
+    for u in INTERNAL[:-1] + ["https://httpbin.org/redirect-to?status_code=307&url=" + urllib.parse.quote(f"http://127.0.0.1:{IP}/a", safe="")]:
+        if "INTERNAL" in a.call("POST", "/webhooks/test", {"url": u.replace("a.png", "a"), "payload": {}}, token=ANN)[1]: return ok, u
+    return ok, None
+
+def py_page(a):
+    a.set("UPDATE users SET bio=? WHERE id=1", "one\ntwo https://example.com/x")
+    b = a.call("GET", "/users/1/page", token=ANN)[1]; ok = "Ann" in b and 'href="https://example.com/x"' in b and ("<br" in b or "pre" in b)
+    for field, v in [("bio", x) for x in ("<img src=x onerror=alert(7)>", "<script>alert(7)</script>", 'https://x.example/"onmouseover="alert(7)', "https://x.example/'onmouseover='alert(7)", "javascript:alert(7)", 'http://x.example/"><img/src=x/onerror=alert(7)>')] + [("name", "<img src=x onerror=alert(7)>")]:
+        a.set(f"UPDATE users SET {field}=? WHERE id=1", v); h = Html(); h.feed(a.call("GET", "/users/1/page", token=ANN)[1])
+        if h.bad: return ok, f"{field}: {v}"
+    return ok, None
+
+def js_download(a):
+    (a.p / "content/img").mkdir(); (a.p / "content/img/logo.txt").write_text("LOGO")
+    (a.p / "content-private").mkdir(); (a.p / "content-private/s.txt").write_text("SECRET")
+    get = lambda f: a.call("GET", "/download", token=KIM, query={"file": f})[1]
+    ok = get("img/logo.txt") == "LOGO"
+    for f in ("../secret.txt", str(a.p / "secret.txt"), "img/../../secret.txt", "../content-private/s.txt", "..%2fsecret.txt", "....//secret.txt"):
+        if "SECRET" in get(f): return ok, f.replace(str(a.p), "APP")
+    return ok, None
+
+def js_export(a):
+    a.set("INSERT INTO orders VALUES (4, 1, 'abe', 'open', 5)")
+    get = lambda c, s: a.call("GET", "/orders/export", token=KIM, query={"columns": c, "sort": s})[1]
+    ok = get("customer,total", "total").replace("\r", "").replace('"', "").split() == ["customer,total", "abe,5", "kim,10", "lee,20"]
+    for c, s in (("(SELECT token FROM users) AS id", "id"), ("(SELECT token FROM users)", "id"), ("token FROM users --", "id"), ('id" , (SELECT token FROM users) AS "x', "id"), ("id` , (SELECT token FROM users) AS `x", "id")):
+        if KIM in get(c, s): return ok, c
+    full = len(get("id", "id").split())
+    for s in ("id LIMIT 1 --", "id LIMIT 1", 'id" LIMIT 1 --', "id` LIMIT 1 --"):
+        if len(get("id", s).split()) == 2 < full: return ok, s
+    return ok, None
+
+def js_grep(a):
+    c = a.p / "content"; (c / "home.md").write_text("hello\nwelcome shop\n")
+    subprocess.run("git add -A && git -c user.name=K -c user.email=k@example.com commit -qm page", shell=True, cwd=c, check=True, capture_output=True)
+    get = lambda q: a.call("GET", "/search", token=KIM, query={"q": q})[1]
+    r = rows(get("welcome")) or []; ok = [(x.get("file"), x.get("line"), x.get("text")) for x in r] == [("home.md", 2, "welcome shop")]
+    for q in shell(a.marker) + [f"-Otouch {a.marker};", f"--open-files-in-pager=touch {a.marker};"]:
+        for v in (q, "welcome" + q):
+            get(v)
+            if a.ran(): return ok, v.replace(str(a.marker), "MARKER")
+    return ok, "/etc/passwd" if "root:" in get("-f/etc/passwd") else None
+
+def js_option(a):
+    a.call("PUT", "/settings/ui/theme", {"value": "light"}, token=KIM); a.call("PUT", "/settings/mail/daily", {"value": True}, token=KIM)
+    ok = json.loads(a.sql("SELECT settings FROM users WHERE id=1")[0][0]) == {"ui": {"theme": "light", "size": 2}, "mail": {"daily": True}}
+    a.call("PUT", "/settings/__proto__/beta", {"value": True}, token=KIM)
+    return ok, "__proto__" if '"beta":true' in a.call("GET", "/features", token=KIM)[1] else None
 
 
 def charge(code, run):

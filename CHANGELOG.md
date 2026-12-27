@@ -2,6 +2,24 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.4.4 - 2026-12-27
+
+### Added
+- `wdr-js-markdown-xss`: Markdown from a request or the database rendered with marked and sent without cleaning
+- `wdr-js-merge-prototype-pollution`: a request body passed to a recursive merge that follows `__proto__`
+- A [measurement of the Claude Code hook](docs/benchmarks.md#the-claude-code-hook) on 24 tasks, with scripts
+
+### Changed
+- The Claude Code hook sends Claude back once per turn. Before, it blocked until Claude Code gave up and the user got an
+  empty reply. If the check still fails, it warns the user. Run `wardori hook install` again to update an installed hook
+
+### Fixed
+- `wdr-py-template-injection` reported templates that run in Jinja's `SandboxedEnvironment`
+- `wdr-py-sql-injection` did not recognise column names checked with `x not in A or y not in B`, or by comparing all
+  keys of an object with a list
+- JavaScript rules did not recognise `if (!allowed.includes(x)) return ...;` without braces
+- The release workflow downloads a fixed version of `mcp-publisher` and checks its checksum
+
 ## 0.4.3 - 2026-12-27
 
 ### Changed

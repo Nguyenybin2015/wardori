@@ -326,7 +326,7 @@ func TestClaudeHookCommand(t *testing.T) {
 		scan, input string
 		want        int
 	}{
-		{"0", first, 0}, {"1", first, 2}, {"1", again, 2}, {"2", first, 2}, {"2", again, 1},
+		{"0", first, 0}, {"1", first, 2}, {"1", again, 1}, {"2", first, 2}, {"2", again, 1},
 	} {
 		cmd := exec.Command("sh", "-c", claudeVerifyCommandString(""))
 		cmd.Env = append(os.Environ(), "FAKE_EXIT="+c.scan)
@@ -337,7 +337,7 @@ func TestClaudeHookCommand(t *testing.T) {
 		if got := cmd.ProcessState.ExitCode(); got != c.want {
 			t.Errorf("scan exit %s, input %s: exit %d, want %d", c.scan, c.input, got, c.want)
 		}
-		if stdout.Len() > 0 || !strings.Contains(stderr.String(), "findings") {
+		if stdout.Len() > 0 || (c.want != 0 && !strings.Contains(stderr.String(), `{"findings":[]}`)) {
 			t.Errorf("findings must be on stderr: stdout %q, stderr %q", stdout.String(), stderr.String())
 		}
 	}

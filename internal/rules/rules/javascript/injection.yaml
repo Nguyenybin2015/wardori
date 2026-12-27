@@ -72,6 +72,19 @@ rules:
               - pattern-inside: |
                   if (<... !$ALLOWED.has($X) ...>) { ... throw ...; }
                   ...
+              # The braces above do not match a body without them.
+              - pattern-inside: |
+                  if (<... !$ALLOWED.includes($X) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$ALLOWED.includes($X) ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$ALLOWED.has($X) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$ALLOWED.has($X) ...>) throw ...;
+                  ...
       - patterns:
           - pattern: $DB.$ESC(...)
           - metavariable-regex: {metavariable: $ESC, regex: '^(escape|escapeId|escapeIdentifier|escapeLiteral)$'}
@@ -224,7 +237,7 @@ rules:
       owasp: "A01:2025 - Broken Access Control"
       confidence: HIGH
       severity: high
-      remediation: "Select the destination from an allow list of hosts, or keep scheme and host constant and only insert encoded path or query values. Block private address ranges after DNS resolution."
+      remediation: "Select the destination from an allow list of hosts, or keep scheme and host constant and only insert encoded path or query values. Otherwise resolve the name once, refuse private addresses, connect to that same address and repeat this for each redirect: a second lookup can give another address."
       references:
         - https://cwe.mitre.org/data/definitions/918.html
         - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
@@ -486,6 +499,117 @@ rules:
           - pattern-not: nunjucks.render(...)
           - pattern-not: Mustache.render(...)
           - focus-metavariable: $TPL
+
+
+  - id: wdr-js-markdown-xss
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Markdown from a request or the database is turned into HTML and sent without cleaning. Markdown may contain raw HTML and javascript: links, so its author can run script in the browser of everybody who opens the page."
+    metadata:
+      title: "Cross-site scripting through rendered Markdown"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Clean the HTML after rendering, for example sanitizeHtml(marked.parse(text)) or DOMPurify.sanitize(marked.parse(text)). Escaping the text before rendering does not stop javascript: links."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://marked.js.org/#usage
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - label: TEXT
+        patterns:
+          - pattern: $REQ.$FIELD
+          - metavariable-regex: {metavariable: $REQ, regex: '^((ctx|context|this)\.)?(req|request)$|^ctx$'}
+          - metavariable-regex: {metavariable: $FIELD, regex: '^(query|body|params)$'}
+      - label: TEXT
+        patterns:
+          - pattern: $CALL(...)
+          - metavariable-regex: {metavariable: $CALL, regex: '(?s)^(.*\.prepare\(.*\)\.(get|all)|.*\.(query|findOne|findUnique|findFirst|findById|findByPk|findMany|findAll))$'}
+      - label: HTML
+        requires: TEXT
+        patterns:
+          - pattern-either:
+              - pattern: marked.parse($MD)
+              - pattern: marked.parseInline($MD)
+              - pattern: marked($MD)
+          # Options such as a renderer of its own may clean the output.
+          - pattern-not-inside: |
+              marked.use(...);
+              ...
+    pattern-sanitizers:
+      - *numeric
+      - patterns:
+          - pattern: $CLEAN(...)
+          - metavariable-regex: {metavariable: $CLEAN, regex: '(?i)^([\w.]*\.)?(\w*sanitize\w*|\w*purify\w*|clean\w*|xss|filterXSS|escape\w*)$'}
+    pattern-sinks:
+      - requires: HTML
+        patterns:
+          - pattern-either:
+              - pattern: $RES.send($HTML)
+              - pattern: $RES.write($HTML, ...)
+              - pattern: $RES.end($HTML, ...)
+          - metavariable-regex: {metavariable: $RES, regex: '^(res|resp|response|reply)\b'}
+          - focus-metavariable: $HTML
+
+
+  - id: wdr-js-merge-prototype-pollution
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "A request body reaches a function that merges objects key by key and also follows __proto__. JSON such as {\"__proto__\": {\"admin\": true}} then changes Object.prototype for the whole process."
+    metadata:
+      title: "Prototype pollution through a recursive merge"
+      cwe: ["CWE-1321"]
+      owasp: "A05:2025 - Injection"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Skip the keys __proto__, constructor and prototype in the merge, or only go into keys that the target has itself, checked with Object.hasOwn(target, key)."
+      references:
+        - https://cwe.mitre.org/data/definitions/1321.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Prototype_Pollution_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      # Rejected earlier by a check such as hasUnsafeKey(body).
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK($X) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK($X) ...>) return ...;
+                  ...
+          - metavariable-regex: {metavariable: $CHECK, regex: '(?i).*(unsafe|dangerous|forbidden|pollut|proto).*'}
+    pattern-sinks:
+      - patterns:
+          - pattern: $MERGE($DST[$KEY], $FROM)
+          - pattern-either:
+              - pattern-inside: "function $MERGE($DST, $SRC) { $...BODY }"
+              - pattern-inside: "function $MERGE($DST: $T1, $SRC: $T2) { $...BODY }"
+              - pattern-inside: "function $MERGE($DST: $T1, $SRC: $T2): $T3 { $...BODY }"
+              - pattern-inside: "const $MERGE = ($DST, $SRC) => { $...BODY };"
+              - pattern-inside: "const $MERGE = ($DST: $T1, $SRC: $T2) => { $...BODY };"
+          - pattern-either:
+              - pattern-inside: "for (const $KEY in $SRC) { ... }"
+              - pattern-inside: "for (let $KEY in $SRC) { ... }"
+              - pattern-inside: "for (var $KEY in $SRC) { ... }"
+              - pattern-inside: "for (const $KEY of Object.keys($SRC)) { ... }"
+              - pattern-inside: "for (const [$KEY, $V] of Object.entries($SRC)) { ... }"
+              - pattern-inside: "Object.keys($SRC).forEach(($KEY) => { ... })"
+          # Not when the function looks at the dangerous keys or at the target's own keys. Asking the
+          # source for its own keys does not help: JSON.parse makes __proto__ an own key.
+          - metavariable-regex: {metavariable: $...BODY, regex: '(?s)^(?!.*(__proto__|\.(has|includes)\(|hasOwn(Property\.call)?\(\s*(target|dst|dest|destination|to|into|base|out|result|a)\b))'}
+          - focus-metavariable: $FROM
 
 
   - id: wdr-js-prototype-pollution

@@ -1,7 +1,7 @@
 # Benchmarks
 
 What Wardori `v0.4.3` reports on 12 open source projects, where it cuts noise and where it does not. Measured
-online on 2026-12-27. Every scan finished with no failed scanner.
+online on 2026-12-27. Every scan finished with no failed scanner. 0.4.4 reports the same code findings on all 12.
 
 **In short:** 2,388 raw findings became 768 actionable ones. Duplicates account for 598 of the difference, low
 severity or no available fix for 794, and test code for 228. Reachability removed none.
@@ -59,6 +59,25 @@ Expect something closer to the second row on your own code. Most of the first is
 `--format agent` came to 464 KB for the 12 repositories, against 7.2 MB for Wardori's own `--format json` (94% smaller).
 Full JSON is the easy comparison: with 0.4.1 on the first six repositories, a filtered Trivy table was about 81,000
 tokens and the agent output about 80,000. The agent output also covers code, secrets and infrastructure.
+
+## The Claude Code hook
+
+We gave Claude Haiku 5.5 and Sonnet 5.5 tasks that are easy to get wrong, then attacked the code before and after
+Wardori's check.
+
+| | 0.4.3, 16 tasks | 0.4.4, same 16 | 0.4.4, 8 new |
+|---|---:|---:|---:|
+| Runs | 160 | 160 | 80 |
+| First version could be attacked | 3 | 3 | 4 |
+| Final version could be attacked | 3 | 2 | 0 |
+| Runs blocked | 35 | 15 | 34 |
+| of those, false | 23 | 2 | 24 |
+| Feature broken by the agent's fix | 2 | 0 | 0 |
+
+In 0.4.3 the hook fixed nothing, and 26 runs ended with an empty reply because it kept blocking. In 0.4.4 it blocks once
+per turn and fixed 5 of 7. On the tasks that the rules were not tuned for, most blocks are still false; each costs the
+agent one extra round. The agents rarely wrote code that we could attack in the first place.
+[Method, limits and scripts](https://github.com/Nguyenybin2015/wardori/tree/main/bench/agents).
 
 ## Reproduce
 
