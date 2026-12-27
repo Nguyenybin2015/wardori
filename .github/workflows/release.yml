@@ -159,9 +159,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       - name: Install mcp-publisher
+        env:
+          VERSION: v1.8.44
+          SHA256: 960236525986bbca8621766bee374a4c10c991293656c4350490ec87633acc0d
         run: |
-          curl -sSLf "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar -xz mcp-publisher
-          chmod +x mcp-publisher
+          curl -sSLf -o mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/$VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$SHA256  mcp-publisher.tar.gz" | sha256sum -c -
+          tar -xzf mcp-publisher.tar.gz mcp-publisher
       - name: Sync server.json version and validate
         env:
           TAG: ${{ github.ref_name }}
