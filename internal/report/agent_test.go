@@ -154,3 +154,14 @@ func TestAgentFormatCoverageGapIncompleteWithFindings(t *testing.T) {
 		t.Errorf("expected active findings to remain included: %+v", got)
 	}
 }
+
+func TestAgentAdviceLength(t *testing.T) {
+	f := model.Finding{RuleID: "wdr-py-ssrf", Remediation: "First do this. Then do that."}
+	if got := agentExactFix(&f); got != "First do this. Then do that." {
+		t.Errorf("own rule: %q", got)
+	}
+	f.RuleID = "other-rule"
+	if got := agentExactFix(&f); got != "First do this." {
+		t.Errorf("other rule: %q", got)
+	}
+}

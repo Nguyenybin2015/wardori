@@ -20,7 +20,6 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: &request-data
       - patterns:
@@ -48,13 +47,39 @@ rules:
           - metavariable-regex: {metavariable: $TYPE, regex: '^(?!number|boolean)'}
           - focus-metavariable: $ARG
     pattern-sanitizers:
+      # The engine's own option for this also drops the value of a && b.
+      - &comparison
+        pattern-either:
+          - pattern: "$A === $B"
+          - pattern: "$A !== $B"
+          - pattern: "$A == $B"
+          - pattern: "$A != $B"
+          - pattern: "$A < $B"
+          - pattern: "$A > $B"
+          - pattern: "$A <= $B"
+          - pattern: "$A >= $B"
+          - pattern: "!$A"
+          - pattern: "$A in $B"
+          - pattern: "$A instanceof $B"
+          - pattern: "$A.includes(...)"
+          - pattern: "$A.startsWith(...)"
+          - pattern: "$A.endsWith(...)"
+          - pattern: "$A.test(...)"
+          - pattern: "$A.has(...)"
+          - pattern: "$A.some(...)"
+          - pattern: "$A.every(...)"
+          - pattern: "Array.isArray(...)"
       - &numeric
         patterns:
           - pattern: $FN(...)
           - metavariable-regex: {metavariable: $FN, regex: '^(parseInt|parseFloat|Number|Boolean|BigInt|Number\.parseInt|Number\.parseFloat)$'}
       - &allow-list-guard
         patterns:
-          - pattern: $X
+          - pattern-either:
+              - pattern: $X
+              # Without these a method call on a checked value counts as unchecked.
+              - pattern: $X.$M(...)
+              - pattern: $X. ... .$M(...)
           - pattern-either:
               - pattern-inside: |
                   if (<... $ALLOWED.includes($X) ...>) { ... }
@@ -91,6 +116,580 @@ rules:
       - patterns:
           - pattern: $TAGGED
           - metavariable-regex: {metavariable: $TAGGED, regex: '^(\w+\.)?(sql|SQL)`'}
+      # Every entry of a list was compared with the allowed names.
+      - patterns:
+          - pattern-either:
+              - pattern: $X
+              # Without these a method call on a checked value counts as unchecked.
+              - pattern: $X.$M(...)
+              - pattern: $X. ... .$M(...)
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $X.some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... [..., $X, ...].some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... [..., $X, ...].some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... [..., $X, ...].some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... [..., $X, ...].some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... [..., ...$X, ...].some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... [..., ...$X, ...].some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... [..., ...$X, ...].some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... [..., ...$X, ...].some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].find(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].filter(($C) => <... !$ALLOWED.includes($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.every(($C) => <... $ALLOWED.includes($C) ...>) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.every(($C) => <... $ALLOWED.includes($C) ...>) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.every(($C) => <... $ALLOWED.includes($C) ...>) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.every(($C) => <... $ALLOWED.includes($C) ...>) ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.some(($C) => <... !$ALLOWED.has($C) ...>) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.some(($C) => <... !$ALLOWED.has($C) ...>) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.some(($C) => <... !$ALLOWED.has($C) ...>) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.some(($C) => <... !$ALLOWED.has($C) ...>) ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = $X.filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... [..., $X, ...].some(($C) => <... !$ALLOWED.has($C) ...>) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... [..., $X, ...].some(($C) => <... !$ALLOWED.has($C) ...>) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... [..., $X, ...].some(($C) => <... !$ALLOWED.has($C) ...>) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... [..., $X, ...].some(($C) => <... !$ALLOWED.has($C) ...>) ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., $X, ...].filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... [..., ...$X, ...].some(($C) => <... !$ALLOWED.has($C) ...>) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... [..., ...$X, ...].some(($C) => <... !$ALLOWED.has($C) ...>) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... [..., ...$X, ...].some(($C) => <... !$ALLOWED.has($C) ...>) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... [..., ...$X, ...].some(($C) => <... !$ALLOWED.has($C) ...>) ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].find(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $BAD = [..., ...$X, ...].filter(($C) => <... !$ALLOWED.has($C) ...>);
+                  ...
+                  if (<... $BAD ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.every(($C) => <... $ALLOWED.has($C) ...>) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.every(($C) => <... $ALLOWED.has($C) ...>) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.every(($C) => <... $ALLOWED.has($C) ...>) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.every(($C) => <... $ALLOWED.has($C) ...>) ...>) throw ...;
+                  ...
+              # Checked one by one in a loop.
+              - pattern-inside: |
+                  for (const $C of $X) {
+                    ...
+                    if (<... !$ALLOWED.includes($C) ...>) return ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const $C of $X) {
+                    ...
+                    if (<... !$ALLOWED.includes($C) ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const $C of $X) {
+                    ...
+                    if (<... !$ALLOWED.includes($C) ...>) throw ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const $C of $X) {
+                    ...
+                    if (<... !$ALLOWED.includes($C) ...>) { ... throw ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const [$C, $V] of $X) {
+                    ...
+                    if (<... !$ALLOWED.includes($C) ...>) return ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const [$C, $V] of $X) {
+                    ...
+                    if (<... !$ALLOWED.includes($C) ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const [$C, $V] of $X) {
+                    ...
+                    if (<... !$ALLOWED.includes($C) ...>) throw ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const [$C, $V] of $X) {
+                    ...
+                    if (<... !$ALLOWED.includes($C) ...>) { ... throw ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const $C of $X) {
+                    ...
+                    if (<... !$ALLOWED.has($C) ...>) return ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const $C of $X) {
+                    ...
+                    if (<... !$ALLOWED.has($C) ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const $C of $X) {
+                    ...
+                    if (<... !$ALLOWED.has($C) ...>) throw ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const $C of $X) {
+                    ...
+                    if (<... !$ALLOWED.has($C) ...>) { ... throw ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const [$C, $V] of $X) {
+                    ...
+                    if (<... !$ALLOWED.has($C) ...>) return ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const [$C, $V] of $X) {
+                    ...
+                    if (<... !$ALLOWED.has($C) ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const [$C, $V] of $X) {
+                    ...
+                    if (<... !$ALLOWED.has($C) ...>) throw ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  for (const [$C, $V] of $X) {
+                    ...
+                    if (<... !$ALLOWED.has($C) ...>) { ... throw ...; }
+                    ...
+                  }
+                  ...
+              # An optional list, checked in the branch that reads it.
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    if (<... !$X.every(($C) => <... $ALLOWED.includes($C) ...>) ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    if (<... !$X.every(($C) => <... $ALLOWED.includes($C) ...>) ...>) return ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    if (<... $X.some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    if (<... $X.some(($C) => <... !$ALLOWED.includes($C) ...>) ...>) return ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    const $BAD = $X.find(($C) => <... !$ALLOWED.includes($C) ...>);
+                    ...
+                    if (<... $BAD ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    const $BAD = $X.find(($C) => <... !$ALLOWED.includes($C) ...>);
+                    ...
+                    if (<... $BAD ...>) return ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    if (<... !$X.every(($C) => <... $ALLOWED.has($C) ...>) ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    if (<... !$X.every(($C) => <... $ALLOWED.has($C) ...>) ...>) return ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    if (<... $X.some(($C) => <... !$ALLOWED.has($C) ...>) ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    if (<... $X.some(($C) => <... !$ALLOWED.has($C) ...>) ...>) return ...;
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    const $BAD = $X.find(($C) => <... !$ALLOWED.has($C) ...>);
+                    ...
+                    if (<... $BAD ...>) { ... return ...; }
+                    ...
+                  }
+                  ...
+              - pattern-inside: |
+                  if ($GIVEN) {
+                    ...
+                    $X = $GIVENVALUE;
+                    ...
+                    const $BAD = $X.find(($C) => <... !$ALLOWED.has($C) ...>);
+                    ...
+                    if (<... $BAD ...>) return ...;
+                    ...
+                  }
+                  ...
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -139,11 +738,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       # A record found by a request value is not itself request data.
       - &lookup
@@ -193,11 +792,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - pattern: path.basename(...)
@@ -212,6 +811,39 @@ rules:
                   ...
               - pattern-inside: |
                   if (<... !$X.startsWith(...) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.startsWith(...) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.startsWith(...) ...>) throw ...;
+                  ...
+      - patterns:
+          - pattern: $X
+          - pattern-inside: '<... $X.startsWith(...) ...> ? $X : $OTHER'
+      # const rel = path.relative(root, file), then a look at the start of rel.
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  const $REL = path.relative($ROOT, $X);
+                  ...
+                  if (<... $REL ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  const $REL = path.relative($ROOT, $X);
+                  ...
+                  if (<... $REL ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  const $REL = path.relative($ROOT, $X);
+                  ...
+                  if (<... $REL ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  const $REL = path.relative($ROOT, $X);
+                  ...
+                  if (<... $REL ...>) throw ...;
                   ...
     pattern-sinks:
       - patterns:
@@ -237,7 +869,7 @@ rules:
       owasp: "A01:2025 - Broken Access Control"
       confidence: HIGH
       severity: high
-      remediation: "Select the destination from an allow list of hosts, or keep scheme and host constant and only insert encoded path or query values. Otherwise resolve the name once, refuse private addresses, connect to that same address and repeat this for each redirect: a second lookup can give another address."
+      remediation: "If users may give any link, checking its address and then calling fetch(url) is not enough: fetch looks the name up again and can get another address (DNS rebinding). Connect to the address that was checked: use node:http or node:https with a lookup option, (host, options, callback), that calls dns.lookup with all: true, refuses the name unless every address is public, and passes the checked address to callback, as a list when options.all is set. Node does not call lookup when the host is an IP address, so also check url.hostname yourself, without the brackets of IPv6. Do the same for each redirect. If only some hosts are needed, use an allow list of hosts instead."
       references:
         - https://cwe.mitre.org/data/definitions/918.html
         - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
@@ -246,11 +878,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - &constant-host
@@ -271,6 +903,10 @@ rules:
                   - pattern: $CLIENT.$VERB($URL, ...)
                   - metavariable-regex: {metavariable: $CLIENT, regex: '^(axios|got|needle|superagent|http|https|undici|ky|nodeFetch)$'}
                   - metavariable-regex: {metavariable: $VERB, regex: '^(get|post|put|patch|delete|head|request|stream|fetch)$'}
+          # Connects through code of its own, which can hold on to the address that was checked.
+          - pattern-not: "$ANY($URL, {..., dispatcher: $D, ...}, ...)"
+          - pattern-not: "$ANY.$M($URL, {..., lookup: $D, ...}, ...)"
+          - pattern-not: "$ANY.$M($URL, {..., agent: $D, ...}, ...)"
           - focus-metavariable: $URL
 
 
@@ -293,11 +929,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - &html-escape
@@ -324,15 +960,15 @@ rules:
 
   - id: wdr-js-open-redirect
     languages: [javascript, typescript]
-    severity: WARNING
+    severity: ERROR
     message: "Request data decides where the browser is redirected. Attackers use the trusted domain in phishing links and to steal OAuth codes."
     metadata:
       title: "Open redirect"
       cwe: ["CWE-601"]
       owasp: "A01:2025 - Broken Access Control"
       confidence: HIGH
-      severity: medium
-      remediation: "Redirect only to paths taken from an allow list, or prefix the value with a constant host and path."
+      severity: high
+      remediation: "Accept only a path on this site: it starts with one slash, not two, and has no backslash, because browsers read a backslash as a slash. Or take the path from an allow list, or put a constant host and path before the value."
       references:
         - https://cwe.mitre.org/data/definitions/601.html
         - https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
@@ -341,11 +977,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - *constant-host
@@ -353,6 +989,229 @@ rules:
           - pattern: $URL
           - metavariable-regex: {metavariable: $URL, regex: '^[`"'']/[^/\\$`"'']'}
       - pattern: encodeURIComponent(...)
+      # const safe = /^\/(?![\/\\])/.test(next), then safe ? next : "/".
+      - patterns:
+          - pattern: $X
+          - pattern-inside: |
+              const $OK = <... $RE.test($X) ...>;
+              ...
+          - pattern-inside: "$OK ? $X : $OTHER"
+          - metavariable-regex: {metavariable: $RE, regex: '^/\^\\/.*\[\\?/\\\\\]|^/\^\\/.*\[\\\\\\?/\]'}
+      # A check with a regular expression named for it.
+      - patterns:
+          - pattern: $X
+          - pattern-inside: "<... $RE.test($X) ...> ? $X : $OTHER"
+          - metavariable-regex: {metavariable: $RE, regex: '^(SAFE|LOCAL|SAME|RELATIVE|INTERNAL|safe|local|same|relative|internal)_?\w*$'}
+      # A check in a function named for it.
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK($X, ...) ...>) { ... }
+              - pattern-inside: "if (<... $CHECK($X, ...) ...>) return ...;"
+              - pattern-inside: "$CHECK($X, ...) ? $X : $OTHER"
+              - pattern-inside: |
+                  if (!$CHECK($X, ...)) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (!$CHECK($X, ...)) return ...;
+                  ...
+              - pattern-inside: |
+                  if (!$CHECK($X, ...)) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (!$CHECK($X, ...)) throw ...;
+                  ...
+          - metavariable-regex: {metavariable: $CHECK, regex: '^(.*\.)?(is|allow)(Safe|Allowed|Valid|Local|Relative|Internal)?\w*(Url|URL|Redirect|Next|Target)$'}
+      # Only a path on this site: starts with one slash, and has no backslash, which browsers read as a
+      # slash. Three conditions, so that it does not matter how the code spreads them over its checks.
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... !$X.startsWith("/") ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.startsWith("/") ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.startsWith("/") ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.startsWith("/") ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.startsWith("/") ...>) $X = ...;
+                  ...
+              - pattern-inside: |
+                  if (<... !$X.startsWith("/") ...>) { ... $X = ...; }
+                  ...
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $X.startsWith("//") ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("//") ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("//") ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("//") ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("//") ...>) $X = ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("//") ...>) { ... $X = ...; }
+                  ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) return ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) { ... return ...; }
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) throw ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) { ... throw ...; }
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) $X = ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) { ... $X = ...; }
+                          ...
+                  - metavariable-regex: {metavariable: $RE, regex: '^/\^\\/\[.*\\?/.*\].*'}
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $X.includes("\\") ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.includes("\\") ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.includes("\\") ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.includes("\\") ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.includes("\\") ...>) $X = ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.includes("\\") ...>) { ... $X = ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("/\\") ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("/\\") ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("/\\") ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("/\\") ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("/\\") ...>) $X = ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $X.startsWith("/\\") ...>) { ... $X = ...; }
+                  ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) return ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) { ... return ...; }
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) throw ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) { ... throw ...; }
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) $X = ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... $RE.test($X) ...>) { ... $X = ...; }
+                          ...
+                  - metavariable-regex: {metavariable: $RE, regex: '^/.*\\\\.*/\w*$'}
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... !$RE.test($X) ...>) return ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... !$RE.test($X) ...>) { ... return ...; }
+                          ...
+                      - pattern-inside: |
+                          if (<... !$RE.test($X) ...>) throw ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... !$RE.test($X) ...>) { ... throw ...; }
+                          ...
+                      - pattern-inside: |
+                          if (<... !$RE.test($X) ...>) $X = ...;
+                          ...
+                      - pattern-inside: |
+                          if (<... !$RE.test($X) ...>) { ... $X = ...; }
+                          ...
+                  - metavariable-regex: {metavariable: $RE, regex: '^/\^\\/.*\[\\?/\\\\\]|^/\^\\/.*\[\\\\\\?/\]'}
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: 'if (<... $X.startsWith("/") ...>) return $X;'
+              - pattern-inside: 'if (<... $X.startsWith("/") ...>) { ... }'
+              - pattern-inside: '<... $X.startsWith("/") ...> ? $X : $OTHER'
+          - pattern-either:
+              - pattern-inside: 'if (<... !$X.startsWith("//") ...>) return $X;'
+              - pattern-inside: 'if (<... !$X.startsWith("//") ...>) { ... }'
+              - pattern-inside: '<... !$X.startsWith("//") ...> ? $X : $OTHER'
+          - pattern-either:
+              - pattern-inside: 'if (<... !$X.includes("\\") ...>) return $X;'
+              - pattern-inside: 'if (<... !$X.includes("\\") ...>) { ... }'
+              - pattern-inside: '<... !$X.includes("\\") ...> ? $X : $OTHER'
+              - pattern-inside: 'if (<... !$X.startsWith("/\\") ...>) return $X;'
+              - pattern-inside: 'if (<... !$X.startsWith("/\\") ...>) { ... }'
+              - pattern-inside: '<... !$X.startsWith("/\\") ...> ? $X : $OTHER'
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: 'if (<... $RE.test($X) ...>) return $X;'
+              - pattern-inside: 'if (<... $RE.test($X) ...>) { ... }'
+              - pattern-inside: '<... $RE.test($X) ...> ? $X : $OTHER'
+          - metavariable-regex: {metavariable: $RE, regex: '^/\^\\/.*\[\\?/\\\\\]|^/\^\\/.*\[\\\\\\?/\]'}
+      - patterns:
+          - pattern-either:
+              - pattern: $X
+              - pattern: $U.pathname
+          - pattern-inside: |
+              const $U = new URL($X, ...);
+              ...
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $U.origin !== $BASE ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $U.origin !== $BASE ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $U.origin !== $BASE ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $U.origin !== $BASE ...>) throw ...;
+                  ...
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -383,11 +1242,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - pattern: JSON.stringify(...)
@@ -423,7 +1282,6 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources:
       - patterns:
@@ -432,6 +1290,7 @@ rules:
           - metavariable-regex: {metavariable: $FIELD, regex: '^(query|body)$'}
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - patterns:
@@ -484,11 +1343,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
     pattern-sinks:
@@ -511,7 +1370,7 @@ rules:
       owasp: "A05:2025 - Injection"
       confidence: MEDIUM
       severity: high
-      remediation: "Clean the HTML after rendering, for example sanitizeHtml(marked.parse(text)) or DOMPurify.sanitize(marked.parse(text)). Escaping the text before rendering does not stop javascript: links."
+      remediation: "Clean the HTML after rendering, for example sanitizeHtml(marked.parse(text)). Without such a library: escape raw HTML in renderer.html, and in renderer.link and renderer.image keep only addresses that match /^(https?:|mailto:|\\/(?!\\/)|#)/i. Looking for javascript: is not enough, because it can be written with HTML entities."
       references:
         - https://cwe.mitre.org/data/definitions/79.html
         - https://marked.js.org/#usage
@@ -520,7 +1379,6 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources:
       - label: TEXT
@@ -545,6 +1403,7 @@ rules:
               ...
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - patterns:
           - pattern: $CLEAN(...)
           - metavariable-regex: {metavariable: $CLEAN, regex: '(?i)^([\w.]*\.)?(\w*sanitize\w*|\w*purify\w*|clean\w*|xss|filterXSS|escape\w*)$'}
@@ -557,6 +1416,40 @@ rules:
               - pattern: $RES.end($HTML, ...)
           - metavariable-regex: {metavariable: $RES, regex: '^(res|resp|response|reply)\b'}
           - focus-metavariable: $HTML
+
+
+  - id: wdr-js-markdown-unsafe-links
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "This Markdown renderer escapes raw HTML, so its input is not trusted, but links can still run script. [x](javascript:...) needs no HTML, and java&#115;cript: gets past a check that looks for a scheme."
+    metadata:
+      title: "Markdown renderer that lets javascript: links through"
+      cwe: ["CWE-79"]
+      owasp: "A05:2025 - Injection"
+      confidence: MEDIUM
+      severity: high
+      remediation: "In renderer.link and renderer.image, or in walkTokens, keep only addresses that match /^(https?:|mailto:|\\/(?!\\/)|#)/i and drop all others, or clean the finished HTML with sanitize-html or DOMPurify."
+      references:
+        - https://cwe.mitre.org/data/definitions/79.html
+        - https://marked.js.org/using_pro#renderer
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: "new Marked($OPTIONS)"
+              - metavariable-regex: {metavariable: $OPTIONS, regex: '(?s)^\{(?=.*\bhtml\b)(?!.*\b(link|walkTokens|hooks)\b)'}
+          - patterns:
+              - pattern: "marked.use($OPTIONS)"
+              - metavariable-regex: {metavariable: $OPTIONS, regex: '(?s)^\{(?=.*\bhtml\b)(?!.*\b(link|walkTokens|hooks)\b)'}
+          # Reads a scheme from the address instead of asking for a known start.
+          # Refuses the schemes it knows: a tab inside the word gets past that, and browsers drop it.
+          - patterns:
+              - pattern-either:
+                  - pattern: "new Marked($OPTIONS)"
+                  - pattern: "marked.use($OPTIONS)"
+              - metavariable-regex: {metavariable: $OPTIONS, regex: '(?s)^\{(?=.*\bhtml\b)(?=.*/[^/\n]*\bjavascript\b[^/\n]*:[^/\n]*/i?\.test\()(?!.*[Ss]anitiz)'}
+          - patterns:
+              - pattern: "new Marked($OPTIONS)"
+              - metavariable-regex: {metavariable: $OPTIONS, regex: '(?s)^\{(?=.*\bwalkTokens\b)(?=.*\[a-z\]\[[^\]]*\]\*\)?:)(?!.*[Ss]anitiz)'}
 
 
   - id: wdr-js-merge-prototype-pollution
@@ -633,6 +1526,7 @@ rules:
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - patterns:
@@ -640,6 +1534,51 @@ rules:
           - pattern-inside: |
               if (<... $X === "__proto__" ...>) { ... return ...; }
               ...
+      # A list of refused keys, or a helper such as isUnsafeKey(key).
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $SET.has($X) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $SET.has($X) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $SET.has($X) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $SET.has($X) ...>) throw ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $SET.includes($X) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $SET.includes($X) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $SET.includes($X) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $SET.includes($X) ...>) throw ...;
+                  ...
+          - metavariable-regex: {metavariable: $SET, regex: '(?i).*(unsafe|danger|forbid|ban|block|den[iy]|bad|illegal|reserved|refused|proto|pollut).*'}
+      - patterns:
+          - pattern: $X
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK($X) ...>) { ... return ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK($X) ...>) return ...;
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK($X) ...>) { ... throw ...; }
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK($X) ...>) throw ...;
+                  ...
+          - metavariable-regex: {metavariable: $CHECK, regex: '(?i).*(unsafe|danger|forbidden|pollut|proto).*'}
     pattern-sinks:
       - patterns:
           - pattern: $OBJ[$KEY][$KEY2] = $VALUE
@@ -672,7 +1611,6 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sinks:
@@ -706,7 +1644,6 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources:
       - patterns:
@@ -757,7 +1694,6 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sinks:

@@ -19,7 +19,6 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: &request-data
       - pattern: params
@@ -33,6 +32,24 @@ rules:
       - pattern: request.original_url
       - pattern: request.fullpath
     pattern-sanitizers:
+      # The engine's own option for this also drops the value of a && b.
+      - &comparison
+        pattern-either:
+          - pattern: "$A == $B"
+          - pattern: "$A != $B"
+          - pattern: "$A < $B"
+          - pattern: "$A > $B"
+          - pattern: "$A <= $B"
+          - pattern: "$A >= $B"
+          - pattern: "!$A"
+          - pattern: "$A.nil?"
+          - pattern: "$A.blank?"
+          - pattern: "$A.present?"
+          - pattern: "$A.empty?"
+          - pattern: "$A.include?(...)"
+          - pattern: "$A.match?(...)"
+          - pattern: "$A.start_with?(...)"
+          - pattern: "$A.end_with?(...)"
       - &numeric
         pattern-either:
           - pattern: $X.to_i
@@ -101,11 +118,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       # A record found by a request value is not itself request data.
       - &lookup
@@ -151,11 +168,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - pattern: File.basename(...)
@@ -208,11 +225,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - &constant-host
@@ -253,11 +270,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - patterns:
@@ -294,7 +311,6 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources:
       - pattern: params
@@ -302,6 +318,7 @@ rules:
       - pattern: request.referer
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
       - *constant-host
@@ -340,7 +357,6 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sinks:
@@ -374,11 +390,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
     pattern-sinks:
@@ -414,11 +430,11 @@ rules:
       interfile: true
       taint_intrafile: true
       taint_assume_safe_indexes: true
-      taint_assume_safe_booleans: true
       taint_assume_safe_numbers: true
     pattern-sources: *request-data
     pattern-sanitizers:
       - *numeric
+      - *comparison
       - *allow-list-guard
       - *lookup
     pattern-sinks:

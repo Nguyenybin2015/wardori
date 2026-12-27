@@ -9,7 +9,7 @@ import httpx
 from flask import Flask, request, make_response, redirect, render_template_string, send_file, url_for
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseRedirect
 from django.utils.html import format_html
 from django.utils.http import url_has_allowed_host_and_scheme
 from jinja2 import Environment
@@ -292,3 +292,200 @@ def mail():
     plain.from_string(source).render()
     # ruleid: wdr-py-template-injection
     Environment().from_string(source).render()
+
+
+@app.patch("/listed")
+def patch_listed():
+    data = request.get_json()
+    bad = [k for k in data if k not in EDITABLE]
+    if bad:
+        abort(400)
+    cols = list(data)
+    sets = ", ".join(f'"{c}" = ?' for c in cols)
+    # ok: wdr-py-sql-injection
+    cur.execute(f"UPDATE users SET {sets} WHERE id = ?", [data[c] for c in cols])
+
+
+@app.post("/upload")
+def upload():
+    folder = os.path.realpath(os.path.join(ROOT, request.form["folder"]))
+    # ruleid: wdr-py-path-traversal
+    os.listdir(folder)
+    if os.path.commonpath([ROOT, folder]) != ROOT:
+        abort(400)
+    # ok: wdr-py-path-traversal
+    os.listdir(folder)
+    name = request.form["name"]
+    # ruleid: wdr-py-path-traversal
+    open(os.path.join(folder, name))
+    if name in (".", "..") or "/" in name:
+        return jsonify(error="bad name"), 400
+    # ok: wdr-py-path-traversal
+    open(os.path.join(folder, name))
+    other = request.form["other"]
+    if not _plain_name(other):
+        abort(400)
+    # ok: wdr-py-path-traversal
+    open(os.path.join(folder, other))
+    third = request.form["third"]
+    if not has_permission(third):
+        abort(400)
+    # ruleid: wdr-py-path-traversal
+    open(os.path.join(folder, third))
+
+
+def local_path(target):
+    if not target.startswith("/") or target.startswith("//") or "\\" in target or not target.isprintable():
+        return "/"
+    return target
+
+
+@app.route("/back")
+def back():
+    # ok: wdr-py-open-redirect
+    a = redirect(local_path(request.args.get("next", "/")))
+    target = request.args.get("next", "/")
+    # Browsers read /\evil.example as //evil.example.
+    if not target.startswith("/") or target.startswith("//"):
+        target = "/"
+    # ruleid: wdr-py-open-redirect
+    b = redirect(target)
+    target = request.args.get("next", "/")
+    if not target.startswith("/") or target.startswith("//") or "\\" in target or not target.isprintable():
+        target = "/"
+    # ok: wdr-py-open-redirect
+    return redirect(target)
+
+
+@app.route("/fetch")
+def fetch():
+    session = requests.Session()
+    session.mount("https://", PinnedAdapter())
+    # ok: wdr-py-ssrf
+    session.get(request.args["url"])
+    plain_session = requests.Session()
+    # ruleid: wdr-py-ssrf
+    plain_session.get(request.args["url"])
+
+
+@app.route("/helper-check")
+def helper_check():
+    target = request.args.get("next")
+    if target and _allow_redirect(target):
+        # ok: wdr-py-open-redirect
+        return redirect(target)
+    if target and safe_for_redirect(target):
+        # ok: wdr-py-open-redirect
+        return redirect(target)
+    if target and log_redirect(target):
+        # ruleid: wdr-py-open-redirect
+        return redirect(target)
+    url = url_for("home")
+    url += request.args.get("query")
+    # ok: wdr-py-open-redirect
+    a = redirect(url)
+    url = request.args.get("base")
+    url += "?page=1"
+    # ruleid: wdr-py-open-redirect
+    return redirect(url)
+
+
+def helper_check_else(request):
+    target = request.GET.get("next")
+    if target and safe_for_redirect(target):
+        log(target)
+    else:
+        target = "/"
+    # ok: wdr-py-open-redirect
+    a = HttpResponseRedirect(target)
+    # ok: wdr-py-open-redirect
+    b = HttpResponseRedirect(request.get_full_path())
+    # ok: wdr-py-open-redirect
+    c = HttpResponseRedirect(Page.objects.get(pk=request.GET["id"]).get_absolute_url())
+    again = request.path
+    again += "?" + request.GET["query"]
+    # ok: wdr-py-open-redirect
+    d = HttpResponseRedirect(again)
+    # ruleid: wdr-py-open-redirect
+    return HttpResponseRedirect(request.GET["next"])
+
+
+def two_checks(value):
+    if not value or any(ord(c) < 32 or c == "\\" for c in value):
+        return "/"
+    parts = urlsplit(value)
+    if parts.netloc or not value.startswith("/") or value.startswith("//"):
+        return "/"
+    return value
+
+
+def forgets_tabs(value):
+    if not value.startswith("/") or value.startswith("//") or "\\" in value:
+        return "/"
+    return value
+
+
+@app.route("/two-checks")
+def go_two_checks():
+    # ok: wdr-py-open-redirect
+    a = redirect(two_checks(request.args.get("next")))
+    # Browsers drop the tab in /<tab>/evil.example.
+    # ruleid: wdr-py-open-redirect
+    return redirect(forgets_tabs(request.args.get("next")))
+
+
+@app.route("/maybe-json", methods=["POST"])
+def maybe_json():
+    url = request.json and request.json["url"]
+    # ruleid: wdr-py-ssrf
+    requests.get(url)
+    same = request.json["url"] == "x"
+    # ok: wdr-py-ssrf
+    return requests.get(same)
+
+
+def looks_at_host(value):
+    if not value.startswith("/") or value.startswith(("//", "/\\")):
+        return "/"
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc:
+        return "/"
+    return value
+
+
+@app.route("/looks-at-host")
+def go_looks_at_host():
+    # ok: wdr-py-open-redirect
+    return redirect(looks_at_host(request.args.get("next")))
+
+
+@app.route("/lists", methods=["POST"])
+def lists():
+    data = request.get_json()
+    a = data.get("a")
+    if not isinstance(a, list) or not all(isinstance(c, str) and c in COLUMNS for c in a):
+        abort(400, "unknown column")
+    # ok: wdr-py-sql-injection
+    db.execute("SELECT %s FROM t" % ", ".join(a))
+    b = data.get("b")
+    if any(c not in COLUMNS for c in b):
+        return "unknown column", 400
+    # ok: wdr-py-sql-injection
+    db.execute(f"SELECT {', '.join(dict.fromkeys(b))} FROM t")
+    c = data.get("c")
+    if not all(isinstance(x, str) for x in c):
+        abort(400)
+    # ruleid: wdr-py-sql-injection
+    db.execute("SELECT %s FROM t" % ", ".join(c))
+
+
+@app.route("/archive")
+def archive():
+    root = os.path.realpath("uploads")
+    target = os.path.realpath(os.path.join(root, request.args["folder"]))
+    # ruleid: wdr-py-path-traversal
+    open(target)
+    if target == root or os.path.commonpath([root, target]) != root:
+        abort(400)
+    # ok: wdr-py-path-traversal
+    return open(target)

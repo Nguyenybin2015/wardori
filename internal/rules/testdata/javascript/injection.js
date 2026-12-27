@@ -336,3 +336,236 @@ app.get('/sorted', (req, res) => {
   // ruleid: wdr-js-sql-injection
   db.query(`SELECT * FROM t WHERE a = '${req.query.q}' ORDER BY ${sort}`);
 });
+
+function safeNext(next) {
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/';
+  return next;
+}
+
+function regexNext(next) {
+  if (typeof next !== 'string' || !/^\/(?![/\\])/.test(next)) return '/';
+  return next;
+}
+
+// Browsers read /\evil.example as //evil.example.
+function weakNext(next) {
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//')) return '/';
+  return next;
+}
+
+app.post('/login', (req, res) => {
+  // ok: wdr-js-open-redirect
+  res.redirect(303, safeNext(req.body.next));
+  // ok: wdr-js-open-redirect
+  res.redirect(303, regexNext(req.body.next));
+  // ruleid: wdr-js-open-redirect
+  res.redirect(303, weakNext(req.body.next));
+  const { next } = req.body;
+  if (next.startsWith('/') && !next.startsWith('//') && !next.includes('\\')) {
+    // ok: wdr-js-open-redirect
+    return res.redirect(next);
+  }
+  // ruleid: wdr-js-open-redirect
+  res.redirect(next);
+});
+
+app.get('/export', (req, res) => {
+  const { sort } = req.query;
+  const columns = req.query.columns.split(',');
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT ${columns.join(', ')} FROM t`);
+  const unknown = [...columns, sort].find((c) => !COLUMNS.includes(c));
+  // Known gap: a query placed here, after the search but before the check, is not reported.
+  if (unknown !== undefined) return res.status(400).json({ error: `unknown column ${unknown}` });
+  // ok: wdr-js-sql-injection
+  db.query(`SELECT ${columns.join(', ')} FROM t ORDER BY ${sort}`);
+  const more = req.query.more.split(',');
+  if (!more.every((c) => COLUMNS.includes(c))) return res.sendStatus(400);
+  // ok: wdr-js-sql-injection
+  db.query(`SELECT ${more.join(', ')} FROM t`);
+  const some = req.query.some.split(',');
+  if (!some.some((c) => COLUMNS.includes(c))) return res.sendStatus(400);
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT ${some.join(', ')} FROM t`);
+});
+
+app.get('/optional-list', (req, res) => {
+  let cols = COLUMNS;
+  if (req.query.cols !== undefined) {
+    cols = req.query.cols.split(',');
+    // Known gap: a query placed here, before the check, is not reported.
+    if (cols.length === 0 || !cols.every((c) => COLUMNS.includes(c))) {
+      return res.sendStatus(400);
+    }
+  }
+  // ok: wdr-js-sql-injection
+  db.query(`SELECT ${cols.map(quote).join(', ')} FROM t`);
+});
+
+app.get('/optional-list-unchecked', (req, res) => {
+  let cols = COLUMNS;
+  if (req.query.cols !== undefined) {
+    cols = req.query.cols.split(',');
+    if (cols.length === 0) return res.sendStatus(400);
+  }
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT ${cols.join(', ')} FROM t`);
+});
+
+app.get('/one-line', (req, res) => {
+  const file = path.resolve(ROOT, req.query.file);
+  if (!file.startsWith(ROOT + path.sep)) return res.sendStatus(400);
+  // ok: wdr-js-path-traversal
+  res.download(file);
+});
+
+app.put('/settings/:section/:key', (req, res) => {
+  const { section, key } = req.params;
+  if (ALLOWED_LATER.has(section)) return res.sendStatus(204);
+  // ruleid: wdr-js-prototype-pollution
+  settings[section][key] = req.body.value;
+  if (UNSAFE_KEYS.has(section) || UNSAFE_KEYS.has(key)) return res.sendStatus(400);
+  // ok: wdr-js-prototype-pollution
+  settings[section][key] = req.body.value;
+});
+
+app.get('/pinned', async (req, res) => {
+  // ok: wdr-js-ssrf
+  await fetch(req.query.url, { dispatcher: pinned });
+  // ruleid: wdr-js-ssrf
+  await fetch(req.query.url, { redirect: 'manual' });
+});
+
+// ruleid: wdr-js-markdown-unsafe-links
+const forgetsLinks = new Marked({ renderer: { html: ({ text }) => escapeHtml(text) } });
+// ruleid: wdr-js-markdown-unsafe-links
+const readsScheme = new Marked({
+  renderer: { html: (token) => escapeHtml(token.text) },
+  walkTokens(token) {
+    const scheme = (token.href || '').match(/^([a-z][a-z0-9+.-]*):/i);
+    if (scheme && !['http', 'https'].includes(scheme[1])) token.href = '#';
+  },
+});
+// ok: wdr-js-markdown-unsafe-links
+const checksStart = new Marked({
+  renderer: { html: (token) => escapeHtml(token.text) },
+  walkTokens(token) {
+    if (token.href && !/^(https?:|mailto:|\/(?!\/)|#)/i.test(token.href)) token.href = '#';
+  },
+});
+// ok: wdr-js-markdown-unsafe-links
+const trusted = new Marked({ gfm: true });
+
+app.get('/helper-check', (req, res) => {
+  const next = req.query.next;
+  if (next && isSafeRedirect(next)) {
+    // ok: wdr-js-open-redirect
+    return res.redirect(next);
+  }
+  if (logVisit(next)) {
+    // ruleid: wdr-js-open-redirect
+    return res.redirect(next);
+  }
+  if (!isLocalUrl(next)) return res.redirect('/');
+  // ok: wdr-js-open-redirect
+  res.redirect(next);
+});
+
+app.post('/maybe-body', async (req, res) => {
+  const raw = req.body && req.body.url;
+  if (typeof raw !== 'string') return res.sendStatus(400);
+  // ruleid: wdr-js-ssrf
+  await fetch(new URL(raw));
+  const same = req.body.url === 'x';
+  // ok: wdr-js-ssrf
+  await fetch(same);
+});
+
+function safeBack(back) {
+  if (typeof back !== 'string' || !back.startsWith('/')) return '/';
+  if (back.startsWith('//') || back.includes('\\')) return '/';
+  return back;
+}
+function forgetsBackslash(back) {
+  if (typeof back !== 'string' || !back.startsWith('/')) return '/';
+  if (back.startsWith('//')) return '/';
+  return back;
+}
+app.get('/two-checks', (req, res) => {
+  // ok: wdr-js-open-redirect
+  if (req.query.a) return res.redirect(303, safeBack(req.query.next));
+  // ok: wdr-js-open-redirect
+  if (req.query.b) return res.redirect(typeof req.query.next === 'string' && SAFE_BACK.test(req.query.next) ? req.query.next : '/');
+  // ruleid: wdr-js-open-redirect
+  res.redirect(forgetsBackslash(req.query.next));
+});
+
+// ruleid: wdr-js-markdown-unsafe-links
+const refusesKnownSchemes = new Marked({
+  renderer: {
+    html: ({ text }) => escapeHtml(text),
+    link({ href, text }) {
+      if (/^\s*(javascript|vbscript|data):/i.test(href)) return text;
+      return `<a href="${escapeHtml(href)}">${text}</a>`;
+    },
+  },
+});
+
+function safeNext(next) {
+  if (typeof next !== 'string' || !next.startsWith('/') || /^\/[\/\\]/.test(next)) return '/';
+  return next;
+}
+app.get('/regex-check', (req, res) => {
+  // ok: wdr-js-open-redirect
+  res.redirect(303, safeNext(req.query.next));
+});
+
+app.patch('/row', (req, res) => {
+  const keys = Object.keys(req.body);
+  const bad = keys.filter((k) => !COLUMNS.has(k) || READ_ONLY.has(k));
+  if (bad.length) return res.sendStatus(400);
+  // ok: wdr-js-sql-injection
+  db.query(`UPDATE t SET ${keys.map((k) => `${k} = ?`).join(', ')}`);
+  const entries = Object.entries(req.body.more);
+  for (const [name, value] of entries) {
+    if (!COLUMNS.includes(name) || READ_ONLY.has(name)) {
+      return res.status(400).json({ error: name });
+    }
+  }
+  // ok: wdr-js-sql-injection
+  db.query(`UPDATE t SET ${entries.map(([name]) => `${name} = ?`).join(', ')}`);
+  const other = Object.keys(req.body.other);
+  for (const name of other) {
+    if (name.length > 20) return res.sendStatus(400);
+  }
+  // ruleid: wdr-js-sql-injection
+  db.query(`UPDATE t SET ${other.map((k) => `${k} = ?`).join(', ')}`);
+});
+
+function insideOrNull(rel) {
+  const full = path.resolve(ROOT, rel);
+  return full.startsWith(ROOT + path.sep) ? full : null;
+}
+function relativeOrNull(rel) {
+  const full = path.resolve(ROOT, rel);
+  const inside = path.relative(ROOT, full);
+  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) return null;
+  return full;
+}
+app.post('/copy', (req, res) => {
+  // ok: wdr-js-path-traversal
+  fs.readFileSync(insideOrNull(req.body.from));
+  // ok: wdr-js-path-traversal
+  fs.readFileSync(relativeOrNull(req.body.from));
+  // ruleid: wdr-js-path-traversal
+  fs.readFileSync(path.resolve(ROOT, req.body.from));
+});
+app.get('/kept-result', (req, res) => {
+  const { to } = req.query;
+  const safe = typeof to === 'string' && /^\/(?![/\\])/.test(to);
+  // ok: wdr-js-open-redirect
+  if (req.query.a) return res.redirect(safe ? to : '/');
+  const weak = typeof to === 'string' && /^\//.test(to);
+  // ruleid: wdr-js-open-redirect
+  res.redirect(weak ? to : '/');
+});

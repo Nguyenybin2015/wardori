@@ -153,6 +153,12 @@ func agentExactFix(f *model.Finding) string {
 			return truncate(upgradeCommand(f.Package, fixed), 160)
 		}
 	}
+	// The advice of Wardori's own rules is ours to send in full. Text from elsewhere is cut to one sentence.
+	if strings.HasPrefix(f.RuleID, "wdr-") {
+		if rem := clean(f.Remediation); rem != "" {
+			return truncate(rem, 1000)
+		}
+	}
 	if rem := firstSentence(clean(f.Remediation)); rem != "" {
 		return truncate(rem, 160)
 	}
