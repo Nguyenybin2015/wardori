@@ -489,3 +489,94 @@ def archive():
         abort(400)
     # ok: wdr-py-path-traversal
     return open(target)
+
+
+@app.route("/placeholders", methods=["POST"])
+def placeholders():
+    ids = request.get_json()
+    marks = ",".join("?" * len(ids))
+    # ok: wdr-py-sql-injection
+    db.execute(f"SELECT * FROM t WHERE id IN ({marks})", ids)
+    # ruleid: wdr-py-sql-injection
+    db.execute(f"SELECT * FROM t WHERE id IN ({ids})")
+
+
+ONE_SLASH = re.compile(r"/(?![/\\])[^\\\x00-\x1f\x7f]*")
+WORDS = re.compile(r"^/[\w-]+(/[\w-]+)*$")
+ANY_PATH = re.compile(r"^/[\w/-]*$")
+
+
+def one_slash(value):
+    if ONE_SLASH.fullmatch(value):
+        return value
+    return "/"
+
+
+def any_path(value):
+    if ANY_PATH.fullmatch(value):
+        return value
+    return "/"
+
+
+def all_in_one(value):
+    if value.startswith("/") and not value.startswith(("//", "/\\")) and not any(c in value for c in "\r\n\t"):
+        return value
+    return "/"
+
+
+def no_tab_check(value):
+    if value.startswith("/") and not value.startswith(("//", "/\\")):
+        return value
+    return "/"
+
+
+@app.route("/one-slash")
+def go_one_slash():
+    # ok: wdr-py-open-redirect
+    redirect(one_slash(request.args["next"]))
+    # ok: wdr-py-open-redirect
+    redirect(all_in_one(request.args["next"]))
+    # ruleid: wdr-py-open-redirect
+    redirect(any_path(request.args["next"]))
+    # ruleid: wdr-py-open-redirect
+    return redirect(no_tab_check(request.args["next"]))
+
+
+@app.route("/deep-path")
+def deep_path():
+    name = request.args["name"]
+    full = os.path.realpath(os.path.join(ROOT, name))
+    if not full.startswith(ROOT + os.sep) or not os.path.isfile(full):
+        abort(404)
+    # ok: wdr-py-path-traversal
+    open(full)
+    if name.startswith("/"):
+        abort(400)
+    # ruleid: wdr-py-path-traversal
+    return open(os.path.join(ROOT, name))
+
+
+def known_column(name):
+    if name not in COLUMNS:
+        abort(400, description=f"unknown column: {name}")
+    return name
+
+
+def logged_column(name):
+    if name not in COLUMNS:
+        print("unknown column")
+    return name
+
+
+@app.route("/match")
+def match():
+    column, _, text = request.args["match"].partition(":")
+    known_column(column)
+    # ok: wdr-py-sql-injection
+    cursor.execute(f"SELECT * FROM notes WHERE {column} = ?", (text,))
+    # ruleid: wdr-py-sql-injection
+    cursor.execute(f"SELECT * FROM notes WHERE {column} = '{text}'")
+    other = request.args["other"]
+    logged_column(other)
+    # ruleid: wdr-py-sql-injection
+    cursor.execute(f"SELECT * FROM notes WHERE {other} = ?", (text,))

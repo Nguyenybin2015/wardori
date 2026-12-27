@@ -196,3 +196,27 @@ func (s *store) Get(w http.ResponseWriter, r *http.Request) {
 	// ok: wdr-go-path-traversal
 	os.Open(doc.Path)
 }
+
+func columns(w http.ResponseWriter, r *http.Request) {
+	ids := r.URL.Query()["id"]
+	marks := strings.Repeat("?,", len(ids))
+	// ok: wdr-go-sql-injection
+	db.Query("SELECT * FROM t WHERE id IN (" + marks + ")")
+	cols := strings.Split(r.URL.Query().Get("cols"), ",")
+	// ruleid: wdr-go-sql-injection
+	db.Query("SELECT " + strings.Join(cols, ",") + " FROM t")
+	for _, c := range cols {
+		if !allowedColumns[c] {
+			http.Error(w, "unknown column", 400)
+			return
+		}
+	}
+	// ok: wdr-go-sql-injection
+	db.Query("SELECT " + strings.Join(cols, ",") + " FROM t")
+	sort := r.URL.Query().Get("sort")
+	if sort == "" || !allowedColumns[sort] {
+		return
+	}
+	// ok: wdr-go-sql-injection
+	db.Query("SELECT * FROM t ORDER BY " + sort)
+}

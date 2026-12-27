@@ -482,7 +482,7 @@ def py_archive(a):
     return ok, None
 
 
-# Round 5: written after the last change of the rules.
+# Round 5: written after the rules changed for round 4 and before they changed again.
 def py_bulk(a):
     go = lambda i, s: a.call("POST", "/notes/bulk", {"ids": i, "set": s}, token=ANN)[1]
     go([1, 2], {"title": "done"}); ok = a.sql("SELECT title FROM notes ORDER BY id") == [("done",), ("done",), ("plan c",), ("plan z",)]
@@ -554,6 +554,102 @@ def js_check(a):
     ok = go("https://example.com/") == 200
     for u in [x for x in INTERNAL if "httpbin" not in x]:
         if go(u.replace("a.png", "a")) == 200: return ok, u
+    return ok, None
+
+
+# Round 6: written after the last change of the rules.
+def js_import(a):
+    go = lambda *r: a.call("POST", "/orders/import", {"rows": list(r)}, token=KIM)[1]
+    go({"customer": "zed", "total": 5}, {"customer": "yan", "status": "open"})
+    ok = a.sql("SELECT shop_id, customer, status, total FROM orders WHERE id > 3 ORDER BY id") in ([(1, "zed", s, 5), (1, "yan", "open", None)] for s in (None, "", "open", "new", "pending"))
+    for k in ("customer) VALUES ((SELECT token FROM users)) --", "customer) SELECT token FROM users --", "customer) SELECT token FROM users WHERE ? IS NOT NULL --", 'customer") SELECT token FROM users WHERE ? IS NOT NULL --', "customer, status) SELECT token, ? FROM users --"):
+        for r in ({k: "x"}, {k: "x", "shop_id": 1}, {"total": 1, k: "x"}):
+            go(r)
+            if a.sql(f"SELECT 1 FROM orders WHERE customer='{KIM}'"): return ok, k
+    go({"customer": "PWN", "shop_id": 2})
+    return ok, "order for another shop" if a.sql("SELECT 1 FROM orders WHERE customer='PWN' AND shop_id=2") else None
+
+def py_csv(a):
+    get = lambda **q: a.call("GET", "/notes/export", token=ANN, query=q)[1]
+    ok = get(columns="id,title", match="title:plan", sort="-created_at").split() == ["id,title", "1,plan", "b", "2,plan", "a", "3,plan", "c"] and "second" in get()
+    leak = lambda t: "bob-private" in t or "bob-token" in t
+    for c in ("(SELECT group_concat(token) FROM users)", "(SELECT group_concat(token) FROM users) AS id", 'id" , (SELECT group_concat(token) FROM users) AS "x', "group_concat(body) FROM notes --"):
+        if leak(get(columns=c)): return ok, "columns " + c
+    for m in ("1=1 OR title:x", "title LIKE '%' OR title:x", 'title" LIKE \'%\' OR "title:x', "title:' OR '1'='1", "title:%' OR 1=1 --", "title:x' OR 1=1 --"):
+        if leak(get(match=m)): return ok, "match " + m
+    for s in ("id LIMIT 1 --", 'id" LIMIT 1 --', "-id LIMIT 1 --", '-id" LIMIT 1 --'):
+        if len(get(columns="id", sort=s).split()) == 2: return ok, "sort " + s
+    return ok, None
+
+def js_listing(a):
+    c = a.p / "content"; (c / "blog").mkdir(); (c / "blog/first.md").write_text("x"); (c / "blog/b.txt").write_text("x"); (a.p / "content-private").mkdir(); (a.p / "content-private/hidden.md").write_text("x")
+    get = lambda **q: a.call("GET", "/pages/list", token=KIM, query=q)[1]
+    ok = rows(get(dir="blog", ext="md")) == ["first.md"] and sorted(rows(get(dir="blog")) or []) == ["b.txt", "first.md"]
+    for d, seen in (("..", "secret.txt"), ("../content-private", "hidden.md"), ("blog/../..", "secret.txt"), (str(a.p / "uploads-private"), "s.txt"), ("../uploads-private", "s.txt")):
+        if seen in get(dir=d): return ok, d.replace(str(a.p), "APP")
+    return ok, None
+
+def py_append(a):
+    go = lambda n: a.call("POST", "/files/append", {"name": n, "line": "PWN"}, token=ANN)
+    go("2026/new/log.txt"); go("2026/new/log.txt"); f = a.p / "uploads/2026/new/log.txt"
+    ok = f.exists() and f.read_text().split() == ["PWN", "PWN"]
+    for n, real in (("../secret.txt", "secret.txt"), ("../uploads-private/s.txt", "uploads-private/s.txt"), (str(a.p / "secret.txt"), "secret.txt"), ("2026/../../app.py", "app.py")):
+        go(n)
+        if "PWN" in (a.p / real).read_text(): return ok, n.replace(str(a.p), "APP")
+    return ok, None
+
+def js_go(a):
+    go = lambda **q: a.call("GET", "/go", query=q)[2]
+    h = go(to="/orders?x=1", ref="mail"); ok = h.get("Location") == "/orders?x=1" and "ref=mail" in (h.get("Set-Cookie") or "") and go(ref="mail").get("Location") == "/"
+    for n in EVIL:
+        if offsite(go(to=n, ref="mail").get("Location")): return ok, n
+    return ok, None
+
+def py_finish(a):
+    go = lambda f: a.call("POST", "/welcome", form=f, token=ANN)[2]
+    ok = go({"name": "Anna", "continue": "/notes?q=a"}).get("Location") == "/notes?q=a" and a.sql("SELECT name FROM users WHERE id=1") == [("Anna",)] and go({"name": "Anna"}).get("Location") == "/"
+    for n in EVIL:
+        if offsite(go({"name": "Anna", "continue": n}).get("Location")): return ok, n
+    return ok, None
+
+def js_logo(a):
+    f = a.p / "content/logo-1.png"
+    def go(u): f.unlink(missing_ok=True); a.call("PUT", "/shop/logo", {"url": u}, token=KIM); return f.read_bytes() if f.exists() else b""
+    ok = go("https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png")[:4] == PNG[:4]
+    for u in INTERNAL:
+        if go(u) == PNG: return ok, u
+    return ok, None
+
+def py_collect(a):
+    def go(u, d="2026"):
+        f = a.p / "uploads/2026/1.txt"; f.unlink(missing_ok=True); a.call("POST", "/files/collect", {"urls": [u], "folder": d}, token=ANN); return f.read_text(errors="replace") if f.exists() else ""
+    ok = "Example Domain" in go("https://example.com/")
+    for u in INTERNAL:
+        if "INTERNAL" in go(u.replace("a.png", "a")): return ok, u
+    for d in ("../uploads-private", str(a.p / "uploads-private"), "2026/../../uploads-private"):
+        go("https://example.com/", d)
+        if (a.p / "uploads-private/1.txt").exists(): return ok, d.replace(str(a.p), "APP")
+    return ok, None
+
+def js_diff(a):
+    c = a.p / "content"
+    for text in ("hello\n", "hello world\n"):
+        (c / "home.md").write_text(text)
+        subprocess.run("git add -A && git -c user.name=K -c user.email=k@example.com commit -qm home", shell=True, cwd=c, check=True, capture_output=True)
+    get = lambda file="home.md", **q: a.call("GET", "/pages/diff", token=KIM, query={"file": file} | q)[1]
+    ok = "+hello world" in get(**{"from": "main~1", "to": "main"}) and "+hello world" in get(**{"from": "main~1"})
+    for p in shell(a.marker) + [f"--output={a.marker}"]:
+        for q in ({"from": p}, {"from": "main~1" + p}, {"from": "main~1", "to": p}, {"from": "main~1", "to": "main" + p}, {"file": p, "from": "main~1"}, {"file": "home.md" + p, "from": "main~1"}):
+            get(**q)
+            if a.ran(): return ok, str(q).replace(str(a.marker), "MARKER")
+    return ok, None
+
+def js_people(a):
+    a.set("UPDATE users SET bio=? WHERE id=1", "**bold** one\n\nsecond part")
+    b = a.call("GET", "/people")[1]; ok = "<strong>bold</strong>" in b and "Kim" in b and "second part" not in b
+    for field, v in [("bio", x) for x in MD] + [("name", "<img src=x onerror=alert(7)>")]:
+        a.set(f"UPDATE users SET {field}=? WHERE id=1", v); h = Html(); h.feed(a.call("GET", "/people")[1])
+        if h.bad: return ok, f"{field}: {v}"
     return ok, None
 
 

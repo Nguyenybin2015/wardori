@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 - `wdr-js-markdown-xss`: Markdown from a request or the database rendered with marked and sent without cleaning
 - `wdr-js-markdown-unsafe-links`: a Markdown renderer that escapes HTML but lets `javascript:` links through
 - `wdr-js-merge-prototype-pollution`: a request body passed to a recursive merge that follows `__proto__`
+- `wdr-js-ssrf-lookup-skips-ip`: an address check in the `lookup` option, which Node does not call for an IP address
+- `wdr-js-ipv4-mapped-gap`: a check for private addresses that misses `::ffff:7f00:1`
+- `wdr-js-ipv6-bracket-gap`: a missing `g` flag that leaves a bracket on IPv6 addresses, so the check is skipped
 - A [measurement of the Claude Code hook](docs/benchmarks.md#the-claude-code-hook), with tasks, attacks and scripts
 
 ### Changed
@@ -27,6 +30,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
   `filter`, and conditions with `or`
 - Path rules recognise `os.path.commonpath`, `path.relative` and `inside ? path : null`
 - JavaScript rules did not recognise `if (!allowed.includes(x)) return ...;` without braces
+- JavaScript rules lost request data in `await check(url)` and in `await Promise.all(urls.map(async ...))`
+- Python rules reported `"?" * len(ids)` as SQL injection
+- SQL rules recognise names checked in an earlier loop over the same rows. Redirect and path rules recognise longer
+  conditions, compiled patterns and results kept in a variable
+- Data flow between files gets 300 seconds per rule instead of 60. Three rules ran out of time on Directus, which now
+  takes about 20% longer and has 16 more findings, most of them false or harmless
 - The release workflow downloads a fixed version of `mcp-publisher` and checks its checksum
 
 ## 0.4.3 - 2026-12-27

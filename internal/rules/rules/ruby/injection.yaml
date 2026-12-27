@@ -53,12 +53,19 @@ rules:
       - &numeric
         pattern-either:
           - pattern: $X.to_i
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
           - pattern: $X.to_f
           - pattern: Integer(...)
           - pattern: Float(...)
       - &allow-list-guard
         patterns:
-          - pattern: $X
+          - pattern-either:
+              - pattern: $X
+              - pattern: $X.$M(...)
+              - pattern: $X.$M(...) { ... }
+              - pattern: $X.$M { ... }
           - pattern-either:
               - pattern-inside: |
                   if $ALLOWED.include?($X)
@@ -72,6 +79,37 @@ rules:
               - pattern-inside: |
                   raise $ERR unless $ALLOWED.include?($X)
                   ...
+              - pattern-inside: |
+                  return $RET unless <... $ALLOWED.include?($X) ...>
+                  ...
+              - pattern-inside: |
+                  return $RET if <... !$ALLOWED.include?($X) ...>
+                  ...
+              - pattern-inside: |
+                  return $RET unless $X.all? { |$C| <... $ALLOWED.include?($C) ...> }
+                  ...
+              - pattern-inside: |
+                  return $RET unless ($X - $ALLOWED).empty?
+                  ...
+              - pattern-inside: |
+                  return $RET if ($X - $ALLOWED).any?
+                  ...
+              - pattern-inside: |
+                  raise $ERR unless <... $ALLOWED.include?($X) ...>
+                  ...
+              - pattern-inside: |
+                  raise $ERR if <... !$ALLOWED.include?($X) ...>
+                  ...
+              - pattern-inside: |
+                  raise $ERR unless $X.all? { |$C| <... $ALLOWED.include?($C) ...> }
+                  ...
+              - pattern-inside: |
+                  raise $ERR unless ($X - $ALLOWED).empty?
+                  ...
+              - pattern-inside: |
+                  raise $ERR if ($X - $ALLOWED).any?
+                  ...
+              - pattern-inside: "($X & $ALLOWED)"
       - pattern: $C.quote(...)
       - pattern: $C.quote_column_name(...)
       - pattern: $C.sanitize_sql(...)

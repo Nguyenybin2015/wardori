@@ -121,3 +121,14 @@ class PostController extends Controller {
         readfile($post->path);
     }
 }
+
+$cols = explode(',', $_GET['cols']);
+// ruleid: wdr-php-sql-injection
+mysqli_query($db, "SELECT " . implode(',', $cols) . " FROM t");
+if (count($cols) > 9 || array_diff($cols, $columns)) { http_response_code(400); exit; }
+// ok: wdr-php-sql-injection
+mysqli_query($db, "SELECT " . implode(',', $cols) . " FROM t");
+$sort = $_GET['sort'];
+if (!is_string($sort) || !in_array($sort, $columns, true)) { exit; }
+// ok: wdr-php-sql-injection
+mysqli_query($db, "SELECT * FROM t ORDER BY " . $sort);

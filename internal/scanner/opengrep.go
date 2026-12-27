@@ -43,7 +43,7 @@ func (j *job) runOpengrep(ctx context.Context, ruleDir, name string, extra ...st
 		// No interfile depth limit: the default stops taint chains at depth 3
 		// and reports the truncation as a warning, which --strict rightly
 		// treats as unchecked. The timeout still bounds the search.
-		"--jobs=" + strconv.Itoa(j.opts.Jobs), "--taint-intrafile", "--enable-interfile", "--interfile-timeout=60", "--interfile-depth=-1",
+		"--jobs=" + strconv.Itoa(j.opts.Jobs), "--taint-intrafile", "--enable-interfile", "--interfile-timeout=300", "--interfile-depth=-1",
 		// Only .wardori.yml may hide findings: it leaves a visible, explained
 		// trace. The --x- flag also turns off a built-in list that skips tests.
 		"--project-root=" + j.opts.Target, "--no-git-ignore", "--x-ignore-semgrepignore-files", "--disable-nosem",

@@ -152,3 +152,20 @@ public class ReportsController : ControllerBase
         return PhysicalFile(report.Path, "application/pdf");
     }
 }
+
+[ApiController]
+public class ColumnsController : ControllerBase
+{
+    [HttpGet]
+    public IActionResult Sorted([FromQuery] string sort, [FromQuery] string other)
+    {
+        // ruleid: wdr-cs-sql-injection
+        conn.Query("SELECT * FROM t ORDER BY " + sort);
+        if (string.IsNullOrEmpty(sort) || !Columns.Contains(sort)) return BadRequest();
+        // ok: wdr-cs-sql-injection
+        conn.Query("SELECT * FROM t ORDER BY " + sort);
+        // ruleid: wdr-cs-sql-injection
+        conn.Query("SELECT * FROM t ORDER BY " + other);
+        return Ok();
+    }
+}

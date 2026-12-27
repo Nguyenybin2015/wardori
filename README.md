@@ -25,7 +25,7 @@ Self-hosted, Apache-2.0 application security. Wardori deduplicates open source s
 | Area | What Wardori does |
 |---|---|
 | Vulnerable dependencies (SCA) | Trivy + OSV-Scanner, deduplicated across CVE and GHSA aliases |
-| Code analysis (SAST) | Opengrep with 143 original rules (JS/TS, Python, Go, Java, PHP, Ruby, C#) |
+| Code analysis (SAST) | Opengrep with 146 original rules (JS/TS, Python, Go, Java, PHP, Ruby, C#) |
 | Container images | Trivy, optional Grype (`wardori container <image>`) |
 | Infrastructure as Code | Trivy, optional Checkov (Terraform, Kubernetes, Dockerfile) |
 | Secrets | Gitleaks — values are always redacted in every output format |

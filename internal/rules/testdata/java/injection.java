@@ -158,3 +158,19 @@ class LookupController {
         Files.readAllBytes(doc.getPath());
     }
 }
+
+@Controller
+class ColumnsController {
+    private JdbcTemplate jdbc;
+
+    @GetMapping("/sorted")
+    public void sorted(@RequestParam String sort, @RequestParam String other) {
+        // ruleid: wdr-java-sql-injection
+        jdbc.query("SELECT * FROM t ORDER BY " + sort, mapper);
+        if (sort == null || !COLUMNS.contains(sort)) return;
+        // ok: wdr-java-sql-injection
+        jdbc.query("SELECT * FROM t ORDER BY " + sort, mapper);
+        // ruleid: wdr-java-sql-injection
+        jdbc.query("SELECT * FROM t ORDER BY " + other, mapper);
+    }
+}

@@ -116,3 +116,26 @@ class PostsController < ApplicationController
     redirect_to post.url
   end
 end
+
+class ColumnsController < ApplicationController
+  def index
+    ids = params[:ids]
+    marks = (["?"] * ids.size).join(",")
+    # ok: wdr-rb-sql-injection
+    ActiveRecord::Base.connection.execute("SELECT * FROM t WHERE id IN (#{marks})")
+    cols = params[:cols].split(",")
+    # ruleid: wdr-rb-sql-injection
+    ActiveRecord::Base.connection.execute("SELECT #{cols.join(',')} FROM t")
+    return head(400) unless cols.all? { |c| COLUMNS.include?(c) }
+    # ok: wdr-rb-sql-injection
+    ActiveRecord::Base.connection.execute("SELECT #{cols.join(',')} FROM t")
+    more = params[:more].split(",")
+    raise "unknown column" if (more - COLUMNS).any?
+    # ok: wdr-rb-sql-injection
+    ActiveRecord::Base.connection.execute("SELECT #{more.join(',')} FROM t")
+    sort = params[:sort]
+    return head(400) unless sort.present? && COLUMNS.include?(sort)
+    # ok: wdr-rb-sql-injection
+    ActiveRecord::Base.connection.execute("SELECT * FROM t ORDER BY #{sort}")
+  end
+end
