@@ -126,8 +126,8 @@ async function handle(req, url, body) {
     const f = find(db.findings, r[1]);
     if (!db.issueFor(user, f).canTriage) fail(403, 'your role does not allow this');
     needFlag('tickets');
-    const site = { jira: `${db.jira.site}/browse/${db.jira.projectKey}-`, github: `https://github.com/acme/${f.projectName}/issues/`, gitlab: `${db.gitlab.site}/${db.gitlab.project}/-/issues/` };
-    const name = { jira: 'Jira', github: 'GitHub', gitlab: 'GitLab' }[body.target];
+    const site = { jira: `${db.jira.site}/browse/${db.jira.projectKey}-`, github: `https://github.com/acme/${f.projectName}/issues/`, gitlab: `${db.trackers.gitlab.site}/${db.trackers.gitlab.project}/-/issues/`, redmine: `${db.trackers.redmine.site}/issues/` };
+    const name = { jira: 'Jira', github: 'GitHub', gitlab: 'GitLab', redmine: 'Redmine' }[body.target];
     const done = (url) => {
       Object.assign(f.ticket, { status: 'done', url });
       f.history.unshift({ at: now(), actor: user.email, action: 'ticket', note: url });
@@ -238,15 +238,18 @@ async function handle(req, url, body) {
     Object.assign(db.jira, { configured: false, tokenSet: false, site: '', email: '', projectKey: '', issueType: '' });
     return { status: 204 };
   }
-  if (is('GET', '/trackers/gitlab')) return { json: db.gitlab };
-  if (is('PUT', '/trackers/gitlab')) {
-    const { token, ...rest } = body;
-    if (!token && (!db.gitlab.tokenSet || rest.site !== db.gitlab.site)) fail(400, 'token is required');
-    return { json: Object.assign(db.gitlab, rest, { configured: true, tokenSet: true }) };
-  }
-  if (is('DELETE', '/trackers/gitlab')) {
-    Object.assign(db.gitlab, { configured: false, tokenSet: false, site: '', project: '' });
-    return { status: 204 };
+  if ((r = m(/^\/trackers\/(gitlab|redmine)$/))) {
+    const t = db.trackers[r[1]];
+    if (req.method === 'PUT') {
+      const { token, ...rest } = body;
+      if (!token && (!t.tokenSet || rest.site !== t.site)) fail(400, 'token is required');
+      Object.assign(t, rest, { configured: true, tokenSet: true });
+    }
+    if (req.method === 'DELETE') {
+      Object.assign(t, { configured: false, tokenSet: false, site: '', project: '' });
+      return { status: 204 };
+    }
+    return { json: t };
   }
   if (is('GET', '/sso')) return { json: db.sso };
   if (is('PUT', '/sso')) {

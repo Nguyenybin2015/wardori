@@ -81,7 +81,7 @@ type server struct {
 	notifySem    chan struct{} // bounds concurrent Slack notifications
 	oidc         *oidcClient
 	aead         cipher.AEAD  // nil without a secret key
-	trackers     *http.Client // talks to Jira, GitHub and GitLab
+	trackers     *http.Client // talks to Jira, GitHub, GitLab and Redmine
 }
 
 func (s *server) close() {

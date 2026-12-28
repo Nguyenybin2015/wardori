@@ -240,6 +240,16 @@ and so separate tickets. Set a target up, then turn on the flag. A tracker on a 
   project such as `group/project` and an access token with the `api` scope under **Settings, Tickets**. All tickets of the
   organisation go to that project, as confidential issues; a public project is refused. Prefer a project access
   token over one of a person.
+- **Redmine** 5.1 or newer. Needs `WARDORI_SECRET_KEY`. Turn on the REST API in Redmine (**Administration, Settings, API**). An
+  administrator then enters the address, the identifier of one project and an API key. All tickets of the organisation go to
+  that project, as private issues; a public project is refused.
+  - Use the key of an account that is a member of that project only, with the rights to view and add issues and to set
+    issues public or private. Without the last one Redmine creates an issue that every member of the project can read.
+  - People who work on the tickets need a role that sees all issues, or Redmine hides private ones from them.
+  - Redmine refuses the ticket when the project has required custom fields. It answers 500 when the project has no tracker.
+  - Some signs from a report are followed by an invisible character, so that Redmine notifies nobody. Copy package names that
+    start with `@` from Wardori. With the old "Markdown" format of 5.1, which Redmine 6 removed, addresses in a description
+    are links; Textile and CommonMark show them as text.
 
 When the other side does not answer in time, the ticket may exist or not. The page of the issue then asks to look there, and to
 add the link or create the ticket again.

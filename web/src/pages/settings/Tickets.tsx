@@ -7,7 +7,8 @@ import { Confirm, Copy, ErrorBox, Field, Icon, Load, useSubmit } from '../../ui'
 export function Tickets() {
   const jira = useApi<JiraConfig>('/jira');
   const gitlab = useApi<TrackerConfig>('/trackers/gitlab');
-  const [removed, setRemoved] = useState({ jira: 0, gitlab: 0 }); // a new key empties the form
+  const redmine = useApi<TrackerConfig>('/trackers/redmine');
+  const [removed, setRemoved] = useState({ jira: 0, gitlab: 0, redmine: 0 }); // a new key empties the form
   const on = useFlag('tickets');
   return (
     <>
@@ -26,7 +27,10 @@ export function Tickets() {
         {(c) => <JiraForm key={removed.jira} c={c} onSaved={jira.setData} onRemoved={(next) => { jira.setData(next); setRemoved((r) => ({ ...r, jira: r.jira + 1 })); }} />}
       </Load>
       <Load of={gitlab} rows={4}>
-        {(c) => <GitLabForm key={removed.gitlab} c={c} onSaved={gitlab.setData} onRemoved={(next) => { gitlab.setData(next); setRemoved((r) => ({ ...r, gitlab: r.gitlab + 1 })); }} />}
+        {(c) => <TrackerForm key={removed.gitlab} t={GITLAB} c={c} onSaved={gitlab.setData} onRemoved={(next) => { gitlab.setData(next); setRemoved((r) => ({ ...r, gitlab: r.gitlab + 1 })); }} />}
+      </Load>
+      <Load of={redmine} rows={4}>
+        {(c) => <TrackerForm key={removed.redmine} t={REDMINE} c={c} onSaved={redmine.setData} onRemoved={(next) => { redmine.setData(next); setRemoved((r) => ({ ...r, redmine: r.redmine + 1 })); }} />}
       </Load>
       <section className="card">
         <h3>GitHub Issues</h3>
@@ -84,8 +88,46 @@ function JiraForm({ c, onSaved, onRemoved }: { c: JiraConfig; onSaved: (c: JiraC
   );
 }
 
-function GitLabForm({ c, onSaved, onRemoved }: { c: TrackerConfig; onSaved: (c: TrackerConfig) => void; onRemoved: (c: TrackerConfig) => void }) {
-  const [v, setV] = useState({ site: c.site || 'https://gitlab.com', project: c.project, token: '' });
+interface Tracker {
+  name: string;
+  path: string;
+  site?: string;
+  siteExample?: string;
+  siteHint: string;
+  project: string;
+  projectExample: string;
+  projectHint: string;
+  projectMax: number;
+  token: string;
+  tokenHint: string;
+}
+const GITLAB: Tracker = {
+  name: 'GitLab',
+  path: '/trackers/gitlab',
+  site: 'https://gitlab.com',
+  siteHint: 'gitlab.com or your own GitLab.',
+  project: 'GitLab project',
+  projectExample: 'group/project',
+  projectHint: 'All tickets go there, as confidential issues. Public projects are refused.',
+  projectMax: 500,
+  token: 'Access token',
+  tokenHint: 'A token of that project with the api scope. Stored encrypted and never shown again.',
+};
+const REDMINE: Tracker = {
+  name: 'Redmine',
+  path: '/trackers/redmine',
+  siteExample: 'https://redmine.example.com',
+  siteHint: 'Its REST API must be on, under Administration, Settings, API.',
+  project: 'Redmine project',
+  projectExample: 'security-team',
+  projectHint: 'The identifier in its address. Tickets are private issues: people need a role that sees all issues. Public projects are refused.',
+  projectMax: 100,
+  token: 'API key',
+  tokenHint: 'From the account page in Redmine. Stored encrypted and never shown again.',
+};
+
+function TrackerForm({ t, c, onSaved, onRemoved }: { t: Tracker; c: TrackerConfig; onSaved: (c: TrackerConfig) => void; onRemoved: (c: TrackerConfig) => void }) {
+  const [v, setV] = useState({ site: c.site || t.site || '', project: c.project, token: '' });
   const [saved, setSaved] = useState(false);
   const set = (k: keyof typeof v, value: string) => {
     setSaved(false);
@@ -96,21 +138,21 @@ function GitLabForm({ c, onSaved, onRemoved }: { c: TrackerConfig; onSaved: (c: 
   const { busy, error, onSubmit } = useSubmit(async () => {
     setSaved(false);
     const { token, ...rest } = v;
-    const next = await api<TrackerConfig>('/trackers/gitlab', { method: 'PUT', body: { ...rest, ...(token && { token }) } });
+    const next = await api<TrackerConfig>(t.path, { method: 'PUT', body: { ...rest, ...(token && { token }) } });
     onSaved(next);
     setV({ site: next.site, project: next.project, token: '' });
     setSaved(true);
   });
   return (
-    <SettingsForm name="GitLab" title="GitLab" path="/trackers/gitlab" {...{ c, busy, error, saved, onSubmit, onRemoved }}>
-      <Field label="GitLab address" hint="gitlab.com or your own GitLab.">
-        {(id, h) => <input id={id} type="url" required pattern="https://.+" title="An address that starts with https://" value={v.site} onChange={(e) => set('site', e.target.value)} aria-describedby={h} autoComplete="off" />}
+    <SettingsForm name={t.name} title={t.name} path={t.path} {...{ c, busy, error, saved, onSubmit, onRemoved }}>
+      <Field label={`${t.name} address`} hint={t.siteHint}>
+        {(id, h) => <input id={id} type="url" required pattern="https://.+" title="An address that starts with https://" placeholder={t.siteExample} value={v.site} onChange={(e) => set('site', e.target.value)} aria-describedby={h} autoComplete="off" />}
       </Field>
       <div className="pair">
-        <Field label="GitLab project" hint="All tickets go there, as confidential issues. Public projects are refused.">
-          {(id, h) => <input id={id} required maxLength={500} placeholder="group/project" value={v.project} onChange={(e) => set('project', e.target.value)} aria-describedby={h} autoComplete="off" />}
+        <Field label={t.project} hint={t.projectHint}>
+          {(id, h) => <input id={id} required maxLength={t.projectMax} placeholder={t.projectExample} value={v.project} onChange={(e) => set('project', e.target.value)} aria-describedby={h} autoComplete="off" />}
         </Field>
-        <Field label="Access token" hint={!c.tokenSet ? 'A token of that project with the api scope. Stored encrypted and never shown again.' : moved ? 'A new address needs the token again.' : 'A token is stored and is never shown. Leave empty to keep it.'}>
+        <Field label={t.token} hint={!c.tokenSet ? t.tokenHint : moved ? 'A new address needs the token again.' : 'A token is stored and is never shown. Leave empty to keep it.'}>
           {(id, h) => <input id={id} type="password" required={needToken} maxLength={2000} value={v.token} placeholder={needToken ? '' : 'Stored'} onChange={(e) => set('token', e.target.value)} aria-describedby={h} autoComplete="new-password" />}
         </Field>
       </div>

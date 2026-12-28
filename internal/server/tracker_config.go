@@ -23,17 +23,43 @@ type trackerConfig struct {
 }
 
 var (
-	sitePath          = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)*$`)
-	projectPathGitLab = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`)
-	headerToken       = regexp.MustCompile(`^[!-~]+$`)
+	sitePath    = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)*$`)
+	headerToken = regexp.MustCompile(`^[!-~]+$`)
 )
+
+// configurableTrackers says what the settings of a tracker must look like.
+var configurableTrackers = map[string]struct {
+	site           string // an example
+	project, token *regexp.Regexp
+	projectMax     int
+	projectHelp    string
+	tokenHelp      string
+}{
+	targetGitLab: {
+		site:        "https://gitlab.com",
+		project:     regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`),
+		projectMax:  500,
+		projectHelp: "the path of a GitLab project, such as group/project",
+		token:       headerToken,
+		tokenHelp:   "letters, digits and symbols, without spaces",
+	},
+	targetRedmine: {
+		site:        "https://redmine.example.com",
+		project:     regexp.MustCompile(`^[0-9]*[a-z_-][a-z0-9_-]*$`), // digits only would be the number of a project
+		projectMax:  100,
+		projectHelp: "the identifier of a Redmine project, as in its address",
+		token:       regexp.MustCompile(`^[A-Za-z0-9]+$`),
+		tokenHelp:   "letters and digits",
+	},
+}
 
 // configurable returns the target in the path of a request, if it has a trackerConfig.
 func configurable(r *http.Request) (string, error) {
-	if target := r.PathValue("target"); target == targetGitLab {
-		return target, nil
+	target := r.PathValue("target")
+	if _, ok := configurableTrackers[target]; !ok {
+		return "", errNotFound
 	}
-	return "", errNotFound
+	return target, nil
 }
 
 // loadTracker returns nil if the organisation has not set up the tracker.
@@ -54,10 +80,11 @@ func (cfg *trackerConfig) context(org int64) []byte {
 
 func (cfg *trackerConfig) check() error {
 	bad := func(why string) error { return fail(http.StatusBadRequest, "%s", why) }
+	want := configurableTrackers[cfg.target]
 	site := strings.TrimSpace(cfg.Site)
 	u, err := url.Parse(site)
 	if err != nil || u.Scheme != "https" || u.User != nil || strings.ContainsAny(site, `#?%\`) {
-		return bad("site must be the address of GitLab, such as https://gitlab.com")
+		return bad("site must be the address of " + trackerNames[cfg.target] + ", such as " + want.site)
 	}
 	path := strings.TrimSuffix(u.Path, "/")
 	if !sitePath.MatchString(path) || strings.Contains(path+"/", "/./") || strings.Contains(path+"/", "/../") {
@@ -68,8 +95,8 @@ func (cfg *trackerConfig) check() error {
 	}
 	cfg.Site = "https://" + canonicalHTTPSHost(u.Host) + path
 	cfg.Project = strings.TrimSpace(cfg.Project)
-	if len(cfg.Project) > 500 || !projectPathGitLab.MatchString(cfg.Project) || strings.Contains(cfg.Project, "..") {
-		return bad("project must be the path of a GitLab project, such as group/project")
+	if len(cfg.Project) > want.projectMax || !want.project.MatchString(cfg.Project) || strings.Contains(cfg.Project, "..") {
+		return bad("project must be " + want.projectHelp)
 	}
 	return nil
 }
@@ -125,8 +152,8 @@ func (s *server) putTracker(w http.ResponseWriter, r *http.Request, c *caller) e
 		return err
 	}
 	in.Token = strings.TrimSpace(in.Token)
-	if in.Token != "" && (len(in.Token) > 2000 || !headerToken.MatchString(in.Token)) {
-		return fail(http.StatusBadRequest, "token must be at most 2000 letters, digits and symbols, without spaces")
+	if in.Token != "" && (len(in.Token) > 2000 || !configurableTrackers[target].token.MatchString(in.Token)) {
+		return fail(http.StatusBadRequest, "token must be at most 2000 %s", configurableTrackers[target].tokenHelp)
 	}
 	ctx := r.Context()
 	err = s.administer(ctx, c, func(tx pgx.Tx, c *caller) error {

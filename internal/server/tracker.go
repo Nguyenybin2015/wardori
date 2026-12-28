@@ -25,9 +25,10 @@ import (
 )
 
 const (
-	targetJira   = "jira"
-	targetGitHub = "github"
-	targetGitLab = "gitlab"
+	targetJira    = "jira"
+	targetGitHub  = "github"
+	targetGitLab  = "gitlab"
+	targetRedmine = "redmine"
 
 	trackerTimeout  = 20 * time.Second // of one request
 	maxTrackerReply = 1 << 20
@@ -35,7 +36,7 @@ const (
 
 func allowPrivateTickets() bool { return os.Getenv("WARDORI_ALLOW_PRIVATE_TICKETS") == "1" }
 
-var trackerNames = map[string]string{targetJira: "Jira", targetGitHub: "GitHub", targetGitLab: "GitLab"}
+var trackerNames = map[string]string{targetJira: "Jira", targetGitHub: "GitHub", targetGitLab: "GitLab", targetRedmine: "Redmine"}
 
 // tracker is where one ticket is going to be created, and with what.
 type tracker struct {
@@ -43,7 +44,8 @@ type tracker struct {
 	label  string // for messages
 	base   string // the link to the ticket is this and its number
 	auth   string // Authorization header
-	repo   string // GitHub and GitLab: must say that the repository is not public
+	apiKey string // Redmine: instead of auth
+	repo   string // all but Jira: must say that the repository is not public
 	create string
 	body   any
 }
@@ -68,7 +70,7 @@ func ticketLink(target, base, link string) (string, bool) {
 			return "", false
 		}
 		return base + "-/issues/" + m[1], true
-	case targetGitHub:
+	case targetGitHub, targetRedmine:
 		return base + number, githubNumber.MatchString(number)
 	}
 	return base + number, jiraNumber.MatchString(number)
@@ -125,11 +127,16 @@ func (s *server) ticketTargets(ctx context.Context, q querier, c *caller, i *iss
 	if ok {
 		out = append(out, targetGitHub)
 	}
-	gitlab, err := loadTracker(ctx, q, c.org, targetGitLab)
-	if gitlab != nil && s.aead != nil {
-		out = append(out, targetGitLab)
+	for _, target := range []string{targetGitLab, targetRedmine} {
+		cfg, err := loadTracker(ctx, q, c.org, target)
+		if err != nil {
+			return nil, err
+		}
+		if cfg != nil && s.aead != nil {
+			out = append(out, target)
+		}
 	}
-	return out, err
+	return out, nil
 }
 
 // tracker prepares the ticket of a finding.
@@ -160,6 +167,15 @@ func (s *server) tracker(ctx context.Context, q querier, c *caller, target strin
 		return &tracker{target: target, label: "GitLab", base: cfg.Site + "/" + cfg.Project + "/", auth: "Bearer " + token, repo: project, create: project + "/issues",
 			body: map[string]any{"title": quietTitle(text.title), "description": text.markdown(), "confidential": true}}, nil
 	}
+	if target == targetRedmine {
+		cfg, key, err := s.configuredTracker(ctx, q, c.org, target)
+		if err != nil {
+			return nil, err
+		}
+		project := cfg.Site + "/projects/" + cfg.Project
+		return &tracker{target: target, label: "Redmine", base: cfg.Site + "/issues/", apiKey: key, repo: project + ".json", create: project + "/issues.json",
+			body: map[string]any{"issue": map[string]any{"subject": text.title, "description": text.preformatted(), "is_private": true}}}, nil
+	}
 	cfg, err := loadJira(ctx, q, c.org)
 	switch {
 	case err != nil:
@@ -189,6 +205,8 @@ func (s *server) send(ctx context.Context, t *tracker) (link string, unknown boo
 	}
 	code, body, sent, err := s.callTracker(ctx, t, http.MethodPost, t.create, t.body)
 	switch {
+	case code == http.StatusUnprocessableEntity && t.target == targetRedmine:
+		return "", false, fail(http.StatusBadGateway, "Redmine refused the ticket (status %d); its project may have required fields, which Wardori does not fill in, or Redmine has no default priority", code)
 	case code/100 == 3 || code/100 == 4:
 		return "", false, fail(http.StatusBadGateway, "%s refused the ticket (status %d); check the token, what it may access, and the project", t.label, code)
 	case err != nil && !sent:
@@ -200,6 +218,10 @@ func (s *server) send(ctx context.Context, t *tracker) (link string, unknown boo
 
 			IID          json.RawMessage
 			Confidential bool
+			Issue        struct {
+				ID        json.RawMessage
+				IsPrivate bool `json:"is_private"`
+			}
 		}
 		_ = json.Unmarshal(body, &out)
 		link := out.HTMLURL
@@ -208,10 +230,12 @@ func (s *server) send(ctx context.Context, t *tracker) (link string, unknown boo
 			link = t.base + out.Key
 		case targetGitLab: // its web_url can name another host than the one it is reached at
 			link = t.base + "-/issues/" + string(out.IID)
+		case targetRedmine:
+			link = t.base + string(out.Issue.ID)
 		}
 		if link, ok := ticketLink(t.target, t.base, link); ok {
-			if t.target == targetGitLab && !out.Confidential {
-				s.log.Warn("GitLab did not make the issue confidential", "url", link)
+			if t.target == targetGitLab && !out.Confidential || t.target == targetRedmine && !out.Issue.IsPrivate {
+				s.log.Warn("the tracker did not make the ticket confidential; everybody who can see its project can read it", "target", t.target, "url", link)
 			}
 			return link, false, nil
 		}
@@ -228,9 +252,21 @@ func (s *server) checkNotPublic(ctx context.Context, t *tracker) error {
 	var repo struct {
 		Private    *bool
 		Visibility string
+		Project    struct {
+			IsPublic *bool `json:"is_public"`
+		}
 	}
 	known := code == http.StatusOK && json.Unmarshal(body, &repo) == nil
-	if t.target == targetGitLab {
+	switch t.target {
+	case targetRedmine:
+		if !known || repo.Project.IsPublic == nil {
+			return fail(http.StatusBadGateway, "Redmine did not say whether the project is private (status %d); check that its REST API is on, the identifier of the project and what the API key may access", code)
+		}
+		if *repo.Project.IsPublic {
+			return fail(http.StatusConflict, "this Redmine project is public; choose a private one for tickets about vulnerabilities")
+		}
+		return nil
+	case targetGitLab:
 		switch {
 		case known && (repo.Visibility == "private" || repo.Visibility == "internal"):
 			return nil
@@ -265,7 +301,11 @@ func (s *server) callTracker(ctx context.Context, t *tracker, method, url string
 	if err != nil {
 		return 0, nil, false, err
 	}
-	req.Header.Set("Authorization", t.auth)
+	if t.apiKey != "" {
+		req.Header.Set("X-Redmine-API-Key", t.apiKey)
+	} else {
+		req.Header.Set("Authorization", t.auth)
+	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "wardori")
 	if in != nil {
@@ -385,6 +425,52 @@ func (t *ticketContent) markdown() string {
 		}
 	}
 	return b.String()
+}
+
+// preformatted is for Redmine, whose text is Textile or Markdown: a pre block
+// works in both, if nothing in it ends the block.
+func (t *ticketContent) preformatted() string {
+	var b strings.Builder
+	block := func(lines []string) {
+		b.WriteString("\n<pre>\n" + quietPre(strings.Join(lines, "\n")) + "\n</pre>\n")
+	}
+	b.WriteString("Found by Wardori: " + t.link + "\n")
+	block(t.facts)
+	for _, s := range t.sections {
+		if lines := s.lines(0); len(lines) > 0 {
+			b.WriteString("\n" + s.title + ":\n")
+			block(lines)
+		}
+	}
+	return b.String()
+}
+
+var htmlEntity = regexp.MustCompile(`^&(#|[A-Za-z][A-Za-z0-9]*;)`)
+
+// quietPre adds an invisible character after what Redmine acts on even in a pre
+// block: tags, entities, macros, and mentions, which it looks for in the raw
+// text. The links are for its old Markdown, which ignores the block. Nothing
+// else is touched, so that commands can be copied.
+func quietPre(text string) string {
+	var b strings.Builder
+	var last byte
+	for i := range len(text) {
+		c, next := text[i], byte(0)
+		if i+1 < len(text) {
+			next = text[i+1]
+		}
+		b.WriteByte(c)
+		if c == '<' || c == '{' && next == '{' || c == ']' && (next == '(' || next == '[' || next == ':') ||
+			c == '&' && htmlEntity.MatchString(text[i:]) || c == '@' && !wordByte(last) {
+			b.WriteString("\u200b")
+		}
+		last = c
+	}
+	return b.String()
+}
+
+func wordByte(c byte) bool {
+	return c == '_' || '0' <= c && c <= '9' || 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z'
 }
 
 // document is for Jira: plain text in the Atlassian Document Format.

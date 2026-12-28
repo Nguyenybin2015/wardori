@@ -136,7 +136,7 @@ export interface Issue {
   score: number;
   ignoreReason?: string;
 }
-export type TicketTarget = 'jira' | 'github' | 'gitlab';
+export type TicketTarget = 'jira' | 'github' | 'gitlab' | 'redmine';
 export interface Ticket {
   target: TicketTarget;
   /** "unknown": nobody can tell whether it exists. */

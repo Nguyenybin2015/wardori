@@ -50,7 +50,7 @@ func (s *server) createTicket(w http.ResponseWriter, r *http.Request, c *caller)
 		return err
 	}
 	if trackerNames[in.Target] == "" {
-		return fail(http.StatusBadRequest, "target must be jira, github or gitlab")
+		return fail(http.StatusBadRequest, "target must be jira, github, gitlab or redmine")
 	}
 
 	ctx := r.Context()
