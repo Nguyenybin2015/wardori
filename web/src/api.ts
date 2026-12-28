@@ -29,7 +29,8 @@ export type Flag =
   | 'aiExport'
   | 'packages'
   | 'trends'
-  | 'slackNew';
+  | 'slackNew'
+  | 'riskOwner';
 export type Features = Record<Flag, boolean>;
 export interface FeatureSettings extends Features {
   slackConfigured: boolean;
@@ -105,6 +106,9 @@ export interface Issue {
   lastSeen: string;
   fixedAt: string | null;
   ignoreUntil: string | null;
+  ignoredBy: '' | 'user' | 'policy';
+  /** Who answers for ignoring it; null without one, or while the feature is off. */
+  owner: { id: number; email: string; hasAccess: boolean } | null;
   dueAt: string | null;
   overdue: boolean;
   kind: Kind;

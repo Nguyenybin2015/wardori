@@ -8,7 +8,7 @@ import { useFlag } from '../session';
 import { cap, Empty, Env, EnvPicker, Icon, kindLabel, Load, n, PageHead, Pager, plural, REACH, Sev, Time } from '../ui';
 
 const LIMIT = 50;
-const SORTS = { score: 'Priority score', severity: 'Severity', newest: 'Newest' } as const;
+const SORTS = { score: 'Priority score', severity: 'Severity', newest: 'Newest', expiry: 'Ignored until' } as const;
 
 export function IssuesPage() {
   return (
@@ -22,6 +22,18 @@ export function IssuesPage() {
 }
 
 export const place = (i: Issue) => (i.package?.name ? `${i.package.name}@${i.package.version}` : i.location.file ? `${i.location.file}${i.location.startLine ? `:${i.location.startLine}` : ''}` : (i.location.resource ?? ''));
+
+/** Who answers for ignoring an issue. */
+export function Owner({ i }: { i: Issue }) {
+  if (i.ignoredBy === 'policy') return <span className="muted">Policy file</span>;
+  if (!i.owner) return <span className="muted">No owner</span>;
+  return (
+    <>
+      <span className="break">{i.owner.email}</span>
+      {!i.owner.hasAccess && <span className="tag vuln">No longer has access</span>}
+    </>
+  );
+}
 
 export function Due({ i }: { i: Issue }) {
   const label = dueLabel(i.dueAt, new Date());
@@ -43,7 +55,11 @@ export function IssueList({ projectId }: { projectId?: string }) {
   const severity = list('severity', SEVERITIES);
   const kind = list('kind', KINDS);
   const status = one('status', ['open', 'ignored', 'fixed'], 'open');
-  const sort = one('sort', ['score', 'severity', 'newest'], 'score');
+  const owners = useFlag('riskOwner') && status === 'ignored';
+  const expiring = owners ? one('expiring', ['', '30', 'never'], '') : '';
+  const sorts = (Object.keys(SORTS) as (keyof typeof SORTS)[]).filter((s) => owners || s !== 'expiry');
+  const bySort = expiring ? 'expiry' : 'score';
+  const sort = one('sort', sorts, bySort);
   const reach = one('reach', ['', ...REACHES], '');
   const project = projectId ?? search.get('project') ?? '';
   const q = search.get('q') ?? '';
@@ -63,11 +79,11 @@ export function IssueList({ projectId }: { projectId?: string }) {
   const toggle = (k: string, current: string[], v: string) => set({ [k]: (current.includes(v) ? current.filter((x) => x !== v) : [...current, v]).join(',') });
 
   const query = new URLSearchParams({ status, sort, limit: String(LIMIT), offset: String((page - 1) * LIMIT) });
-  for (const [k, v] of Object.entries({ project, environment, severity: severity.join(), kind: kind.join(), reach, q, kev: kev ? '1' : '', fixable: fixable ? '1' : '', overdue: overdue ? '1' : '' })) if (v) query.set(k, v);
+  for (const [k, v] of Object.entries({ project, environment, severity: severity.join(), kind: kind.join(), reach, q, kev: kev ? '1' : '', fixable: fixable ? '1' : '', overdue: overdue ? '1' : '', expiring })) if (v) query.set(k, v);
   const data = useApi<Page<Issue>>(`/findings?${query}`);
 
   const [showMore, setShowMore] = useState(false);
-  const active = severity.length + kind.length + Number(kev) + Number(fixable) + Number(overdue) + Number(Boolean(reach));
+  const active = severity.length + kind.length + Number(kev) + Number(fixable) + Number(overdue) + Number(Boolean(expiring)) + Number(Boolean(reach));
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
   useEffect(() => {
@@ -75,7 +91,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
     const t = setTimeout(() => set({ q: text.trim() }, true), 300);
     return () => clearTimeout(t);
   });
-  const filtered = severity.length + kind.length > 0 || Boolean(reach || q || kev || fixable || overdue || (!projectId && project));
+  const filtered = severity.length + kind.length > 0 || Boolean(reach || q || kev || fixable || overdue || expiring || (!projectId && project));
   const clear = () => {
     setText('');
     navigate(withEnv(path + (status === 'open' ? '' : `?status=${status}`), environment), { keepScroll: true });
@@ -112,7 +128,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
       <div className="filters" role="search" aria-label="Filter issues">
         <div className="seg" role="group" aria-label="Status">
           {(['open', 'ignored', 'fixed'] as const).map((s) => (
-            <button key={s} aria-pressed={status === s} onClick={() => set({ status: s === 'open' ? '' : s })}>
+            <button key={s} aria-pressed={status === s} onClick={() => set({ status: s === 'open' ? '' : s, expiring: '', ...(sort === 'expiry' && { sort: '' }) })}>
               {cap(s)}
             </button>
           ))}
@@ -132,10 +148,10 @@ export function IssueList({ projectId }: { projectId?: string }) {
             {project && !projects.data?.some((p) => String(p.id) === project) && <option value={project}>{projects.loading ? 'Loading…' : 'Unknown project'}</option>}
           </select>
         )}
-        <select aria-label="Sort by" value={sort} onChange={(e) => set({ sort: e.target.value === 'score' ? '' : e.target.value })}>
-          {Object.entries(SORTS).map(([v, l]) => (
+        <select aria-label="Sort by" value={sort} onChange={(e) => set({ sort: e.target.value === bySort ? '' : e.target.value })}>
+          {sorts.map((v) => (
             <option key={v} value={v}>
-              Sort: {l}
+              Sort: {SORTS[v]}
             </option>
           ))}
         </select>
@@ -170,6 +186,16 @@ export function IssueList({ projectId }: { projectId?: string }) {
             <button className="chip" aria-pressed={overdue} onClick={() => set({ overdue: overdue ? '' : '1' })}>
               Overdue
             </button>
+          )}
+          {owners && (
+            <>
+              <button className="chip" aria-pressed={expiring === '30'} onClick={() => set({ expiring: expiring === '30' ? '' : '30' })}>
+                Ends in 30 days
+              </button>
+              <button className="chip" aria-pressed={expiring === 'never'} onClick={() => set({ expiring: expiring === 'never' ? '' : 'never' })}>
+                No end date
+              </button>
+            </>
           )}
           <select aria-label="Reachability" value={reach} onChange={(e) => set({ reach: e.target.value })}>
             <option value="">Any reachability</option>
@@ -221,13 +247,13 @@ export function IssueList({ projectId }: { projectId?: string }) {
                     <th scope="col">Issue</th>
                     <th scope="col">Signals</th>
                     {!projectId && <th scope="col">Project</th>}
-                    <th scope="col">{status === 'fixed' ? 'Fixed' : 'First seen'}</th>
+                    <th scope="col">{owners ? 'Ignored' : status === 'fixed' ? 'Fixed' : 'First seen'}</th>
                     {deadlines && <th scope="col">Fix by</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((i) => (
-                    <IssueRow key={i.id} i={i} project={!projectId} deadline={deadlines} />
+                    <IssueRow key={i.id} i={i} project={!projectId} deadline={deadlines} owner={owners} />
                   ))}
                 </tbody>
               </table>
@@ -240,7 +266,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
   );
 }
 
-function IssueRow({ i, project, deadline }: { i: Issue; project: boolean; deadline: boolean }) {
+function IssueRow({ i, project, deadline, owner }: { i: Issue; project: boolean; deadline: boolean; owner: boolean }) {
   const reach = i.reachability && i.reachability !== 'unknown' ? REACH[i.reachability] : null;
   return (
     <tr>
@@ -272,9 +298,18 @@ function IssueRow({ i, project, deadline }: { i: Issue; project: boolean; deadli
           </div>
         </td>
       )}
-      <td className="c-time">
-        <Time at={i.status === 'fixed' ? i.fixedAt : i.firstSeen} />
-      </td>
+      {owner ? (
+        <td className="c-owner">
+          {i.ignoreUntil ? <>Until <Time at={i.ignoreUntil} date /></> : 'No end date'}
+          <div>
+            <Owner i={i} />
+          </div>
+        </td>
+      ) : (
+        <td className="c-time">
+          <Time at={i.status === 'fixed' ? i.fixedAt : i.firstSeen} />
+        </td>
+      )}
       {deadline && (
         <td className="c-time">
           <Due i={i} />

@@ -474,7 +474,8 @@ func queueUpsert(b *pgx.Batch, org, projectID int64, f *model.Finding, n known) 
 		ON CONFLICT (project_id, fingerprint) DO UPDATE SET
 			kind = excluded.kind, severity = excluded.severity, severity_rank = excluded.severity_rank, score = excluded.score,
 			reachability = excluded.reachability, kev = excluded.kev, fixable = excluded.fixable, search = excluded.search, data = excluded.data,
-			status = excluded.status, ignored_by = excluded.ignored_by, ignore_reason = excluded.ignore_reason, ignore_until = excluded.ignore_until,
+			status = excluded.status, ignored_by = excluded.ignored_by,
+			ignore_owner = CASE WHEN excluded.ignored_by = 'user' THEN findings.ignore_owner END, ignore_reason = excluded.ignore_reason, ignore_until = excluded.ignore_until,
 			last_seen = now(), fixed_at = NULL,
 			closed_at = CASE WHEN excluded.status = 'open' THEN NULL ELSE coalesce(findings.closed_at, now()) END,
 			sla_start = CASE WHEN `+policyEnded+` THEN findings.ignore_until WHEN $17 THEN now() ELSE findings.sla_start END,

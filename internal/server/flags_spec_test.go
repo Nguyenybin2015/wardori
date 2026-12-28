@@ -28,11 +28,12 @@ import (
 
 const turnedOff = "this feature is turned off"
 
-// flagNames are the flags of features that existed before; all start turned on.
+// flagNames are the flags that start turned on.
 var flagNames = []string{
 	"manualScan", "scheduledScan", "webhookScan", "reportUpload",
 	"scanDependencies", "scanCode", "scanSecrets", "scanConfig", "scanLicenses",
 	"ignoreIssues", "aiExport", "packages", "trends", "slackNew",
+	"riskOwner", // of docs/specs/risk-owner.md
 }
 
 // ---- helpers

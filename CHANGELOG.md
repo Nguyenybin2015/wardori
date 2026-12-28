@@ -10,6 +10,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
   on after an upgrade. The new fix deadlines and their Slack message start off
 - Fix deadlines: days to fix by severity (7, 30, 90 and 180 unless changed), a "Fix by" column and an "Overdue" filter
 - A Slack message, at most once a day, with the number of issues that passed their deadline
+- Whoever ignores an issue names an owner who answers for it. The list of ignored issues shows the owner and the end date, and
+  finds ignores that end in 30 days or never
+
+### Changed
+- An issue that `.wardori.yml` ignores can no longer be ignored in the dashboard as well. Before, that replaced the policy
 
 ## 0.4.4 - 2026-12-27
 

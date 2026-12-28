@@ -75,6 +75,7 @@ var matrix = map[string]spec{
 	"GET /api/projects/{id}":        {need: 'v', ok: 200}, "PATCH /api/projects/{id}": {need: 'm', ok: 200, body: `{"branch":"dev"}`},
 	"DELETE /api/projects/{id}": {need: 'm', ok: 204}, "POST /api/projects/{id}/scan": {need: 'd', ok: 202},
 	"GET /api/projects/{id}/scans": {need: 'v', ok: 200}, "GET /api/projects/{id}/packages": {need: 'v', ok: 200},
+	"GET /api/projects/{id}/owners":   {need: 'm', ok: 200},
 	"GET /api/findings/{id}":          {need: 'v', ok: 200, finding: true},
 	"PATCH /api/findings/{id}":        {need: 'm', ok: 200, finding: true, body: `{"status":"ignored","reason":"x"}`},
 	"POST /api/ingest":                {token: 400, body: `{}`},

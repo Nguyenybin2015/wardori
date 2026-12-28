@@ -111,7 +111,7 @@ func (s *server) maintain(ctx context.Context) {
 		{"reopen expired ignores", `WITH due AS (
 				SELECT id FROM findings WHERE status = 'ignored' AND ignore_until <= now() FOR UPDATE SKIP LOCKED
 			), reopened AS (
-				UPDATE findings SET status = 'open', ignored_by = '', ignore_reason = '', ignore_until = NULL, closed_at = NULL,
+				UPDATE findings SET status = 'open', ignored_by = '', ignore_owner = NULL, ignore_reason = '', ignore_until = NULL, closed_at = NULL,
 					` + restartSLA + `
 				FROM due WHERE findings.id = due.id RETURNING findings.id
 			)

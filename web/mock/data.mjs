@@ -101,7 +101,7 @@ export const findings = [];
 function push(f, seen) {
   const p = projects.find((x) => x.id === f.projectId);
   const id = findings.length + 101;
-  Object.assign(f, { id, fingerprint: `fp${id}`, projectName: p.name, status: f.status ?? 'open', firstSeen: ago(seen), lastSeen: p.lastScanAt, fixedAt: f.fixedAt ?? null, ignoreUntil: f.ignoreUntil ?? null, score: score(f) });
+  Object.assign(f, { id, fingerprint: `fp${id}`, projectName: p.name, status: f.status ?? 'open', firstSeen: ago(seen), lastSeen: p.lastScanAt, fixedAt: f.fixedAt ?? null, ignoreUntil: f.ignoreUntil ?? null, ownerId: f.status === 'ignored' ? [2, 1, 5, undefined][id % 4] : undefined, ignoredBy: f.status === 'ignored' && id % 5 === 0 ? 'policy' : undefined, score: score(f) });
   f.history = [{ at: f.firstSeen, actor: 'wardori', action: 'opened', note: 'Found by the scan of ' + (p.branch || p.name) }];
   if (f.status === 'fixed') f.history.unshift({ at: f.fixedAt, actor: 'wardori', action: 'fixed', note: '' });
   if (f.status === 'ignored') f.history.unshift({ at: ago(3), actor: 'member@example.com', action: 'ignored', note: f.ignoreReason });
@@ -119,7 +119,7 @@ for (let k = 0; k < 118; k++) {
   const roll = rnd();
   const status = roll < 0.66 ? 'open' : roll < 0.92 ? 'fixed' : 'ignored';
   const seen = 4 + rnd() * 70;
-  push({ projectId: deb ? 5 : pick([1, 3, 7, 8]), kind: deb ? 'container' : 'sca', ruleId: `EXAMPLE-2025-${1000 + k}`, title: `${name}: ${title.toLowerCase()}`, description: `Sample record. ${title} in ${name}.`, severity: sevOf(cvss), cvss, epss: +(rnd() * 0.02).toFixed(4), references: [], package: { name, version, ecosystem, fixedVersion: rnd() < 0.4 ? `${version}.1` : undefined, direct: false, dev: rnd() < 0.15, path: deb ? [] : ['sample-parent@2.0.1', `${name}@${version}`], file: deb ? '' : 'package-lock.json' }, location: { file: deb ? '' : 'package-lock.json' }, sources: ['trivy'], reachability: 'unknown', status, fixedAt: status === 'fixed' ? ago(rnd() * Math.min(seen, 28)) : null, ignoreReason: status === 'ignored' ? 'The affected command is not in the image path we run. Checked with the platform team.' : undefined, ignoreUntil: status === 'ignored' && rnd() < 0.5 ? ago(-60) : null }, seen);
+  push({ projectId: deb ? 5 : pick([1, 3, 7, 8]), kind: deb ? 'container' : 'sca', ruleId: `EXAMPLE-2025-${1000 + k}`, title: `${name}: ${title.toLowerCase()}`, description: `Sample record. ${title} in ${name}.`, severity: sevOf(cvss), cvss, epss: +(rnd() * 0.02).toFixed(4), references: [], package: { name, version, ecosystem, fixedVersion: rnd() < 0.4 ? `${version}.1` : undefined, direct: false, dev: rnd() < 0.15, path: deb ? [] : ['sample-parent@2.0.1', `${name}@${version}`], file: deb ? '' : 'package-lock.json' }, location: { file: deb ? '' : 'package-lock.json' }, sources: ['trivy'], reachability: 'unknown', status, fixedAt: status === 'fixed' ? ago(rnd() * Math.min(seen, 28)) : null, ignoreReason: status === 'ignored' ? 'The affected command is not in the image path we run. Checked with the platform team.' : undefined, ignoreUntil: status === 'ignored' && rnd() < 0.5 ? ago(k % 2 ? -60 : -20) : null }, seen);
 }
 
 const SEV = ['critical', 'high', 'medium', 'low', 'unknown'];
@@ -140,7 +140,7 @@ export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
   scanDependencies: true, scanCode: true, scanSecrets: true, scanConfig: true, scanLicenses: true,
-  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true,
+  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true,
 };
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
 const dueAt = (f) => (features.sla && f.status === 'open' && slaDays[f.severity] ? new Date(new Date(f.firstSeen).getTime() + slaDays[f.severity] * 86_400_000).toISOString() : null);
@@ -148,17 +148,22 @@ const isOverdue = (f) => Boolean(dueAt(f)) && dueAt(f) <= new Date().toISOString
 export const me = (u) => ({ ...u, features, canCreateProjects: atLeast(u.role, 'member') || mine(u).some((g) => atLeast(g.role, 'member')) });
 /** The projects a user may see, in one environment when `env` is set ("-" = unassigned). */
 export const visible = (user, env) => projects.map((p) => ({ ...p, role: access(user, p.name, p.environment).role })).filter((p) => p.role !== 'none' && (!env || p.environment === (env === '-' ? '' : env)));
+export const ownersOf = (p) => users.filter((u) => access(u, p.name, p.environment).role !== 'none').map(({ id, email }) => ({ id, email }));
+const ownerOf = (f, p) => {
+  const u = features.riskOwner && f.status === 'ignored' && f.ignoredBy !== 'policy' && users.find((x) => x.id === f.ownerId);
+  return u ? { id: u.id, email: u.email, hasAccess: ownersOf(p).some((o) => o.id === u.id) } : null;
+};
 export const issueFor = (user, f) => {
   const p = projects.find((x) => x.id === f.projectId);
-  return { ...f, dueAt: dueAt(f), overdue: isOverdue(f), environment: p.environment, canTriage: atLeast(access(user, p.name, p.environment).role, 'member') };
+  return { ...f, ignoredBy: f.status === 'ignored' ? (f.ignoredBy ?? 'user') : '', owner: ownerOf(f, p), dueAt: dueAt(f), overdue: isOverdue(f), environment: p.environment, canTriage: atLeast(access(user, p.name, p.environment).role, 'member') };
 };
 
 export function query(q, seen) {
   const list = (k) => q.get(k)?.split(',').filter(Boolean);
   const [sev, kind, s] = [list('severity'), list('kind'), q.get('q')?.toLowerCase()];
-  const sort = { severity: (a, b) => SEV.indexOf(a.severity) - SEV.indexOf(b.severity) || b.score - a.score, newest: (a, b) => b.firstSeen.localeCompare(a.firstSeen) }[q.get('sort')] ?? ((a, b) => b.score - a.score);
+  const sort = { severity: (a, b) => SEV.indexOf(a.severity) - SEV.indexOf(b.severity) || b.score - a.score, newest: (a, b) => b.firstSeen.localeCompare(a.firstSeen), expiry: (a, b) => (a.ignoreUntil ?? '9').localeCompare(b.ignoreUntil ?? '9') }[q.get('sort') ?? (q.get('expiring') ? 'expiry' : '')] ?? ((a, b) => b.score - a.score);
   return findings
-    .filter((f) => seen.has(f.projectId) && (!q.get('status') || f.status === q.get('status')) && (!q.get('project') || String(f.projectId) === q.get('project')) && (!sev || sev.includes(f.severity)) && (!kind || kind.includes(f.kind)) && (!q.get('reach') || f.reachability === q.get('reach')) && (!q.get('kev') || f.kev) && (q.get('overdue') !== '1' || isOverdue(f)) && (!q.get('fixable') || f.package?.fixedVersion) && (!s || `${f.ruleId} ${f.title} ${f.package?.name} ${f.location.file}`.toLowerCase().includes(s)))
+    .filter((f) => seen.has(f.projectId) && (!q.get('status') || f.status === q.get('status')) && (!q.get('project') || String(f.projectId) === q.get('project')) && (!sev || sev.includes(f.severity)) && (!kind || kind.includes(f.kind)) && (!q.get('reach') || f.reachability === q.get('reach')) && (!q.get('kev') || f.kev) && (q.get('overdue') !== '1' || isOverdue(f)) && (!q.get('expiring') || (q.get('expiring') === 'never' ? !f.ignoreUntil : f.ignoreUntil && f.ignoreUntil <= ago(-q.get('expiring')))) && (!q.get('fixable') || f.package?.fixedVersion) && (!s || `${f.ruleId} ${f.title} ${f.package?.name} ${f.location.file}`.toLowerCase().includes(s)))
     .sort(sort);
 }
 export function overview(user, env) {

@@ -128,9 +128,9 @@ func newLocalState(r *model.Report, log *slog.Logger) *localState {
 	topScore := 0
 	issues := make([]issue, 0, len(r.Findings))
 	for idx, f := range r.Findings {
-		st := statusOpen
+		st, ignoredBy := statusOpen, ""
 		if f.Ignored {
-			st = statusIgnored
+			st, ignoredBy = statusIgnored, "policy"
 		} else {
 			open.add(f.Severity)
 			if f.Score > topScore {
@@ -146,6 +146,7 @@ func newLocalState(r *model.Report, log *slog.Logger) *localState {
 			FirstSeen:   started,
 			LastSeen:    now,
 			IgnoreUntil: f.IgnoreUntil,
+			IgnoredBy:   ignoredBy,
 			Environment: r.Environment,
 			CanTriage:   false,
 		})
@@ -390,10 +391,10 @@ func (ls *localState) handleListFindings(w http.ResponseWriter, r *http.Request)
 	rchs := q.list("reach", reaches)
 	kevOnly := q.flag("kev")
 	fixOnly := q.flag("fixable")
-	overdue := q.flag("overdue")
+	overdue, expiring := q.flag("overdue"), q.expiring()
 	needle := strings.ToLower(strings.TrimSpace(q.Get("q")))
 	sortBy := q.Get("sort")
-	if sortBy != "" && sortBy != "score" && sortBy != "severity" && sortBy != "newest" {
+	if sortBy != "" && sortBy != "score" && sortBy != "severity" && sortBy != "newest" && (sortBy != "expiry" || st != statusIgnored) {
 		q.reject("sort")
 	}
 	limit, offset := q.limit(), q.int("offset", 0)
@@ -402,7 +403,7 @@ func (ls *localState) handleListFindings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if overdue {
+	if overdue || expiring != 0 || sortBy == "expiry" {
 		_ = writeJSON(w, http.StatusConflict, map[string]string{"error": errFeatureOff.Error()})
 		return
 	}

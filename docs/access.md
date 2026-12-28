@@ -71,11 +71,16 @@ users whose organisation role is admin (emergency access).
 
     GET    /api/features -> every flag as true or false, and slackConfigured     PATCH with the flags to change -> same as GET
                      flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanConfig,
-                     scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew
+                     scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew, riskOwner
                      409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on
                      the routes of a feature that is off answer 409 "this feature is turned off", after the permission checks
     GET    /api/sla -> {critical,high,medium,low}: days 1-3650, or null for no deadline     PUT with all four -> same as GET
     GET    /api/findings?overdue=1 (any user): 409 while sla is off
+    GET    /api/findings?status=ignored&expiring=1-365|never (any user): ignores that end within that many days, or never; sort=expiry
+    GET    /api/projects/{id}/owners (member) -> [{id,email}]: everyone who can see the project
+    PATCH  /api/findings/{id} {status:"ignored",reason,until|null,owner?}: owner is a user id, the caller when it is missing
+                     409 when the project's policy file ignores the finding
+    Finding -> ignoredBy "user"|"policy"|"", owner {id,email,hasAccess}|null. 409 for owner and expiring while riskOwner is off
 
     GET    /api/me -> adds features {every flag}, canCreateProjects; role = effective organisation-wide role, "none" allowed
     Project -> adds environment, role (caller's effective role)

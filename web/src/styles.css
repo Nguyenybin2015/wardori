@@ -220,7 +220,8 @@ td.main { font-weight: 600; }
 .c-project { max-width: 210px; }
 .c-project a { color: inherit; overflow-wrap: break-word; }
 .c-time { white-space: nowrap; color: var(--ink-2); }
-.c-time .tag.vuln, dd > .tag.vuln { margin-left: 0; }
+.c-owner { max-width: 230px; color: var(--ink-2); overflow-wrap: anywhere; }
+.c-time .tag.vuln, .c-owner .tag.vuln, dd > .tag.vuln { margin-left: 0; }
 .act { text-align: right; }
 .pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 14px; font-variant-numeric: tabular-nums; }
 .pager span { margin-right: 8px; color: var(--ink-2); }
@@ -416,7 +417,7 @@ details > :is(.notice, .muted) { margin: 0 16px 14px; }
   .issues td.signals:empty { display: none; }
   .issues td.signals .tag { margin-bottom: 0; }
   .issues td.c-project { order: 4; }
-  .issues td.c-time { order: 5; }
+  .issues td:is(.c-time, .c-owner) { order: 5; }
   .runs li { grid-template-columns: 1fr auto; }
 }
 @media (max-width: 720px) {

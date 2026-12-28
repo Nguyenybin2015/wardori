@@ -87,6 +87,11 @@ async function handle(req, url, body) {
     }
     const scans = (db.scans[p.id] ??= []);
     if (r[2] === '/scans') return { json: scans };
+    if (r[2] === '/owners') {
+      need('member', role);
+      needFlag('riskOwner');
+      return { json: db.ownersOf(p) };
+    }
     if (r[2] === '/packages') {
       needFlag('packages');
       const s = (q.get('q') ?? '').toLowerCase();
@@ -105,6 +110,7 @@ async function handle(req, url, body) {
   }
   if (is('GET', '/findings')) {
     if (q.get('overdue') === '1') needFlag('sla');
+    if (q.get('expiring') || q.get('sort') === 'expiry') needFlag('riskOwner');
     const out = page(db.query(q, new Set(db.visible(user, env).map((p) => p.id))), q);
     return { json: { ...out, items: out.items.map((f) => db.issueFor(user, f)) } };
   }
@@ -116,7 +122,8 @@ async function handle(req, url, body) {
       const ignore = body.status === 'ignored';
       if (ignore) needFlag('ignoreIssues');
       if (ignore && !body.reason?.trim()) fail(400, 'A reason is required.');
-      Object.assign(f, { status: body.status, ignored: ignore, ignoreReason: ignore ? body.reason : '', ignoreUntil: ignore ? body.until : null });
+      if (f.status === 'ignored' && f.ignoredBy === 'policy') fail(409, "this finding is ignored by the project's policy file; change it there");
+      Object.assign(f, { ownerId: ignore && db.features.riskOwner ? (body.owner ?? user.id) : undefined, ignoredBy: undefined, status: body.status, ignored: ignore, ignoreReason: ignore ? body.reason : '', ignoreUntil: ignore ? body.until : null });
       f.history.unshift({ at: now(), actor: user.email, action: ignore ? 'ignored' : 'reopened', note: body.reason ?? '' });
       audit(ignore ? 'finding.ignore' : 'finding.reopen', `${f.ruleId} in ${f.projectName}`, body.reason);
     }

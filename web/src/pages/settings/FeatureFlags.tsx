@@ -45,6 +45,7 @@ const GROUPS: { title: string; flags: [Flag, string, string][] }[] = [
     title: 'Working with issues',
     flags: [
       ['ignoreIssues', 'Ignore issues in the dashboard', 'While this is off, a .wardori.yml file in a repository can still ignore issues, and ignored issues can be reopened.'],
+      ['riskOwner', 'Owner of ignored issues', 'Names who answers for ignoring an issue, and lists ignored issues that open again soon or never.'],
       ['aiExport', 'Copy for AI', 'Copies open issues as text for a coding assistant.'],
       ['packages', 'Package list', 'The packages and licences of each project.'],
       ['trends', 'Trends and time to fix', 'The 30-day chart and the average time to fix on the overview.'],

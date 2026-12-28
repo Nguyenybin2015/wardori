@@ -41,6 +41,8 @@ type issue struct {
 	CanTriage   bool       `json:"canTriage"`
 	DueAt       *time.Time `json:"dueAt"`
 	Overdue     bool       `json:"overdue"`
+	IgnoredBy   string     `json:"ignoredBy"` // user, policy, or empty when it is not ignored
+	Owner       *owner     `json:"owner"`
 }
 
 type event struct {
@@ -59,16 +61,23 @@ const (
 const issueQuery = `SELECT f.data, f.id, f.project_id, p.name,
 		CASE WHEN f.status = 'ignored' AND f.ignore_until IS NOT NULL AND f.ignore_until <= now() THEN 'open' ELSE f.status END,
 		f.first_seen, f.last_seen, f.fixed_at, f.ignore_reason, f.ignore_until, p.environment,
-		` + dueF + `, coalesce(` + dueF + ` <= now(), false)
-	FROM findings f JOIN projects p ON p.id = f.project_id` + joinSettings
+		` + dueF + `, coalesce(` + dueF + ` <= now(), false),
+		f.ignored_by, u.id, coalesce(u.email, ''), CASE WHEN u.id IS NULL THEN false ELSE ` + userSees + ` END
+	FROM findings f JOIN projects p ON p.id = f.project_id` + joinSettings + joinOwner
 
 func (c *caller) scanIssue(row pgx.CollectableRow) (i issue, err error) {
-	var reason string
-	err = row.Scan(&i.Finding, &i.ID, &i.ProjectID, &i.ProjectName, &i.Status, &i.FirstSeen, &i.LastSeen, &i.FixedAt, &reason, &i.IgnoreUntil, &i.Environment, &i.DueAt, &i.Overdue)
+	var reason, by string
+	var ownerID *int64
+	var o owner
+	err = row.Scan(&i.Finding, &i.ID, &i.ProjectID, &i.ProjectName, &i.Status, &i.FirstSeen, &i.LastSeen, &i.FixedAt, &reason, &i.IgnoreUntil, &i.Environment, &i.DueAt, &i.Overdue,
+		&by, &ownerID, &o.Email, &o.HasAccess)
 	i.CanTriage = c.roleOn(i.ProjectName, i.Environment) >= member
 	i.Ignored, i.IgnoreReason = i.Status == statusIgnored, ""
 	if i.Ignored {
-		i.IgnoreReason = reason
+		i.IgnoreReason, i.IgnoredBy = reason, by
+		if ownerID != nil {
+			o.ID, i.Owner = *ownerID, &o
+		}
 	} else {
 		i.IgnoreUntil = nil
 	}
@@ -126,6 +135,17 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 	if overdue {
 		where += " AND " + dueF + " <= now()"
 	}
+	expiring, sort := q.expiring(), q.Get("sort")
+	switch expiring {
+	case 0:
+	case neverExpires:
+		where += " AND f.ignore_until IS NULL"
+	default:
+		and("f.ignore_until <= now() + make_interval(days => %s::int)", expiring)
+	}
+	if expiring != 0 && sort == "" {
+		sort = "expiry"
+	}
 	if v := strings.TrimSpace(q.Get("q")); v != "" {
 		and("f.search LIKE %s", likePattern(v))
 	}
@@ -134,8 +154,12 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 		"score":    "f.score DESC, f.id DESC",
 		"severity": "f.severity_rank DESC, f.score DESC, f.id DESC",
 		"newest":   "f.first_seen DESC, f.id DESC",
-	}[q.Get("sort")]
+		"expiry":   "f.ignore_until NULLS LAST, f.score DESC, f.id DESC",
+	}[sort]
 	if !ok {
+		q.reject("sort")
+	}
+	if sort == "expiry" && q.Get("status") != statusIgnored {
 		q.reject("sort")
 	}
 	limit, offset := q.limit(), q.int("offset", 0)
@@ -147,6 +171,11 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 	err := s.db.readTx(ctx, func(tx pgx.Tx) error {
 		if overdue {
 			if err := requireFlag(ctx, tx, c.org, flagSLA); err != nil {
+				return err
+			}
+		}
+		if expiring != 0 || sort == "expiry" {
+			if err := requireFlag(ctx, tx, c.org, flagRiskOwner); err != nil {
 				return err
 			}
 		}
@@ -225,6 +254,7 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 	var in struct {
 		Status, Reason string
 		Until          *string
+		Owner          *int64
 	}
 	if err := decode(w, r, &in); err != nil {
 		return err
@@ -232,6 +262,9 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 	in.Reason = strings.TrimSpace(in.Reason)
 	if utf8.RuneCountInString(in.Reason) > 1000 {
 		return fail(http.StatusBadRequest, "reason must not be longer than 1000 characters")
+	}
+	if in.Owner != nil && (*in.Owner < 1 || in.Status != statusIgnored) {
+		return fail(http.StatusBadRequest, "owner must be the id of a user, and only comes with the status ignored")
 	}
 	var until *time.Time
 	switch in.Status {
@@ -253,9 +286,15 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 		if err := lockFinding(ctx, tx, c, id, member); err != nil {
 			return err
 		}
+		owned := false // whether to store an owner
 		if in.Status == statusIgnored {
-			if err := requireFlag(ctx, tx, c.org, flagIgnoreIssues); err != nil {
+			o, err := loadSettings(ctx, tx, c.org)
+			if err != nil {
 				return err
+			}
+			owned = o.features[flagRiskOwner]
+			if !o.features[flagIgnoreIssues] || in.Owner != nil && !owned {
+				return errFeatureOff
 			}
 		}
 		var status, by string
@@ -269,26 +308,38 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 			return err
 		case status == statusFixed:
 			return fail(http.StatusConflict, "this finding is already fixed")
-		case in.Status == statusOpen && status == statusIgnored && by == "policy" && (curUntil == nil || curUntil.After(time.Now())):
+		case status == statusIgnored && by == "policy" && (curUntil == nil || curUntil.After(time.Now())):
 			return fail(http.StatusConflict, "this finding is ignored by the project's policy file; change it there")
 		}
 		if in.Status != statusOpen || status != statusOpen {
-			action := "ignored"
+			action, note := "ignored", in.Reason
 			if in.Status == statusOpen {
 				action = "reopened"
-				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'open', ignored_by = '', ignore_reason = '', ignore_until = NULL, closed_at = NULL,
+				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'open', ignored_by = '', ignore_owner = NULL, ignore_reason = '', ignore_until = NULL, closed_at = NULL,
 					`+restartSLA+` WHERE id = $1 AND org_id = $2`, id, c.org)
 			} else {
-				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'ignored', ignored_by = 'user', ignore_reason = $3, ignore_until = $4,
-					closed_at = coalesce(closed_at, now()), `+restartSLA+` WHERE id = $1 AND org_id = $2`, id, c.org, in.Reason, until)
+				var owner *int64
+				if owned {
+					owner = &c.user
+					if in.Owner != nil {
+						owner = in.Owner
+					}
+					email, err := ownerEmail(ctx, tx, id, *owner)
+					if err != nil {
+						return err
+					}
+					note += " (owner: " + email + ")"
+				}
+				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'ignored', ignored_by = 'user', ignore_owner = $5, ignore_reason = $3, ignore_until = $4,
+					closed_at = coalesce(closed_at, now()), `+restartSLA+` WHERE id = $1 AND org_id = $2`, id, c.org, in.Reason, until, owner)
 			}
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, "INSERT INTO finding_events (finding_id, actor, action, note) VALUES ($1, $2, $3, $4)", id, c.name, action, in.Reason); err != nil {
+			if _, err := tx.Exec(ctx, "INSERT INTO finding_events (finding_id, actor, action, note) VALUES ($1, $2, $3, $4)", id, c.name, action, note); err != nil {
 				return err
 			}
-			if err := audit(ctx, tx, c.org, c.name, "finding."+action, fmt.Sprintf("finding %d", id), in.Reason); err != nil {
+			if err := audit(ctx, tx, c.org, c.name, "finding."+action, fmt.Sprintf("finding %d", id), note); err != nil {
 				return err
 			}
 		}
