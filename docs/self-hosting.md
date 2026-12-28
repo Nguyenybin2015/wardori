@@ -193,6 +193,15 @@ docker system df                      # disk space
 
 Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
 
+## Fix deadlines
+
+An administrator turns them on under **Settings, Feature flags** and sets the days to fix an issue by severity. Issues then show
+when they must be fixed, and **Issues** has an **Overdue** filter. The time runs from the day an issue was first seen, came
+back after a fix, or stopped being ignored by `.wardori.yml`. Ignoring and reopening an issue in the dashboard gives no more time.
+
+With `WARDORI_SLACK_WEBHOOK` set, the same page turns on a daily message about issues that passed their deadline. It has
+only numbers and a link. The day is counted in UTC, and a failed message is tried again after an hour, three times a day at most.
+
 ## Without Docker
 
 The `wardori` program contains the server. You need PostgreSQL 17 with an empty database, and git:

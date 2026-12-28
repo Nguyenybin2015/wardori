@@ -39,6 +39,8 @@ type issue struct {
 	IgnoreUntil *time.Time `json:"ignoreUntil"`
 	Environment string     `json:"environment"`
 	CanTriage   bool       `json:"canTriage"`
+	DueAt       *time.Time `json:"dueAt"`
+	Overdue     bool       `json:"overdue"`
 }
 
 type event struct {
@@ -56,12 +58,13 @@ const (
 
 const issueQuery = `SELECT f.data, f.id, f.project_id, p.name,
 		CASE WHEN f.status = 'ignored' AND f.ignore_until IS NOT NULL AND f.ignore_until <= now() THEN 'open' ELSE f.status END,
-		f.first_seen, f.last_seen, f.fixed_at, f.ignore_reason, f.ignore_until, p.environment
-	FROM findings f JOIN projects p ON p.id = f.project_id `
+		f.first_seen, f.last_seen, f.fixed_at, f.ignore_reason, f.ignore_until, p.environment,
+		` + dueF + `, coalesce(` + dueF + ` <= now(), false)
+	FROM findings f JOIN projects p ON p.id = f.project_id` + joinSettings
 
 func (c *caller) scanIssue(row pgx.CollectableRow) (i issue, err error) {
 	var reason string
-	err = row.Scan(&i.Finding, &i.ID, &i.ProjectID, &i.ProjectName, &i.Status, &i.FirstSeen, &i.LastSeen, &i.FixedAt, &reason, &i.IgnoreUntil, &i.Environment)
+	err = row.Scan(&i.Finding, &i.ID, &i.ProjectID, &i.ProjectName, &i.Status, &i.FirstSeen, &i.LastSeen, &i.FixedAt, &reason, &i.IgnoreUntil, &i.Environment, &i.DueAt, &i.Overdue)
 	i.CanTriage = c.roleOn(i.ProjectName, i.Environment) >= member
 	i.Ignored, i.IgnoreReason = i.Status == statusIgnored, ""
 	if i.Ignored {
@@ -119,6 +122,10 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 	if q.flag("fixable") {
 		where += " AND f.fixable"
 	}
+	overdue := q.flag("overdue")
+	if overdue {
+		where += " AND " + dueF + " <= now()"
+	}
 	if v := strings.TrimSpace(q.Get("q")); v != "" {
 		and("f.search LIKE %s", likePattern(v))
 	}
@@ -138,7 +145,14 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 
 	ctx, out := r.Context(), page[issue]{Items: []issue{}}
 	err := s.db.readTx(ctx, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM findings f "+where, a...).Scan(&out.Total); err != nil {
+		if overdue {
+			if o, err := loadSettings(ctx, tx, c.org); err != nil {
+				return err
+			} else if !o.SLA {
+				return errFeatureOff
+			}
+		}
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM findings f"+joinSettings+where, a...).Scan(&out.Total); err != nil {
 			return err
 		}
 		rows, _ := tx.Query(ctx, fmt.Sprintf("%s %s ORDER BY %s LIMIT %d OFFSET %d", issueQuery, where, order, limit, offset), a...)
@@ -259,11 +273,11 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 			action := "ignored"
 			if in.Status == statusOpen {
 				action = "reopened"
-				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'open', ignored_by = '', ignore_reason = '', ignore_until = NULL, closed_at = NULL
-					WHERE id = $1 AND org_id = $2`, id, c.org)
+				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'open', ignored_by = '', ignore_reason = '', ignore_until = NULL, closed_at = NULL,
+					`+restartSLA+` WHERE id = $1 AND org_id = $2`, id, c.org)
 			} else {
 				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'ignored', ignored_by = 'user', ignore_reason = $3, ignore_until = $4,
-					closed_at = coalesce(closed_at, now()) WHERE id = $1 AND org_id = $2`, id, c.org, in.Reason, until)
+					closed_at = coalesce(closed_at, now()), `+restartSLA+` WHERE id = $1 AND org_id = $2`, id, c.org, in.Reason, until)
 			}
 			if err != nil {
 				return err

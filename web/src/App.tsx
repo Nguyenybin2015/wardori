@@ -95,8 +95,8 @@ export function App() {
         if (!(e instanceof ApiError && e.status === 401)) alert(`You are still signed in. ${(e as Error).message}`);
       }
     };
-    return { user, logout: () => void logout() };
-  }, [user]);
+    return { user, logout: () => void logout(), reload: load };
+  }, [user, load]);
 
   if (error)
     return (

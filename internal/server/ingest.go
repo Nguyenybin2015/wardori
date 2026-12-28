@@ -138,6 +138,7 @@ type known struct {
 	by      string // who ignored it: user, policy or empty
 	reason  string
 	until   *time.Time
+	restart bool // the time to fix it starts again
 }
 
 type findingEvent struct{ fingerprint, actor, action, note string }
@@ -381,6 +382,9 @@ func transition(e known, existed bool, f *model.Finding, now time.Time, note str
 		next = known{status: statusIgnored, by: "policy", reason: f.IgnoreReason, until: f.IgnoreUntil}
 	}
 
+	// A user who ignores and reopens a finding gains no time to fix it.
+	next.restart = existed && (e.status == statusFixed || e.status == statusIgnored && e.by == "policy" && next.status == statusOpen)
+
 	switch {
 	case !existed:
 		add("scan", "opened", note)
@@ -459,9 +463,11 @@ func queueUpsert(b *pgx.Batch, org, projectID int64, f *model.Finding, n known) 
 			reachability = excluded.reachability, kev = excluded.kev, fixable = excluded.fixable, search = excluded.search, data = excluded.data,
 			status = excluded.status, ignored_by = excluded.ignored_by, ignore_reason = excluded.ignore_reason, ignore_until = excluded.ignore_until,
 			last_seen = now(), fixed_at = NULL,
-			closed_at = CASE WHEN excluded.status = 'open' THEN NULL ELSE coalesce(findings.closed_at, now()) END`,
+			closed_at = CASE WHEN excluded.status = 'open' THEN NULL ELSE coalesce(findings.closed_at, now()) END,
+			sla_start = CASE WHEN `+policyEnded+` THEN findings.ignore_until WHEN $17 THEN now() ELSE findings.sla_start END,
+			overdue_notified_at = CASE WHEN $17 OR `+policyEnded+` THEN NULL ELSE findings.overdue_notified_at END`,
 		org, projectID, f.Fingerprint, string(f.Kind), string(f.Severity), f.Severity.Rank(), f.Score, string(f.Reachability), f.KEV, fixable,
-		strings.ToLower(strings.Join(words, "\n")), f, n.status, n.by, n.reason, n.until)
+		strings.ToLower(strings.Join(words, "\n")), f, n.status, n.by, n.reason, n.until, n.restart)
 }
 
 func saveEvents(ctx context.Context, tx pgx.Tx, projectID int64, events []findingEvent) error {

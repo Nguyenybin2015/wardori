@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { ROLES, type Role, type User } from './api';
 
-export const SessionCtx = createContext<{ user: User; logout: () => void } | null>(null);
+export const SessionCtx = createContext<{ user: User; logout: () => void; reload: () => void } | null>(null);
 export function useSession() {
   const s = useContext(SessionCtx);
   if (!s) throw new Error('useSession outside a session');
@@ -17,5 +17,5 @@ export const ROLE_HELP: Record<Role, string> = {
   viewer: 'Reads projects, issues, scans and packages.',
   developer: 'Also starts scans.',
   member: 'Also ignores and reopens issues, and creates, edits and deletes projects.',
-  admin: 'Also manages users, groups, access, tokens, single sign-on and environments, and reads the audit log.',
+  admin: 'Also manages users, groups, access, tokens, single sign-on, environments and feature flags, and reads the audit log.',
 };

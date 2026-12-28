@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { api, guard, useApi, type Issue, type IssueDetail } from '../api';
 import { Link } from '../router';
 import { explainScore, percent } from '../score';
+import { Due } from './Issues';
 import { cap, Copy, Dialog, Env, ErrorBox, ExtLink, Field, Icon, kindLabel, Load, n, PageHead, REACH, Sev, Time, useSubmit } from '../ui';
 
 export function IssuePage({ id }: { id: string }) {
@@ -286,6 +287,14 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
             <dd>
               <Time at={i.firstSeen} />
             </dd>
+            {i.dueAt && (
+              <>
+                <dt>Fix by</dt>
+                <dd>
+                  <Due i={i} />
+                </dd>
+              </>
+            )}
             <dt>Last seen</dt>
             <dd>
               <Time at={i.lastSeen} />

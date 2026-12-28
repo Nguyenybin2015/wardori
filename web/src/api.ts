@@ -12,6 +12,17 @@ export type Role = (typeof ROLES)[number];
 export type Id = number | string;
 export type Counts = Partial<Record<Severity, number>>;
 
+/** What the organisation switched on. */
+export interface Features {
+  sla: boolean;
+  slaSlack: boolean;
+}
+export interface FeatureSettings extends Features {
+  slackConfigured: boolean;
+}
+/** Days to fix an issue; null = no deadline. */
+export type SlaDays = Record<'critical' | 'high' | 'medium' | 'low', number | null>;
+
 export interface User {
   id: Id;
   email: string;
@@ -20,6 +31,7 @@ export interface User {
   org?: string;
   canCreateProjects?: boolean;
   hasPassword?: boolean;
+  features?: Features;
   sso?: boolean;
 }
 export interface Project {
@@ -79,6 +91,8 @@ export interface Issue {
   lastSeen: string;
   fixedAt: string | null;
   ignoreUntil: string | null;
+  dueAt: string | null;
+  overdue: boolean;
   kind: Kind;
   ruleId: string;
   aliases?: string[];

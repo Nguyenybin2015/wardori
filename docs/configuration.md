@@ -18,7 +18,7 @@ Settings are environment variables. With Docker Compose they go in `.env`; run `
 | `WARDORI_GIT_TOKEN_ORG` | `default` | The only organisation that may use it |
 | `WARDORI_ALLOW_PRIVATE_GIT` | | `1`: repositories may be on private addresses. Members can then make the server connect to your network. |
 | `WARDORI_GITHUB_WEBHOOK_SECRET` | | Turns on `POST /api/webhooks/github`. One secret for the whole server. |
-| `WARDORI_SLACK_WEBHOOK` | | Announces new findings. One address for the whole server. |
+| `WARDORI_SLACK_WEBHOOK` | | Announces new findings, and overdue ones when an organisation turns that on. One address for the whole server. |
 | `WARDORI_ALLOW_PRIVATE_SLACK` | | `1`: allow `WARDORI_SLACK_WEBHOOK` to use `http://` or target a private network address (such as an internal relay). |
 
 ## Command line

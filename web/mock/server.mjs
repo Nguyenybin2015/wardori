@@ -41,7 +41,7 @@ async function handle(req, url, body) {
   if (is('POST', '/login')) {
     const u = db.users.find((x) => x.email === body.email);
     if (!u || body.password === 'wrong') fail(401, 'Wrong email or password.');
-    return { cookie: `mock=${u.id}; Path=/; HttpOnly; SameSite=Lax`, json: u };
+    return { cookie: `mock=${u.id}; Path=/; HttpOnly; SameSite=Lax`, json: db.me(u) };
   }
   if (is('GET', '/auth-config')) return { json: { sso: db.sso.enabled && db.sso.configured ? { enabled: true, org: 'Acme', label: db.sso.label || null } : { enabled: false, org: null, label: null } } };
   if (is('GET', '/sso/start')) return q.get('org') === 'Acme' ? { status: 302, location: q.get('return') || '/', cookie: 'mock=4; Path=/; HttpOnly; SameSite=Lax' } : { status: 303, location: '/login?sso_error=unavailable' };
@@ -101,6 +101,7 @@ async function handle(req, url, body) {
     }
   }
   if (is('GET', '/findings')) {
+    if (q.get('overdue') === '1' && !db.features.sla) fail(409, 'this feature is turned off');
     const out = page(db.query(q, new Set(db.visible(user, env).map((p) => p.id))), q);
     return { json: { ...out, items: out.items.map((f) => db.issueFor(user, f)) } };
   }
@@ -118,6 +119,22 @@ async function handle(req, url, body) {
     return { json: db.issueFor(user, f) };
   }
   need('admin');
+  const featureSettings = () => ({ ...db.features, slackConfigured: !process.env.MOCK_NO_SLACK });
+  if (is('GET', '/features')) return { json: featureSettings() };
+  if (is('PATCH', '/features')) {
+    const next = { ...db.features, ...(body.sla === false && { slaSlack: false }), ...body };
+    if (next.slaSlack && !next.sla) fail(409, 'the Slack message needs fix deadlines to be on');
+    if (next.slaSlack && process.env.MOCK_NO_SLACK) fail(409, 'the Slack message needs WARDORI_SLACK_WEBHOOK to be set on the server');
+    Object.assign(db.features, next);
+    audit('features.update', '', JSON.stringify(body));
+    return { json: featureSettings() };
+  }
+  if (is('GET', '/sla')) return { json: db.slaDays };
+  if (is('PUT', '/sla')) {
+    Object.assign(db.slaDays, body);
+    audit('sla.update', '', JSON.stringify(body));
+    return { json: db.slaDays };
+  }
   if (is('GET', '/tokens')) return { json: db.tokens };
   if (is('POST', '/tokens')) {
     const token = `wdr_${'mock'.repeat(10)}`;

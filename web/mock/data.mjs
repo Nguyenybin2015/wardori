@@ -137,12 +137,16 @@ export function access(user, name, env) {
   return { role, via: all.filter((a) => a.role === role).map((a) => a.via) };
 }
 export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
-export const me = (u) => ({ ...u, canCreateProjects: atLeast(u.role, 'member') || mine(u).some((g) => atLeast(g.role, 'member')) });
+export const features = { sla: false, slaSlack: false };
+export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
+const dueAt = (f) => (features.sla && f.status === 'open' && slaDays[f.severity] ? new Date(new Date(f.firstSeen).getTime() + slaDays[f.severity] * 86_400_000).toISOString() : null);
+const isOverdue = (f) => Boolean(dueAt(f)) && dueAt(f) <= new Date().toISOString();
+export const me = (u) => ({ ...u, features, canCreateProjects: atLeast(u.role, 'member') || mine(u).some((g) => atLeast(g.role, 'member')) });
 /** The projects a user may see, in one environment when `env` is set ("-" = unassigned). */
 export const visible = (user, env) => projects.map((p) => ({ ...p, role: access(user, p.name, p.environment).role })).filter((p) => p.role !== 'none' && (!env || p.environment === (env === '-' ? '' : env)));
 export const issueFor = (user, f) => {
   const p = projects.find((x) => x.id === f.projectId);
-  return { ...f, environment: p.environment, canTriage: atLeast(access(user, p.name, p.environment).role, 'member') };
+  return { ...f, dueAt: dueAt(f), overdue: isOverdue(f), environment: p.environment, canTriage: atLeast(access(user, p.name, p.environment).role, 'member') };
 };
 
 export function query(q, seen) {
@@ -150,7 +154,7 @@ export function query(q, seen) {
   const [sev, kind, s] = [list('severity'), list('kind'), q.get('q')?.toLowerCase()];
   const sort = { severity: (a, b) => SEV.indexOf(a.severity) - SEV.indexOf(b.severity) || b.score - a.score, newest: (a, b) => b.firstSeen.localeCompare(a.firstSeen) }[q.get('sort')] ?? ((a, b) => b.score - a.score);
   return findings
-    .filter((f) => seen.has(f.projectId) && (!q.get('status') || f.status === q.get('status')) && (!q.get('project') || String(f.projectId) === q.get('project')) && (!sev || sev.includes(f.severity)) && (!kind || kind.includes(f.kind)) && (!q.get('reach') || f.reachability === q.get('reach')) && (!q.get('kev') || f.kev) && (!q.get('fixable') || f.package?.fixedVersion) && (!s || `${f.ruleId} ${f.title} ${f.package?.name} ${f.location.file}`.toLowerCase().includes(s)))
+    .filter((f) => seen.has(f.projectId) && (!q.get('status') || f.status === q.get('status')) && (!q.get('project') || String(f.projectId) === q.get('project')) && (!sev || sev.includes(f.severity)) && (!kind || kind.includes(f.kind)) && (!q.get('reach') || f.reachability === q.get('reach')) && (!q.get('kev') || f.kev) && (q.get('overdue') !== '1' || isOverdue(f)) && (!q.get('fixable') || f.package?.fixedVersion) && (!s || `${f.ruleId} ${f.title} ${f.package?.name} ${f.location.file}`.toLowerCase().includes(s)))
     .sort(sort);
 }
 export function overview(user, env) {

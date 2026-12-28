@@ -14,7 +14,7 @@ Extends the REST contract in architecture.md. This file wins where they differ.
   | viewer | read projects, findings, scans, packages |
   | developer | start a scan |
   | member | ignore/reopen findings; create, edit, delete projects |
-  | admin | org-wide only: users, groups, grants, tokens, SSO, environments, audit |
+  | admin | org-wide only: users, groups, grants, tokens, SSO, environments, feature flags, fix deadlines, audit |
 
 - **Grant** = subject (user or group) + role + scope. Scope is a project (exact name, or a
   prefix ending in `*`; null = all) and an environment (null = all, including unassigned).
@@ -69,10 +69,15 @@ users whose organisation role is admin (emergency access).
     POST   /api/me/password {current,new} (any user with a password) -> 204, ends the user's other sessions
     GET    /api/tokens -> adds project|null, environment|null, expiresAt|null     POST {name,project,environment,expiresInDays|null}
 
-    GET    /api/me -> adds canCreateProjects; role = effective organisation-wide role, "none" allowed
+    GET    /api/features -> {sla,slaSlack,slackConfigured}     PATCH with one or both of {sla,slaSlack} -> same as GET
+                     409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off
+    GET    /api/sla -> {critical,high,medium,low}: days 1-3650, or null for no deadline     PUT with all four -> same as GET
+    GET    /api/findings?overdue=1 (any user): 409 while sla is off
+
+    GET    /api/me -> adds features {sla,slaSlack}, canCreateProjects; role = effective organisation-wide role, "none" allowed
     Project -> adds environment, role (caller's effective role)
     POST   /api/projects {name,repoUrl,branch,environment}
     PATCH  /api/projects/{id} {environment?,branch?} -> Project   (member in the old and the new scope; 409 on duplicate)
-    Issue  -> adds environment, canTriage
+    Issue  -> adds environment, canTriage, dueAt|null, overdue
     GET    /api/projects, /api/overview, /api/findings accept ?environment= ("-" = unassigned)
     model.Report -> environment; unknown environment on ingest = 422

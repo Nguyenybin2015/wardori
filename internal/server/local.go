@@ -385,6 +385,7 @@ func (ls *localState) handleListFindings(w http.ResponseWriter, r *http.Request)
 	rchs := q.list("reach", reaches)
 	kevOnly := q.flag("kev")
 	fixOnly := q.flag("fixable")
+	overdue := q.flag("overdue")
 	needle := strings.ToLower(strings.TrimSpace(q.Get("q")))
 	sortBy := q.Get("sort")
 	if sortBy != "" && sortBy != "score" && sortBy != "severity" && sortBy != "newest" {
@@ -393,6 +394,11 @@ func (ls *localState) handleListFindings(w http.ResponseWriter, r *http.Request)
 	limit, offset := q.limit(), q.int("offset", 0)
 	if q.err != nil {
 		_ = writeJSON(w, http.StatusBadRequest, map[string]string{"error": q.err.Error()})
+		return
+	}
+
+	if overdue {
+		_ = writeJSON(w, http.StatusConflict, map[string]string{"error": errFeatureOff.Error()})
 		return
 	}
 

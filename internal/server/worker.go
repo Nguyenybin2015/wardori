@@ -110,8 +110,9 @@ func (s *server) maintain(ctx context.Context) {
 		{"reopen expired ignores", `WITH due AS (
 				SELECT id FROM findings WHERE status = 'ignored' AND ignore_until <= now() FOR UPDATE SKIP LOCKED
 			), reopened AS (
-				UPDATE findings f SET status = 'open', ignored_by = '', ignore_reason = '', ignore_until = NULL, closed_at = NULL
-				FROM due WHERE f.id = due.id RETURNING f.id
+				UPDATE findings SET status = 'open', ignored_by = '', ignore_reason = '', ignore_until = NULL, closed_at = NULL,
+					` + restartSLA + `
+				FROM due WHERE findings.id = due.id RETURNING findings.id
 			)
 			INSERT INTO finding_events (finding_id, actor, action, note) SELECT id, 'system', 'reopened', 'ignore expired' FROM reopened`},
 		{"delete expired sign-ins", "DELETE FROM sso_states WHERE expires_at < now()"},
@@ -121,6 +122,9 @@ func (s *server) maintain(ctx context.Context) {
 		if _, err := s.db.exec(ctx, step.sql); err != nil && ctx.Err() == nil {
 			s.log.Error("maintenance failed", "step", step.name, "err", err)
 		}
+	}
+	if err := s.notifyOverdue(ctx); err != nil && ctx.Err() == nil {
+		s.log.Error("maintenance failed", "step", "report overdue findings", "err", err)
 	}
 	if s.cfg.Scan == nil {
 		return

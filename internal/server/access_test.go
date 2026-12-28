@@ -99,6 +99,10 @@ var matrix = map[string]spec{
 	"DELETE /api/users/{id}":          {admin: 404, path: "/api/users/999999"},
 	"GET /api/users/{id}/access":      {admin: 404, path: "/api/users/999999/access"},
 	"GET /api/audit":                  {admin: 200},
+	"GET /api/features":               {admin: 200},
+	"PATCH /api/features":             {admin: 400, body: `{}`},
+	"GET /api/sla":                    {admin: 200},
+	"PUT /api/sla":                    {admin: 400, body: `{}`},
 }
 
 var testKey = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))

@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { envLabel, withEnv } from '../access';
 import { apiText, KINDS, REACHES, SEVERITIES, useApi, type Issue, type Page, type Project } from '../api';
 import { AI_EXPORT_PRIVACY, aiExportPath } from '../ai-export';
+import { dueLabel } from '../features';
 import { Link, navigate, useLocation } from '../router';
+import { useSession } from '../session';
 import { cap, Empty, Env, EnvPicker, Icon, kindLabel, Load, n, PageHead, Pager, plural, REACH, Sev, Time } from '../ui';
 
 const LIMIT = 50;
@@ -21,6 +23,16 @@ export function IssuesPage() {
 
 export const place = (i: Issue) => (i.package?.name ? `${i.package.name}@${i.package.version}` : i.location.file ? `${i.location.file}${i.location.startLine ? `:${i.location.startLine}` : ''}` : (i.location.resource ?? ''));
 
+export function Due({ i }: { i: Issue }) {
+  const label = dueLabel(i.dueAt, new Date());
+  if (!i.dueAt || !label) return <span className="muted">No deadline</span>;
+  return (
+    <time dateTime={i.dueAt} title={new Date(i.dueAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} className={i.overdue ? 'tag vuln' : undefined}>
+      {label}
+    </time>
+  );
+}
+
 /** All filter state lives in the URL, so a view can be shared and survives going back. */
 export function IssueList({ projectId }: { projectId?: string }) {
   const { path, search } = useLocation();
@@ -37,6 +49,8 @@ export function IssueList({ projectId }: { projectId?: string }) {
   const q = search.get('q') ?? '';
   const kev = search.get('kev') === '1';
   const fixable = search.get('fixable') === '1';
+  const deadlines = Boolean(useSession().user.features?.sla) && status === 'open';
+  const overdue = deadlines && search.get('overdue') === '1';
   const page = Math.max(1, Math.floor(Number(search.get('page'))) || 1);
 
   const set = (changes: Record<string, string>, replace = false) => {
@@ -49,11 +63,11 @@ export function IssueList({ projectId }: { projectId?: string }) {
   const toggle = (k: string, current: string[], v: string) => set({ [k]: (current.includes(v) ? current.filter((x) => x !== v) : [...current, v]).join(',') });
 
   const query = new URLSearchParams({ status, sort, limit: String(LIMIT), offset: String((page - 1) * LIMIT) });
-  for (const [k, v] of Object.entries({ project, environment, severity: severity.join(), kind: kind.join(), reach, q, kev: kev ? '1' : '', fixable: fixable ? '1' : '' })) if (v) query.set(k, v);
+  for (const [k, v] of Object.entries({ project, environment, severity: severity.join(), kind: kind.join(), reach, q, kev: kev ? '1' : '', fixable: fixable ? '1' : '', overdue: overdue ? '1' : '' })) if (v) query.set(k, v);
   const data = useApi<Page<Issue>>(`/findings?${query}`);
 
   const [showMore, setShowMore] = useState(false);
-  const active = severity.length + kind.length + Number(kev) + Number(fixable) + Number(Boolean(reach));
+  const active = severity.length + kind.length + Number(kev) + Number(fixable) + Number(overdue) + Number(Boolean(reach));
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
   useEffect(() => {
@@ -61,7 +75,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
     const t = setTimeout(() => set({ q: text.trim() }, true), 300);
     return () => clearTimeout(t);
   });
-  const filtered = severity.length + kind.length > 0 || Boolean(reach || q || kev || fixable || (!projectId && project));
+  const filtered = severity.length + kind.length > 0 || Boolean(reach || q || kev || fixable || overdue || (!projectId && project));
   const clear = () => {
     setText('');
     navigate(withEnv(path + (status === 'open' ? '' : `?status=${status}`), environment), { keepScroll: true });
@@ -151,6 +165,11 @@ export function IssueList({ projectId }: { projectId?: string }) {
           <button className="chip" aria-pressed={fixable} onClick={() => set({ fixable: fixable ? '' : '1' })}>
             Fix available
           </button>
+          {deadlines && (
+            <button className="chip" aria-pressed={overdue} onClick={() => set({ overdue: overdue ? '' : '1' })}>
+              Overdue
+            </button>
+          )}
           <select aria-label="Reachability" value={reach} onChange={(e) => set({ reach: e.target.value })}>
             <option value="">Any reachability</option>
             {REACHES.map((r) => (
@@ -202,11 +221,12 @@ export function IssueList({ projectId }: { projectId?: string }) {
                     <th scope="col">Signals</th>
                     {!projectId && <th scope="col">Project</th>}
                     <th scope="col">{status === 'fixed' ? 'Fixed' : 'First seen'}</th>
+                    {deadlines && <th scope="col">Fix by</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((i) => (
-                    <IssueRow key={i.id} i={i} project={!projectId} />
+                    <IssueRow key={i.id} i={i} project={!projectId} deadline={deadlines} />
                   ))}
                 </tbody>
               </table>
@@ -219,7 +239,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
   );
 }
 
-function IssueRow({ i, project }: { i: Issue; project: boolean }) {
+function IssueRow({ i, project, deadline }: { i: Issue; project: boolean; deadline: boolean }) {
   const reach = i.reachability && i.reachability !== 'unknown' ? REACH[i.reachability] : null;
   return (
     <tr>
@@ -254,6 +274,11 @@ function IssueRow({ i, project }: { i: Issue; project: boolean }) {
       <td className="c-time">
         <Time at={i.status === 'fixed' ? i.fixedAt : i.firstSeen} />
       </td>
+      {deadline && (
+        <td className="c-time">
+          <Due i={i} />
+        </td>
+      )}
     </tr>
   );
 }

@@ -227,6 +227,10 @@ func (s *server) routes() []route {
 		{"PATCH /api/findings/{id}", person, s.triage},
 		{"POST /api/ingest", tokenOnly, s.ingest},
 
+		{"GET /api/features", adminOnly, s.getFeatures},
+		{"PATCH /api/features", adminOnly, s.patchFeatures},
+		{"GET /api/sla", adminOnly, s.getSLA},
+		{"PUT /api/sla", adminOnly, s.putSLA},
 		{"GET /api/sso", adminOnly, s.getSSO},
 		{"PUT /api/sso", adminOnly, s.putSSO},
 		{"DELETE /api/sso", adminOnly, s.deleteSSO},
