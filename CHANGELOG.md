@@ -2,6 +2,18 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+- `wdr-js-stored-code-injection`: text from the database passed to `eval`, `new Function` or `vm`
+
+### Fixed
+- Java projects failed to scan when a Maven repository limited requests (HTTP 429). Trivy now runs a second time with
+  local files only, and the report warns that Java dependencies may be incomplete. `--strict` and `wardori verify` exit
+  with 2 on it
+- `wdr-py-template-injection` missed templates built from `request.url`, `request.path`, `request.base_url` or the text
+  of an exception
+
 ## 0.4.4 - 2026-12-27
 
 ### Added

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -56,6 +58,12 @@ func (j *job) trivyVulnDB(ctx context.Context) error {
 	})
 }
 
+// mavenProblem matches the failure of the repositories that a pom.xml names,
+// for example their rate limit.
+var mavenProblem = regexp.MustCompile(`(?i)\bmaven repositor(?:y|ies)\b`)
+
+const mavenNote = "Maven repositories could not be used, so Java dependencies were read from local files only; results may be incomplete"
+
 func (j *job) trivyVulns(ctx context.Context, command string, args ...string) (*trivyReport, error) {
 	if err := j.trivyVulnDB(ctx); err != nil {
 		return nil, err
@@ -75,6 +83,18 @@ func (j *job) trivyVulns(ctx context.Context, command string, args ...string) (*
 	out, err := j.exec(ctx, nil, append(args, "--", j.opts.Target)...)
 	if err != nil {
 		return nil, err
+	}
+	if out.code != 0 && !slices.Contains(args, "--offline-scan") && mavenProblem.MatchString(out.stderr) {
+		// What the first run wrote must not pass for the result of the second.
+		if err := os.Remove(report); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		if out, err = j.exec(ctx, nil, append(args, "--offline-scan", "--", j.opts.Target)...); err != nil {
+			return nil, err
+		}
+		if out.code == 0 {
+			j.note = mavenNote
+		}
 	}
 	if out.code != 0 {
 		if j.opts.Offline && strings.Contains(out.stderr, "cannot be specified on the first run") {

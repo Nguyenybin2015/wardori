@@ -580,3 +580,33 @@ def match():
     logged_column(other)
     # ruleid: wdr-py-sql-injection
     cursor.execute(f"SELECT * FROM notes WHERE {other} = ?", (text,))
+
+
+@app.errorhandler(404)
+def page_not_found(e):
+    by_url = '''<h3>%s</h3>''' % request.url
+    # ruleid: wdr-py-template-injection
+    render_template_string(by_url)
+    by_path = '''<h3>%s</h3>''' % request.path
+    # ruleid: wdr-py-template-injection
+    render_template_string(by_path)
+    by_base_url = '''<h3>%s</h3>''' % request.base_url
+    # ruleid: wdr-py-template-injection
+    render_template_string(by_base_url)
+    # ok: wdr-py-template-injection
+    return render_template_string('<h3>{{ url }}</h3>', url=request.url), 404
+
+
+@app.route("/report")
+def report():
+    try:
+        build_report()
+    except Exception as e:
+        percent = '<h3>%s</h3>' % str(e)
+        # ruleid: wdr-py-template-injection
+        render_template_string(percent)
+        formatted = f'<h3>{e}</h3>'
+        # ruleid: wdr-py-template-injection
+        render_template_string(formatted)
+        # ok: wdr-py-template-injection
+        return render_template_string('{{ m }}', m=str(e))
