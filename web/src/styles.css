@@ -477,6 +477,7 @@ input[type='checkbox'] { width: auto; min-height: 0; accent-color: var(--accent)
 .form { max-width: 420px; }
 .card + .card { margin-top: 16px; }
 .card h3 { font-size: 15px; }
+section.card + form.card, form.card + section.card { margin-top: 16px; }
 .card fieldset + h3 { margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
 .card fieldset { gap: 16px; }
 .card .seg { justify-self: start; max-width: 100%; flex-wrap: wrap; }

@@ -193,6 +193,25 @@ docker system df                      # disk space
 
 Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
 
+## Feature flags
+
+Under **Settings, Feature flags** an administrator turns features on and off for the whole organisation. Everything is on after
+an installation or upgrade, except fix deadlines and their Slack message. Turning a feature off deletes no issues.
+
+| Flag | While it is off |
+|---|---|
+| Start scans by hand | "Scan now" is gone. Scans that wait or run are finished |
+| Daily scans | Projects are not scanned every day |
+| Scans on push from GitHub | Pushes start no scan. Pushes from that time are not scanned later |
+| Reports from CI | `wardori scan --push` fails with "this feature is turned off", and so do CI jobs that use it |
+| Dependencies, Code, Secrets, Infrastructure, Licences | Scans on the server leave that kind out. Its known issues stay open. Reports from CI still have every kind |
+| Ignore issues in the dashboard | Only `.wardori.yml` can ignore issues. Ignored issues stay ignored and can be reopened |
+| Copy for AI, Package list, Trends and time to fix | The dashboard and the API do not offer them |
+| Message about new issues | Slack hears nothing about new issues |
+
+At least one kind of issue must stay on. To stop scanning, turn off the flags that start scans. Single sign-on has its own
+switch on its settings page. Users, access, tokens and the audit log have no flag, and neither has the `wardori` command line.
+
 ## Fix deadlines
 
 An administrator turns them on under **Settings, Feature flags** and sets the days to fix an issue by severity. Issues then show

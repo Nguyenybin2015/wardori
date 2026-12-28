@@ -225,9 +225,14 @@ func newLocalHandler(r *model.Report, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/auth-config", func(w http.ResponseWriter, _ *http.Request) {
 		_ = writeJSON(w, http.StatusOK, map[string]any{"sso": []any{}})
 	})
+	flags := features{}
+	for f := range flagDefaults {
+		flags[f] = f == flagAIExport || f == flagPackages || f == flagTrends // the rest needs PostgreSQL
+	}
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, _ *http.Request) {
 		_ = writeJSON(w, http.StatusOK, profile{
-			user: user{ID: 1, Email: "local@wardori", Role: "viewer", Org: "local"},
+			user:     user{ID: 1, Email: "local@wardori", Role: "viewer", Org: "local"},
+			Features: flags,
 		})
 	})
 	mux.HandleFunc("GET /api/environments", func(w http.ResponseWriter, _ *http.Request) {

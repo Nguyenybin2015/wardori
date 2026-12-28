@@ -299,6 +299,9 @@ func (s *server) scanProject(w http.ResponseWriter, r *http.Request, c *caller) 
 	var scan int64
 	err = s.write(ctx, c, func(tx pgx.Tx, c *caller) error {
 		p, err := requireProject(ctx, tx, c, id, developer, shareLock)
+		if err == nil {
+			err = requireFlag(ctx, tx, c.org, flagManualScan)
+		}
 		switch {
 		case err != nil:
 			return err
@@ -397,6 +400,9 @@ func (s *server) listPackages(w http.ResponseWriter, r *http.Request, c *caller)
 	ctx, out := r.Context(), page[json.RawMessage]{Items: []json.RawMessage{}}
 	err = s.db.readTx(ctx, func(tx pgx.Tx) error {
 		if _, err := requireProject(ctx, tx, c, id, viewer, noLock); err != nil {
+			return err
+		}
+		if err := requireFlag(ctx, tx, c.org, flagPackages); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM packages WHERE project_id = $1 AND lower(name) LIKE $2", id, match).Scan(&out.Total); err != nil {

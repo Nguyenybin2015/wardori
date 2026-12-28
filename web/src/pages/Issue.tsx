@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { api, guard, useApi, type Issue, type IssueDetail } from '../api';
 import { Link } from '../router';
 import { explainScore, percent } from '../score';
+import { useFlag } from '../session';
 import { Due } from './Issues';
 import { cap, Copy, Dialog, Env, ErrorBox, ExtLink, Field, Icon, kindLabel, Load, n, PageHead, REACH, Sev, Time, useSubmit } from '../ui';
 
@@ -44,6 +45,7 @@ function upgradeCommand(i: Issue): string | null {
 
 function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
   const [ignoring, setIgnoring] = useState(false);
+  const canIgnore = useFlag('ignoreIssues');
   const reopen = useSubmit(async () => {
     await guard(reload, async () => {
       await api(`/findings/${encodeURIComponent(i.id)}`, { method: 'PATCH', body: { status: 'open', reason: '', until: null } });
@@ -77,7 +79,7 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
           </>
         }
       >
-        {i.canTriage && i.status === 'open' && (
+        {i.canTriage && canIgnore && i.status === 'open' && (
           <button className="btn" onClick={() => setIgnoring(true)}>
             Ignore
           </button>

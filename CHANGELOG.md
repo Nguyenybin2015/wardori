@@ -5,7 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
-- Settings, Feature flags: administrators turn features on and off for their organisation. Fix deadlines and their Slack message start off
+- Settings, Feature flags: administrators turn features on and off for their organisation: ways to start scans, what
+  scans look for, reports from CI, ignoring issues, Copy for AI, the package list, trends and Slack messages. Everything stays
+  on after an upgrade. The new fix deadlines and their Slack message start off
 - Fix deadlines: days to fix by severity (7, 30, 90 and 180 unless changed), a "Fix by" column and an "Overdue" filter
 - A Slack message, at most once a day, with the number of issues that passed their deadline
 

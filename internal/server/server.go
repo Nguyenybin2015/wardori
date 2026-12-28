@@ -51,7 +51,10 @@ type Config struct {
 	OnListen            func(addr string)
 }
 
-type ScanRequest struct{ Project, Branch, Commit, SourceRepo string }
+type ScanRequest struct {
+	Project, Branch, Commit, SourceRepo string
+	Skip                                []model.Kind // kinds that the organisation turned off
+}
 
 type server struct {
 	cfg       Config

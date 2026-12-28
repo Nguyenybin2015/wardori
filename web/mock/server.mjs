@@ -47,6 +47,7 @@ async function handle(req, url, body) {
   if (is('GET', '/sso/start')) return q.get('org') === 'Acme' ? { status: 302, location: q.get('return') || '/', cookie: 'mock=4; Path=/; HttpOnly; SameSite=Lax' } : { status: 303, location: '/login?sso_error=unavailable' };
   const user = db.users.find((u) => String(u.id) === /(?:^|; )mock=(\d+)/.exec(req.headers.cookie ?? '')?.[1]) ?? fail(401, 'not signed in');
   const need = (role, have = user.role) => db.atLeast(have, role) || fail(403, 'your role does not allow this');
+  const needFlag = (flag) => db.features[flag] || fail(409, 'this feature is turned off');
   const env = q.get('environment');
   const audit = (action, target, detail = '') => db.audit.unshift({ at: now(), actor: user.email, action, target, detail });
   if (is('POST', '/logout')) return { cookie: 'mock=; Path=/; Max-Age=0' };
@@ -87,11 +88,13 @@ async function handle(req, url, body) {
     const scans = (db.scans[p.id] ??= []);
     if (r[2] === '/scans') return { json: scans };
     if (r[2] === '/packages') {
+      needFlag('packages');
       const s = (q.get('q') ?? '').toLowerCase();
       return { json: page((db.packages[p.id] ?? []).filter((x) => x.name.toLowerCase().includes(s)), q) };
     }
     if (r[2] === '/scan' && req.method === 'POST') {
       need('developer', role);
+      needFlag('manualScan');
       if (!p.repoUrl) fail(409, 'This project has no repository URL.');
       const s = { id: Date.now(), status: 'queued', trigger: 'manual', branch: p.branch, commit: '', error: '', createdAt: now(), finishedAt: null, counts: {}, scanners: [] };
       scans.unshift(s);
@@ -101,7 +104,7 @@ async function handle(req, url, body) {
     }
   }
   if (is('GET', '/findings')) {
-    if (q.get('overdue') === '1' && !db.features.sla) fail(409, 'this feature is turned off');
+    if (q.get('overdue') === '1') needFlag('sla');
     const out = page(db.query(q, new Set(db.visible(user, env).map((p) => p.id))), q);
     return { json: { ...out, items: out.items.map((f) => db.issueFor(user, f)) } };
   }
@@ -111,6 +114,7 @@ async function handle(req, url, body) {
     if (req.method === 'PATCH') {
       if (!db.issueFor(user, f).canTriage) fail(403, 'your role does not allow this');
       const ignore = body.status === 'ignored';
+      if (ignore) needFlag('ignoreIssues');
       if (ignore && !body.reason?.trim()) fail(400, 'A reason is required.');
       Object.assign(f, { status: body.status, ignored: ignore, ignoreReason: ignore ? body.reason : '', ignoreUntil: ignore ? body.until : null });
       f.history.unshift({ at: now(), actor: user.email, action: ignore ? 'ignored' : 'reopened', note: body.reason ?? '' });
@@ -125,6 +129,7 @@ async function handle(req, url, body) {
     const next = { ...db.features, ...(body.sla === false && { slaSlack: false }), ...body };
     if (next.slaSlack && !next.sla) fail(409, 'the Slack message needs fix deadlines to be on');
     if (next.slaSlack && process.env.MOCK_NO_SLACK) fail(409, 'the Slack message needs WARDORI_SLACK_WEBHOOK to be set on the server');
+    if (!['scanDependencies', 'scanCode', 'scanSecrets', 'scanConfig', 'scanLicenses'].some((k) => next[k])) fail(409, 'scans must look for at least one kind of issue; to stop scanning, turn off the flags that start scans');
     Object.assign(db.features, next);
     audit('features.update', '', JSON.stringify(body));
     return { json: featureSettings() };

@@ -24,7 +24,7 @@ type ingestResult struct {
 	Open      int    `json:"open"`
 	URL       string `json:"url"`
 
-	urgent counts // new critical and high findings
+	urgent counts // new findings for the Slack message
 }
 
 func (s *server) ingest(w http.ResponseWriter, r *http.Request, c *caller) error {
@@ -74,6 +74,9 @@ func (s *server) ingest(w http.ResponseWriter, r *http.Request, c *caller) error
 	var res ingestResult
 	for range maxAttempts {
 		err = s.applyTx(ctx, func(tx pgx.Tx) error {
+			if err := requireFlag(ctx, tx, c.org, flagReportUpload); err != nil {
+				return err
+			}
 			project, err := ingestTarget(ctx, tx, c, rep)
 			if err != nil {
 				return err
@@ -304,13 +307,21 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 			updateState(string(k))
 		}
 	}
-	if fresh("packages") && (r.Complete(model.KindSCA) || r.Complete(model.KindContainer)) {
+	// A licence scan lists all packages too, but not when a scanner for vulnerable packages failed next to it.
+	licensesOnly := r.Complete(model.KindLicense) && !slices.ContainsFunc(r.Scanners, func(s model.ScannerRun) bool {
+		return slices.Contains(s.Kinds, model.KindSCA) || slices.Contains(s.Kinds, model.KindContainer)
+	})
+	if fresh("packages") && (r.Complete(model.KindSCA) || licensesOnly || r.Complete(model.KindContainer)) {
 		updateState("packages")
 		if err := replacePackages(ctx, tx, projectID, r.Packages); err != nil {
 			return res, err
 		}
 	}
 
+	settings, err := loadSettings(ctx, tx, org)
+	if err != nil {
+		return res, err
+	}
 	now := time.Now()
 	note := fmt.Sprintf("scan %d", res.ScanID)
 	var events []findingEvent
@@ -326,7 +337,9 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		events = append(events, evs...)
 		if next.status == statusOpen && (!existed || e.status == statusFixed) {
 			res.New++
-			res.urgent.add(f.Severity)
+			if settings.features[flagSlackNew] {
+				res.urgent.add(f.Severity)
+			}
 		}
 		data := *f                                                         // the report must stay as it is, for another attempt
 		data.Ignored, data.IgnoreReason, data.IgnoreUntil = false, "", nil // kept in columns

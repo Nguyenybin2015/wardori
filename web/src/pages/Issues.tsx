@@ -4,7 +4,7 @@ import { apiText, KINDS, REACHES, SEVERITIES, useApi, type Issue, type Page, typ
 import { AI_EXPORT_PRIVACY, aiExportPath } from '../ai-export';
 import { dueLabel } from '../features';
 import { Link, navigate, useLocation } from '../router';
-import { useSession } from '../session';
+import { useFlag } from '../session';
 import { cap, Empty, Env, EnvPicker, Icon, kindLabel, Load, n, PageHead, Pager, plural, REACH, Sev, Time } from '../ui';
 
 const LIMIT = 50;
@@ -49,7 +49,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
   const q = search.get('q') ?? '';
   const kev = search.get('kev') === '1';
   const fixable = search.get('fixable') === '1';
-  const deadlines = Boolean(useSession().user.features?.sla) && status === 'open';
+  const deadlines = useFlag('sla') && status === 'open';
   const overdue = deadlines && search.get('overdue') === '1';
   const page = Math.max(1, Math.floor(Number(search.get('page'))) || 1);
 
@@ -81,6 +81,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
     navigate(withEnv(path + (status === 'open' ? '' : `?status=${status}`), environment), { keepScroll: true });
   };
 
+  const aiExport = useFlag('aiExport');
   const [aiState, setAiState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
   const [aiError, setAiError] = useState('');
   const copyForAI = async () => {
@@ -98,7 +99,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
 
   return (
     <>
-      {status === 'open' && (
+      {aiExport && status === 'open' && (
         <div className="filters">
           <button type="button" className="btn" disabled={aiState === 'busy'} onClick={() => void copyForAI()}>
             <Icon name="copy" />

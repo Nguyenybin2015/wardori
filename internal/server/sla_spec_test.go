@@ -237,6 +237,16 @@ func TestF1LocalDashboardHasFeaturesOff(t *testing.T) {
 	}
 }
 
+// hasFeatures compares the keys in want. Later merge requests add other flags.
+func hasFeatures(got, want map[string]any) bool {
+	for k, v := range want {
+		if g, ok := got[k]; !ok || g != v {
+			return false
+		}
+	}
+	return true
+}
+
 func TestF2AdminTurnsOnSLA(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
@@ -245,12 +255,12 @@ func TestF2AdminTurnsOnSLA(t *testing.T) {
 	var out map[string]any
 	c.do("PATCH", "/api/features", `{"sla":true}`, 200, &out)
 	want := map[string]any{"sla": true, "slaSlack": false, "slackConfigured": false}
-	if !reflect.DeepEqual(out, want) {
+	if !hasFeatures(out, want) {
 		t.Errorf("PATCH: %v, want %v", out, want)
 	}
 	out = nil
 	c.do("GET", "/api/features", nil, 200, &out)
-	if !reflect.DeepEqual(out, want) {
+	if !hasFeatures(out, want) {
 		t.Errorf("GET: %v, want %v", out, want)
 	}
 	c.wantFeatures(true, false)
@@ -371,7 +381,7 @@ func TestF8SlackNeedsSLAAndWebhook(t *testing.T) {
 	}
 	var out map[string]any
 	with.do("PATCH", "/api/features", `{"sla":true,"slaSlack":true}`, 200, &out)
-	if want := map[string]any{"sla": true, "slaSlack": true, "slackConfigured": true}; !reflect.DeepEqual(out, want) {
+	if want := map[string]any{"sla": true, "slaSlack": true, "slackConfigured": true}; !hasFeatures(out, want) {
 		t.Errorf("%v, want %v", out, want)
 	}
 	with.wantFeatures(true, true)

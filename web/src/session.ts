@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { ROLES, type Role, type User } from './api';
+import { ROLES, type Flag, type Role, type User } from './api';
 
 export const SessionCtx = createContext<{ user: User; logout: () => void; reload: () => void } | null>(null);
 export function useSession() {
@@ -7,6 +7,9 @@ export function useSession() {
   if (!s) throw new Error('useSession outside a session');
   return s;
 }
+
+/** Whether the organisation has a feature turned on. */
+export const useFlag = (flag: Flag) => useSession().user.features?.[flag] ?? false;
 
 /** Each role includes the ones before it. */
 export const atLeast = (role: Role | undefined, needed: Role) => ROLES.indexOf(role ?? 'none') >= ROLES.indexOf(needed);

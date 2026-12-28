@@ -3,7 +3,7 @@ import { envLabel, UNASSIGNED, withEnv } from '../access';
 import { api, useApi, type Environment, type Project } from '../api';
 import { Link, navigate, useLocation } from '../router';
 import { projectCreateError, projectScanBadge } from '../scanState';
-import { useSession } from '../session';
+import { useFlag, useSession } from '../session';
 import { Dialog, Empty, Env, EnvPicker, ErrorBox, Field, Icon, Load, n, PageHead, SevCounts, Time, useSubmit } from '../ui';
 import { NoAccess } from './Overview';
 
@@ -20,6 +20,7 @@ export function ScanState({ status, partial }: { status?: string; partial?: bool
 
 export function ProjectsPage() {
   const { user } = useSession();
+  const upload = useFlag('reportUpload');
   const { search } = useLocation();
   const list = useApi<Project[] | null>(withEnv('/projects', search.get('environment') ?? ''));
   const env = search.get('environment') ?? '';
@@ -51,7 +52,7 @@ export function ProjectsPage() {
             ) : (
               <Empty title="No projects yet">
                 <p>
-                  Add a Git repository here, or run <code>wardori scan --push</code> in a project directory to create one.
+                  Add a Git repository here{upload && <>, or run <code>wardori scan --push</code> in a project directory to create one</>}.
                 </p>
               </Empty>
             );

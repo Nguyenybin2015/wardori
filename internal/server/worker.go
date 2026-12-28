@@ -41,6 +41,7 @@ const queueMany = `INSERT INTO scans (project_id, status, trigger, branch)
 
 type job struct {
 	id, project  int64
+	orgID        int64
 	attempts     int
 	org, name    string
 	repo, branch string
@@ -133,7 +134,7 @@ func (s *server) maintain(ctx context.Context) {
 	// Half of the queue stays free for scans that somebody asked for.
 	n, err := s.db.exec(ctx, fmt.Sprintf(queueMany, "'schedule', branch",
 		`repo_url <> '' AND created_at < now() - interval '1 day' AND NOT EXISTS (
-			SELECT 1 FROM scans WHERE project_id = p.id AND trigger <> 'push' AND (created_at > now() - interval '1 day' OR status = 'running'))`, maxQueued/2))
+			SELECT 1 FROM scans WHERE project_id = p.id AND trigger <> 'push' AND (created_at > now() - interval '1 day' OR status = 'running')) AND `+notTurnedOff(flagScheduledScan), maxQueued/2))
 	if err != nil && ctx.Err() == nil {
 		s.log.Error("scheduling scans failed", "err", err)
 	}
@@ -219,7 +220,7 @@ func (s *server) claim(ctx context.Context) (j job, err error) {
 				ORDER BY (SELECT count(*) FROM scans r JOIN projects rp ON rp.id = r.project_id WHERE r.status = 'running' AND rp.org_id = qo.id),
 					qo.scan_claimed_at NULLS FIRST, q.id
 				LIMIT 1 FOR UPDATE OF q SKIP LOCKED)
-			RETURNING s.id, p.id, s.attempts, o.name, p.name, p.repo_url, p.branch`).Scan(&j.id, &j.project, &j.attempts, &j.org, &j.name, &j.repo, &j.branch)
+			RETURNING s.id, p.id, p.org_id, s.attempts, o.name, p.name, p.repo_url, p.branch`).Scan(&j.id, &j.project, &j.orgID, &j.attempts, &j.org, &j.name, &j.repo, &j.branch)
 		if err != nil {
 			return err
 		}
@@ -286,6 +287,10 @@ func (s *server) cloneAndScan(ctx context.Context, j job) (err error) {
 			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
 		}
 	}()
+	settings, err := s.settings(ctx, j.orgID)
+	if err != nil {
+		return err
+	}
 	tmp, err := os.MkdirTemp("", fmt.Sprintf("wardori-worker-%d-", os.Getpid())) // mode 0700
 	if err != nil {
 		return err
@@ -296,7 +301,7 @@ func (s *server) cloneAndScan(ctx context.Context, j job) (err error) {
 	if err != nil {
 		return err
 	}
-	rep, err := s.cfg.Scan(ctx, dir, ScanRequest{Project: j.name, Branch: branch, Commit: commit, SourceRepo: j.repo})
+	rep, err := s.cfg.Scan(ctx, dir, ScanRequest{Project: j.name, Branch: branch, Commit: commit, SourceRepo: j.repo, Skip: settings.skippedKinds()})
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

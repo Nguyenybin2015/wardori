@@ -13,10 +13,24 @@ export type Id = number | string;
 export type Counts = Partial<Record<Severity, number>>;
 
 /** What the organisation switched on. */
-export interface Features {
-  sla: boolean;
-  slaSlack: boolean;
-}
+export type Flag =
+  | 'sla'
+  | 'slaSlack'
+  | 'manualScan'
+  | 'scheduledScan'
+  | 'webhookScan'
+  | 'reportUpload'
+  | 'scanDependencies'
+  | 'scanCode'
+  | 'scanSecrets'
+  | 'scanConfig'
+  | 'scanLicenses'
+  | 'ignoreIssues'
+  | 'aiExport'
+  | 'packages'
+  | 'trends'
+  | 'slackNew';
+export type Features = Record<Flag, boolean>;
 export interface FeatureSettings extends Features {
   slackConfigured: boolean;
 }
@@ -212,6 +226,8 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized = () => {};
+/** The server's answer when an administrator turned the feature off after the page was loaded. */
+const FEATURE_OFF = 'this feature is turned off';
 let onForbidden = () => {};
 export const setAuthHandlers = (unauthorized: () => void, forbidden: () => void) => {
   onUnauthorized = unauthorized;
@@ -259,8 +275,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
   if (!res.ok) {
     if (res.status === 401 && path !== '/login') onUnauthorized();
-    if (res.status === 403) onForbidden();
     const message = (data as { error?: unknown } | undefined)?.error;
+    if (res.status === 403 || message === FEATURE_OFF) onForbidden();
     throw new ApiError(res.status, typeof message === 'string' && message ? message : `Request failed (HTTP ${res.status}).`);
   }
   return data as T;
@@ -282,7 +298,6 @@ export async function apiText(path: string, signal?: AbortSignal): Promise<strin
   const text = await res.text();
   if (!res.ok) {
     if (res.status === 401) onUnauthorized();
-    if (res.status === 403) onForbidden();
     let message = `Request failed (HTTP ${res.status}).`;
     try {
       const data = text ? JSON.parse(text) as { error?: unknown } : undefined;
@@ -290,6 +305,7 @@ export async function apiText(path: string, signal?: AbortSignal): Promise<strin
     } catch {
       if (text.trim()) message = text.trim();
     }
+    if (res.status === 403 || message === FEATURE_OFF) onForbidden();
     throw new ApiError(res.status, message);
   }
   return text;

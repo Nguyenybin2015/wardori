@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { api, useApi, type Features as Switches, type FeatureSettings, type SlaDays } from '../../api';
+import { api, useApi, type Features, type FeatureSettings, type Flag, type SlaDays, type SsoConfig } from '../../api';
+import { Link } from '../../router';
 import { useSession } from '../../session';
 import { ErrorBox, Field, Icon, Load, useSubmit } from '../../ui';
 
@@ -8,52 +9,112 @@ export function FeatureFlags() {
   const sla = useApi<SlaDays>('/sla');
   return (
     <>
-      <p className="intro">A feature flag turns a feature on or off for everyone in your organisation. A change works at once, and turning a feature off deletes nothing.</p>
+      <p className="intro">A feature flag turns a feature on or off for everyone in your organisation. A change works at once, and turning a feature off deletes no issues.</p>
       <Load of={settings} rows={3}>
         {(f) => <SwitchList f={f} onSaved={settings.setData} />}
       </Load>
       <Load of={sla} rows={4}>
         {(d) => <DaysForm d={d} on={settings.data?.sla ?? false} />}
       </Load>
+      <SsoState />
     </>
   );
 }
 
+const GROUPS: { title: string; flags: [Flag, string, string][] }[] = [
+  {
+    title: 'When scans run',
+    flags: [
+      ['manualScan', 'Start scans by hand', 'The “Scan now” button of a project.'],
+      ['scheduledScan', 'Daily scans', 'Scans every project with a repository once a day.'],
+      ['webhookScan', 'Scans on push from GitHub', 'Scans a project when GitHub reports a push to its branch.'],
+      ['reportUpload', 'Reports from CI', 'Accepts reports of “wardori scan --push”. While this is off, CI jobs that push a report fail.'],
+    ],
+  },
+  {
+    title: 'What scans on the server look for',
+    flags: [
+      ['scanDependencies', 'Dependencies', 'Known vulnerabilities in open source packages.'],
+      ['scanCode', 'Code', 'Dangerous code, such as SQL injection.'],
+      ['scanSecrets', 'Secrets', 'Passwords and keys in the repository. While this is off, they are still hidden in code excerpts.'],
+      ['scanConfig', 'Infrastructure', 'Insecure settings in Terraform, Kubernetes, Docker and similar files.'],
+      ['scanLicenses', 'Licences', 'Packages with a licence that your policy does not allow.'],
+    ],
+  },
+  {
+    title: 'Working with issues',
+    flags: [
+      ['ignoreIssues', 'Ignore issues in the dashboard', 'While this is off, a .wardori.yml file in a repository can still ignore issues, and ignored issues can be reopened.'],
+      ['aiExport', 'Copy for AI', 'Copies open issues as text for a coding assistant.'],
+      ['packages', 'Package list', 'The packages and licences of each project.'],
+      ['trends', 'Trends and time to fix', 'The 30-day chart and the average time to fix on the overview.'],
+      ['sla', 'Fix deadlines', 'Shows when each open issue must be fixed, and a filter for overdue issues.'],
+    ],
+  },
+  {
+    title: 'Slack',
+    flags: [
+      ['slackNew', 'Message about new issues', 'Sent after a scan that finds new critical or high issues, with numbers and a link only.'],
+      ['slaSlack', 'Message about overdue issues', 'At most one a day, with numbers and a link only.'],
+    ],
+  },
+];
+
 function SwitchList({ f, onSaved }: { f: FeatureSettings; onSaved: (f: FeatureSettings) => void }) {
   const { reload } = useSession();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<Error>();
-  const change = async (body: Partial<Switches>) => {
+  const [failed, setFailed] = useState<{ group: string; error: Error }>();
+  const change = async (group: string, body: Partial<Features>) => {
     setBusy(true);
-    setError(undefined);
+    setFailed(undefined);
     try {
       onSaved(await api<FeatureSettings>('/features', { method: 'PATCH', body }));
-      reload(); // the other pages read the switches from the session
+      reload(); // the other pages read the flags from the session
     } catch (e) {
-      setError(e instanceof Error ? e : new Error('Something went wrong.'));
+      setFailed({ group, error: e instanceof Error ? e : new Error('Something went wrong.') });
     } finally {
       setBusy(false);
     }
   };
-  const slackMissing = !f.slackConfigured ? 'Set WARDORI_SLACK_WEBHOOK on the server first.' : !f.sla ? 'Turn on fix deadlines first.' : '';
+  const slackMissing = !f.slackConfigured && 'Nothing is sent until WARDORI_SLACK_WEBHOOK is set on the server.';
+  const missing: Partial<Record<Flag, string | false>> = { slackNew: slackMissing, slaSlack: slackMissing || (!f.sla && 'Turn on fix deadlines first.') };
+  return (
+    <>
+      {GROUPS.map(({ title, flags }) => (
+        <section key={title} className="card">
+          <h3>{title}</h3>
+          {flags.map(([flag, label, help]) => (
+            <label key={flag} className="radio">
+              <input
+                type="checkbox"
+                checked={f[flag]}
+                disabled={busy || (flag === 'slaSlack' && Boolean(missing.slaSlack) && !f.slaSlack)}
+                onChange={(e) => void change(title, { [flag]: e.target.checked })}
+              />
+              <span>
+                {label}
+                <small>
+                  {help} {missing[flag]}
+                </small>
+              </span>
+            </label>
+          ))}
+          {failed?.group === title && <ErrorBox error={failed.error} />}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function SsoState() {
+  const sso = useApi<SsoConfig>('/sso');
   return (
     <section className="card">
-      <h3>Flags</h3>
-      <label className="radio">
-        <input type="checkbox" checked={f.sla} disabled={busy} onChange={(e) => void change({ sla: e.target.checked })} />
-        <span>
-          Fix deadlines
-          <small>Shows when each open issue must be fixed, and a filter for overdue issues.</small>
-        </span>
-      </label>
-      <label className="radio">
-        <input type="checkbox" checked={f.slaSlack} disabled={busy || (Boolean(slackMissing) && !f.slaSlack)} onChange={(e) => void change({ slaSlack: e.target.checked })} />
-        <span>
-          Slack message about overdue issues
-          <small>At most one a day, with numbers and a link only. {slackMissing}</small>
-        </span>
-      </label>
-      {error && <ErrorBox error={error} />}
+      <h3>Single sign-on</h3>
+      <p className="muted">
+        {sso.data && (sso.data.enabled ? 'On. ' : 'Off. ')}
+        It has its own switch, next to its settings. <Link to="/settings/sso">Open single sign-on</Link>
+      </p>
     </section>
   );
 }

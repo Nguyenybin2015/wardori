@@ -146,10 +146,8 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 	ctx, out := r.Context(), page[issue]{Items: []issue{}}
 	err := s.db.readTx(ctx, func(tx pgx.Tx) error {
 		if overdue {
-			if o, err := loadSettings(ctx, tx, c.org); err != nil {
+			if err := requireFlag(ctx, tx, c.org, flagSLA); err != nil {
 				return err
-			} else if !o.SLA {
-				return errFeatureOff
 			}
 		}
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM findings f"+joinSettings+where, a...).Scan(&out.Total); err != nil {
@@ -254,6 +252,11 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 	err = s.write(ctx, c, func(tx pgx.Tx, c *caller) error {
 		if err := lockFinding(ctx, tx, c, id, member); err != nil {
 			return err
+		}
+		if in.Status == statusIgnored {
+			if err := requireFlag(ctx, tx, c.org, flagIgnoreIssues); err != nil {
+				return err
+			}
 		}
 		var status, by string
 		var curUntil *time.Time

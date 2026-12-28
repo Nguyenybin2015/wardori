@@ -12,126 +12,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var errFeatureOff = fail(http.StatusConflict, "this feature is turned off")
-
-// features are what an organisation can switch on and off.
-type features struct {
-	SLA      bool `json:"sla"`
-	SLASlack bool `json:"slaSlack"`
-}
-
 // slaDays are the days to fix a finding, by severity; nil means no deadline.
 type slaDays struct {
 	Critical *int `json:"critical"`
 	High     *int `json:"high"`
 	Medium   *int `json:"medium"`
 	Low      *int `json:"low"`
-}
-
-type orgSettings struct {
-	features
-	days slaDays
-}
-
-func loadSettings(ctx context.Context, q querier, org int64) (o orgSettings, err error) {
-	err = q.QueryRow(ctx, "SELECT sla, sla_slack, sla_critical, sla_high, sla_medium, sla_low FROM org_settings WHERE org_id = $1", org).
-		Scan(&o.SLA, &o.SLASlack, &o.days.Critical, &o.days.High, &o.days.Medium, &o.days.Low)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return orgSettings{days: slaDays{new(7), new(30), new(90), new(180)}}, nil
-	}
-	return o, err
-}
-
-func (s *server) settings(ctx context.Context, org int64) (o orgSettings, err error) {
-	err = s.db.conn(ctx, func(db *pgx.Conn) error {
-		o, err = loadSettings(ctx, db, org)
-		return err
-	})
-	return o, err
-}
-
-// changeSettings lets an administrator change the settings. change returns
-// what to write to the audit log; nothing is stored when that is empty.
-func (s *server) changeSettings(ctx context.Context, c *caller, action string, change func(*orgSettings) (string, error)) (o orgSettings, err error) {
-	err = s.administer(ctx, c, func(tx pgx.Tx, c *caller) error {
-		if o, err = loadSettings(ctx, tx, c.org); err != nil {
-			return err
-		}
-		detail, err := change(&o)
-		if err != nil || detail == "" {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO org_settings (org_id, sla, sla_slack, sla_critical, sla_high, sla_medium, sla_low)
-			VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (org_id) DO UPDATE SET sla = excluded.sla, sla_slack = excluded.sla_slack,
-				sla_critical = excluded.sla_critical, sla_high = excluded.sla_high, sla_medium = excluded.sla_medium, sla_low = excluded.sla_low`,
-			c.org, o.SLA, o.SLASlack, o.days.Critical, o.days.High, o.days.Medium, o.days.Low); err != nil {
-			return err
-		}
-		return audit(ctx, tx, c.org, c.name, action, "", detail)
-	})
-	return o, err
-}
-
-type featureSettings struct {
-	features
-	SlackConfigured bool `json:"slackConfigured"`
-}
-
-func (s *server) getFeatures(w http.ResponseWriter, r *http.Request, c *caller) error {
-	o, err := s.settings(r.Context(), c.org)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, http.StatusOK, featureSettings{o.features, s.cfg.SlackWebhook != ""})
-}
-
-func (s *server) patchFeatures(w http.ResponseWriter, r *http.Request, c *caller) error {
-	var in map[string]*bool
-	if err := decode(w, r, &in); err != nil {
-		return err
-	}
-	if len(in) == 0 {
-		return fail(http.StatusBadRequest, "name at least one feature")
-	}
-	for name, on := range in {
-		if name != "sla" && name != "slaSlack" {
-			return fail(http.StatusBadRequest, "unknown feature")
-		}
-		if on == nil {
-			return fail(http.StatusBadRequest, "a feature must be true or false")
-		}
-	}
-	o, err := s.changeSettings(r.Context(), c, "features.update", func(o *orgSettings) (string, error) {
-		old := o.features
-		if on := in["sla"]; on != nil {
-			o.SLA = *on
-		}
-		if on := in["slaSlack"]; on != nil {
-			o.SLASlack = *on
-		} else if !o.SLA {
-			o.SLASlack = false
-		}
-		switch {
-		case o.SLASlack && !o.SLA:
-			return "", fail(http.StatusConflict, "the Slack message needs fix deadlines to be on")
-		case o.SLASlack && !old.SLASlack && s.cfg.SlackWebhook == "":
-			return "", fail(http.StatusConflict, "the Slack message needs WARDORI_SLACK_WEBHOOK to be set on the server")
-		}
-		var changes []string
-		for _, f := range []struct {
-			name     string
-			old, now bool
-		}{{"sla", old.SLA, o.SLA}, {"slaSlack", old.SLASlack, o.SLASlack}} {
-			if f.old != f.now {
-				changes = append(changes, fmt.Sprintf("%s: %t -> %t", f.name, f.old, f.now))
-			}
-		}
-		return strings.Join(changes, ", "), nil
-	})
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, http.StatusOK, featureSettings{o.features, s.cfg.SlackWebhook != ""})
 }
 
 func (s *server) getSLA(w http.ResponseWriter, r *http.Request, c *caller) error {

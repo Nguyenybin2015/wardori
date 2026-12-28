@@ -69,12 +69,15 @@ users whose organisation role is admin (emergency access).
     POST   /api/me/password {current,new} (any user with a password) -> 204, ends the user's other sessions
     GET    /api/tokens -> adds project|null, environment|null, expiresAt|null     POST {name,project,environment,expiresInDays|null}
 
-    GET    /api/features -> {sla,slaSlack,slackConfigured}     PATCH with one or both of {sla,slaSlack} -> same as GET
-                     409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off
+    GET    /api/features -> every flag as true or false, and slackConfigured     PATCH with the flags to change -> same as GET
+                     flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanConfig,
+                     scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew
+                     409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on
+                     the routes of a feature that is off answer 409 "this feature is turned off", after the permission checks
     GET    /api/sla -> {critical,high,medium,low}: days 1-3650, or null for no deadline     PUT with all four -> same as GET
     GET    /api/findings?overdue=1 (any user): 409 while sla is off
 
-    GET    /api/me -> adds features {sla,slaSlack}, canCreateProjects; role = effective organisation-wide role, "none" allowed
+    GET    /api/me -> adds features {every flag}, canCreateProjects; role = effective organisation-wide role, "none" allowed
     Project -> adds environment, role (caller's effective role)
     POST   /api/projects {name,repoUrl,branch,environment}
     PATCH  /api/projects/{id} {environment?,branch?} -> Project   (member in the old and the new scope; 409 on duplicate)

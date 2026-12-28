@@ -3,6 +3,7 @@ import { describeScope } from '../../access';
 import { api, useApi, type Project, type Token } from '../../api';
 import { Link } from '../../router';
 import { projectTokenScope } from '../../scopeLogic';
+import { useFlag } from '../../session';
 import { Confirm, Copy, Dialog, Empty, ErrorBox, Field, Icon, Load, shellQuote, Time, useSubmit } from '../../ui';
 import { ALL, isComplete, Matches, ScopeFields, ScopeText, toScope, validateScopeDraft, type ScopeDraft } from './Scope';
 
@@ -114,6 +115,7 @@ export function TokenTable({ tokens, onRevoked }: { tokens: Token[]; onRevoked: 
 
 /** `forProject`: made on a project page, where a missing environment means the project has none. */
 export function Reveal({ t, forProject, onClose }: { t: NewToken; forProject?: boolean; onClose: () => void }) {
+  const upload = useFlag('reportUpload');
   // The CLI refuses to send a token over plain http, except to this machine.
   const plain = location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   const name = t.project && !t.project.endsWith('*') ? ` --project ${shellQuote(t.project)}` : '';
@@ -130,6 +132,7 @@ export function Reveal({ t, forProject, onClose }: { t: NewToken; forProject?: b
         <Copy text={t.token} label="Copy token" />
       </div>
       <h3>Send a report</h3>
+      {!upload && <p>Reports from CI are turned off, so the server refuses them until an administrator turns them on under Settings, Feature flags.</p>}
       <div className="cmd">
         <code>{commands}</code>
         <Copy text={commands} />

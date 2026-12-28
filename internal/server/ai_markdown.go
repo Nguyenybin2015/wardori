@@ -161,6 +161,9 @@ func (s *server) aiMarkdown(w http.ResponseWriter, r *http.Request, c *caller) e
 	}
 	var items []issue
 	err := s.db.readTx(r.Context(), func(tx pgx.Tx) error {
+		if err := requireFlag(r.Context(), tx, c.org, flagAIExport); err != nil {
+			return err
+		}
 		var a args
 		where := "WHERE f.project_id IN (" + c.scope(&a, viewer, env) + ") AND f.org_id = " + a.add(c.org)
 		where += " AND " + effectiveOpenF

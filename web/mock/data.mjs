@@ -137,7 +137,11 @@ export function access(user, name, env) {
   return { role, via: all.filter((a) => a.role === role).map((a) => a.via) };
 }
 export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
-export const features = { sla: false, slaSlack: false };
+export const features = {
+  sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
+  scanDependencies: true, scanCode: true, scanSecrets: true, scanConfig: true, scanLicenses: true,
+  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true,
+};
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
 const dueAt = (f) => (features.sla && f.status === 'open' && slaDays[f.severity] ? new Date(new Date(f.firstSeen).getTime() + slaDays[f.severity] * 86_400_000).toISOString() : null);
 const isOverdue = (f) => Boolean(dueAt(f)) && dueAt(f) <= new Date().toISOString();
@@ -169,7 +173,7 @@ export function overview(user, env) {
   });
   const byKind = {};
   for (const f of open) byKind[f.kind] = (byKind[f.kind] ?? 0) + 1;
-  return { projects: mine.length, open: count(open), byKind, kev: open.filter((f) => f.kev).length, fixable: open.filter((f) => f.package?.fixedVersion).length, fixedLast30d: own.filter((f) => f.fixedAt).length, mttrDays: 11.4, trend, topProjects: mine.map(withCounts).sort((a, b) => b.score - a.score).slice(0, 5) };
+  return { projects: mine.length, open: count(open), byKind, kev: open.filter((f) => f.kev).length, fixable: open.filter((f) => f.package?.fixedVersion).length, fixedLast30d: own.filter((f) => f.fixedAt).length, mttrDays: features.trends ? 11.4 : null, trend: features.trends ? trend : null, topProjects: mine.map(withCounts).sort((a, b) => b.score - a.score).slice(0, 5) };
 }
 
 export const runs = (bad) => [

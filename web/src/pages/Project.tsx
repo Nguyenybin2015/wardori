@@ -3,7 +3,7 @@ import { inScope } from '../access';
 import { api, guard, useApi, type Package, type Page, type Project, type Scan, type ScannerRun, type Token } from '../api';
 import { Link, navigate } from '../router';
 import { runBadge, summarizeScan } from '../scanState';
-import { atLeast, useSession } from '../session';
+import { atLeast, useSession, useFlag } from '../session';
 import { cap, Confirm, Copy, Dialog, duration, Empty, Env, ErrorBox, ExtLink, Field, Icon, kindLabel, Load, PageHead, Pager, plural, SevCounts, shellQuote, Time, useSubmit } from '../ui';
 import { Reveal, TokenDialog, TokenTable, type NewToken } from './settings/Tokens';
 import { IssueList } from './Issues';
@@ -20,6 +20,8 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
   const [keying, setKeying] = useState(false);
   const [key, setKey] = useState<NewToken>();
   const admin = atLeast(useSession().user.role, 'admin');
+  const canScan = useFlag('manualScan');
+  const packages = useFlag('packages');
   const latest = scans.data?.[0];
   const busy = latest?.status === 'queued' || latest?.status === 'running';
   const { reload } = scans;
@@ -77,7 +79,7 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
                 </button>
               </>
             )}
-            {atLeast(p.role, 'developer') && p.repoUrl && (
+            {canScan && atLeast(p.role, 'developer') && p.repoUrl && (
               <button className="btn primary" disabled={busy || scan.busy} onClick={() => void scan.run(new FormData())}>
                 {busy ? 'Scan in progress' : 'Scan now'}
               </button>
@@ -94,14 +96,14 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
           )}
           <nav className="tabs" aria-label="Project">
             {Object.entries(TABS)
-              .filter(([k]) => admin || k !== 'keys')
+              .filter(([k]) => (admin || k !== 'keys') && (packages || k !== 'packages'))
               .map(([k, l]) => (
               <Link key={k} to={k === 'issues' ? base : `${base}/${k}`} aria-current={tab === k ? 'page' : undefined}>
                 {l}
               </Link>
             ))}
           </nav>
-          {tab === 'scans' ? <Scans scans={scans} project={p} /> : tab === 'packages' ? <Packages base={base} /> : tab === 'keys' && admin ? <Keys p={p} created={key} onSeen={() => setKey(undefined)} /> : <IssueList projectId={id} />}
+          {tab === 'scans' ? <Scans scans={scans} project={p} /> : tab === 'packages' && packages ? <Packages base={base} /> : tab === 'keys' && admin ? <Keys p={p} created={key} onSeen={() => setKey(undefined)} /> : <IssueList projectId={id} />}
           {keying && (
             <TokenDialog
               project={p}
@@ -194,6 +196,8 @@ function EditProject({ p, base, onClose, reload }: { p: Project; base: string; o
 }
 
 function Scans({ scans, project }: { scans: ReturnType<typeof useApi<Scan[] | null>>; project: Project }) {
+  const canScan = useFlag('manualScan');
+  const canUpload = useFlag('reportUpload');
   const push = `wardori scan --push --project ${shellQuote(project.name)}${project.environment && ` --env ${project.environment}`}`;
   return (
     <Load of={scans}>
@@ -201,7 +205,9 @@ function Scans({ scans, project }: { scans: ReturnType<typeof useApi<Scan[] | nu
         !data?.length ? (
           <Empty title="No scans yet">
             {project.repoUrl ? (
-              <p>Choose “Scan now” to scan the repository.</p>
+              <p>{canScan ? 'Choose “Scan now” to scan the repository.' : 'An administrator turned off scans by hand. Other scans of this project show up here.'}</p>
+            ) : !canUpload ? (
+              <p>An administrator turned off reports from CI, so this project cannot get one now.</p>
             ) : (
               <>
                 <p>Run this in the project directory:</p>

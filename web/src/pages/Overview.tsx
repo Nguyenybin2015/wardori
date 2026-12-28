@@ -2,7 +2,7 @@ import { withEnv } from '../access';
 import { KINDS, SEVERITIES, useApi, type Overview } from '../api';
 import { SeverityBar, Trend } from '../charts';
 import { Link, useLocation } from '../router';
-import { useSession } from '../session';
+import { useFlag, useSession } from '../session';
 import { cap, Empty, Env, EnvPicker, kindLabel, Load, n, PageHead, plural, SevCounts, SevGlyph, Time } from '../ui';
 
 export function OverviewPage() {
@@ -60,6 +60,7 @@ function Body({ o, env }: { o: Overview; env: string }) {
   const kinds = KINDS.map((k) => ({ k, v: o.byKind[k] ?? 0 })).sort((a, b) => b.v - a.v);
   const maxKind = Math.max(1, ...kinds.map((x) => x.v));
   const top = o.topProjects ?? [];
+  const trends = useFlag('trends');
   return (
     <div className="overview">
       <section className="hero" aria-label="Open issues">
@@ -99,15 +100,17 @@ function Body({ o, env }: { o: Overview; env: string }) {
             </dt>
             <dd>{n(o.fixedLast30d)}</dd>
           </div>
-          <div>
-            <dt>Average time to fix</dt>
-            <dd>{o.mttrDays === null ? 'No data' : plural(Math.round(o.mttrDays * 10) / 10, 'day')}</dd>
-          </div>
+          {trends && (
+            <div>
+              <dt>Average time to fix</dt>
+              <dd>{o.mttrDays === null ? 'No data' : plural(Math.round(o.mttrDays * 10) / 10, 'day')}</dd>
+            </div>
+          )}
         </dl>
       </section>
 
-      <div className="cols">
-        {o.trend?.length ? (
+      <div className={trends ? 'cols' : undefined}>
+        {!trends ? null : o.trend?.length ? (
           <Trend points={o.trend} />
         ) : (
           <section className="panel">
