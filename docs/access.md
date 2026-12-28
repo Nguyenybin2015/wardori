@@ -14,7 +14,7 @@ Extends the REST contract in architecture.md. This file wins where they differ.
   | viewer | read projects, findings, scans, packages |
   | developer | start a scan |
   | member | ignore/reopen findings; create, edit, delete projects |
-  | admin | org-wide only: users, groups, grants, tokens, SSO, environments, audit |
+  | admin | org-wide only: users, groups, grants, tokens, SSO, environments, feature flags, fix deadlines, audit |
 
 - **Grant** = subject (user or group) + role + scope. Scope is a project (exact name, or a
   prefix ending in `*`; null = all) and an environment (null = all, including unassigned).
@@ -29,6 +29,8 @@ Extends the REST contract in architecture.md. This file wins where they differ.
 - Group memberships that come from SSO count only in sessions started through SSO.
 - Creating a project for a repository on the host of WARDORI_GIT_TOKEN needs an
   organisation-wide member role, because the token can read every repository it was given.
+- Letting Wardori open issues in the repository of a project needs an organisation-wide member role too, for the
+  same reason. After that, members of the project can do it. A new repository has to be confirmed again.
 - An email address belongs to one organisation on the server. The GitHub webhook secret, the
   Slack webhook and login limits are server-wide. Run separate servers for organisations that
   must not affect each other at all.
@@ -69,10 +71,39 @@ users whose organisation role is admin (emergency access).
     POST   /api/me/password {current,new} (any user with a password) -> 204, ends the user's other sessions
     GET    /api/tokens -> adds project|null, environment|null, expiresAt|null     POST {name,project,environment,expiresInDays|null}
 
-    GET    /api/me -> adds canCreateProjects; role = effective organisation-wide role, "none" allowed
+    GET    /api/features -> every flag as true or false, and slackConfigured     PATCH with the flags to change -> same as GET
+                     flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanConfig,
+                     scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew, riskOwner, export, tickets
+                     409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on
+                     the routes of a feature that is off answer 409 "this feature is turned off", after the permission checks
+    GET    /api/sla -> {critical,high,medium,low}: days 1-3650, or null for no deadline     PUT with all four -> same as GET
+    GET    /api/findings?overdue=1 (any user): 409 while sla is off
+    GET    /api/findings?status=ignored&expiring=1-365|never (any user): ignores that end within that many days, or never; sort=expiry
+    GET    /api/findings/export?format=csv|html&(filters of /api/findings) (any user) -> file, status open unless given
+                     413 above 10,000 issues or 20 MB; 429 while two other exports run
+    GET    /api/projects/{id}/owners (member) -> [{id,email}]: everyone who can see the project
+    PATCH  /api/findings/{id} {status:"ignored",reason,until|null,owner?}: owner is a user id, the caller when it is missing
+                     409 when the project's policy file ignores the finding
+    Finding -> ignoredBy "user"|"policy"|"", owner {id,email,hasAccess}|null. 409 for owner and expiring while riskOwner is off
+
+    GET    /api/jira -> {configured,available,site,email,projectKey,issueType,tokenSet}     available = secret key is set
+    PUT    /api/jira {site,email,token?,projectKey,issueType} -> same as GET   (token again when site or email changes)     DELETE /api/jira
+    GET    /api/trackers/{gitlab|redmine|webhook} -> {configured,available,site,project,tokenSet}
+    PUT    /api/trackers/{gitlab|redmine|webhook} {site,project,token?} -> same as GET   (token again when site changes)     DELETE /api/trackers/{gitlab|redmine|webhook}
+                     webhook: site is its whole address, project what links to tickets start with, or empty
+    POST   /api/findings/{id}/ticket {target:"jira"|"github"|"gitlab"|"redmine"|"webhook",retry?} (member) -> ticket
+                     409: tickets are off, the issue is not open or has a ticket, the target is not set up, the repository or project is public
+                     502: the tracker refused it (the ticket is null again) or did not answer (its status is "unknown")
+    PUT    /api/findings/{id}/ticket {url} (member) -> ticket: the link to a ticket whose status is "unknown"
+                     or "done" without a url, which is how a webhook takes one; url starts with linkBase
+    Finding -> ticket {target,status:"creating"|"done"|"unknown",url,createdBy,createdAt,linkBase?}|null, and GET /api/findings/{id} ticketTargets:[]
+
+    GET    /api/me -> adds features {every flag}, canCreateProjects; role = effective organisation-wide role, "none" allowed
     Project -> adds environment, role (caller's effective role)
     POST   /api/projects {name,repoUrl,branch,environment}
-    PATCH  /api/projects/{id} {environment?,branch?} -> Project   (member in the old and the new scope; 409 on duplicate)
-    Issue  -> adds environment, canTriage
+    PATCH  /api/projects/{id} {environment?,branch?,githubIssues?} -> Project   (member in the old and the new scope; 409 on duplicate)
+                     githubIssues needs the organisation-wide member role
+    Project -> githubIssues "confirmed"|"unconfirmed"|"" (this server cannot open issues in the repository)
+    Issue  -> adds environment, canTriage, dueAt|null, overdue
     GET    /api/projects, /api/overview, /api/findings accept ?environment= ("-" = unassigned)
     model.Report -> environment; unknown environment on ingest = 422

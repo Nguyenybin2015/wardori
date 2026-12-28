@@ -12,6 +12,34 @@ export type Role = (typeof ROLES)[number];
 export type Id = number | string;
 export type Counts = Partial<Record<Severity, number>>;
 
+/** What the organisation switched on. */
+export type Flag =
+  | 'sla'
+  | 'slaSlack'
+  | 'manualScan'
+  | 'scheduledScan'
+  | 'webhookScan'
+  | 'reportUpload'
+  | 'scanDependencies'
+  | 'scanCode'
+  | 'scanSecrets'
+  | 'scanConfig'
+  | 'scanLicenses'
+  | 'ignoreIssues'
+  | 'aiExport'
+  | 'packages'
+  | 'trends'
+  | 'slackNew'
+  | 'riskOwner'
+  | 'export'
+  | 'tickets';
+export type Features = Record<Flag, boolean>;
+export interface FeatureSettings extends Features {
+  slackConfigured: boolean;
+}
+/** Days to fix an issue; null = no deadline. */
+export type SlaDays = Record<'critical' | 'high' | 'medium' | 'low', number | null>;
+
 export interface User {
   id: Id;
   email: string;
@@ -20,6 +48,7 @@ export interface User {
   org?: string;
   canCreateProjects?: boolean;
   hasPassword?: boolean;
+  features?: Features;
   sso?: boolean;
 }
 export interface Project {
@@ -38,6 +67,8 @@ export interface Project {
   lastScanNotes?: string[];
   open?: Counts;
   score: number;
+  /** Whether issues may be opened in the repository; "" when this server cannot. */
+  githubIssues?: '' | 'unconfirmed' | 'confirmed';
 }
 export interface TrendPoint {
   date: string;
@@ -79,6 +110,13 @@ export interface Issue {
   lastSeen: string;
   fixedAt: string | null;
   ignoreUntil: string | null;
+  ignoredBy: '' | 'user' | 'policy';
+  /** Who answers for ignoring it; null without one, or while the feature is off. */
+  owner: { id: number; email: string; hasAccess: boolean } | null;
+  /** Null without one, or while the feature is off. */
+  ticket: Ticket | null;
+  dueAt: string | null;
+  overdue: boolean;
   kind: Kind;
   ruleId: string;
   aliases?: string[];
@@ -98,7 +136,38 @@ export interface Issue {
   score: number;
   ignoreReason?: string;
 }
+export type TicketTarget = 'jira' | 'github' | 'gitlab' | 'redmine' | 'webhook';
+export interface Ticket {
+  target: TicketTarget;
+  /** "unknown": nobody can tell whether it exists. */
+  status: 'creating' | 'done' | 'unknown';
+  url: string;
+  createdBy: string;
+  createdAt: string;
+  /** What its link must start with, while one can be added. */
+  linkBase?: string;
+}
+export interface JiraConfig {
+  configured: boolean;
+  /** The server has the key that encrypts the token. */
+  available: boolean;
+  tokenSet: boolean;
+  site: string;
+  email: string;
+  projectKey: string;
+  issueType: string;
+}
+/** The settings of a tracker other than Jira Cloud. */
+export interface TrackerConfig {
+  configured: boolean;
+  available: boolean;
+  tokenSet: boolean;
+  site: string;
+  project: string;
+}
 export interface IssueDetail extends Issue {
+  /** Where the caller can create a ticket now. */
+  ticketTargets: TicketTarget[];
   history: { at: string; actor: string; action: string; note?: string }[] | null;
 }
 export interface ScannerRun {
@@ -198,6 +267,8 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized = () => {};
+/** The server's answer when an administrator turned the feature off after the page was loaded. */
+const FEATURE_OFF = 'this feature is turned off';
 let onForbidden = () => {};
 export const setAuthHandlers = (unauthorized: () => void, forbidden: () => void) => {
   onUnauthorized = unauthorized;
@@ -245,19 +316,19 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
   if (!res.ok) {
     if (res.status === 401 && path !== '/login') onUnauthorized();
-    if (res.status === 403) onForbidden();
     const message = (data as { error?: unknown } | undefined)?.error;
+    if (res.status === 403 || message === FEATURE_OFF) onForbidden();
     throw new ApiError(res.status, typeof message === 'string' && message ? message : `Request failed (HTTP ${res.status}).`);
   }
   return data as T;
 }
 
-export async function apiText(path: string, signal?: AbortSignal): Promise<string> {
+async function raw(path: string, accept: string, signal?: AbortSignal): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method: 'GET',
-      headers: { Accept: 'text/markdown' },
+      headers: { Accept: accept },
       credentials: 'same-origin',
       signal,
     });
@@ -265,10 +336,9 @@ export async function apiText(path: string, signal?: AbortSignal): Promise<strin
     if (signal?.aborted) throw e;
     throw new ApiError(0, 'Cannot reach the Wardori server. Check your connection and that the server is running.');
   }
-  const text = await res.text();
   if (!res.ok) {
+    const text = await res.text();
     if (res.status === 401) onUnauthorized();
-    if (res.status === 403) onForbidden();
     let message = `Request failed (HTTP ${res.status}).`;
     try {
       const data = text ? JSON.parse(text) as { error?: unknown } : undefined;
@@ -276,9 +346,22 @@ export async function apiText(path: string, signal?: AbortSignal): Promise<strin
     } catch {
       if (text.trim()) message = text.trim();
     }
+    if (res.status === 403 || message === FEATURE_OFF) onForbidden();
     throw new ApiError(res.status, message);
   }
-  return text;
+  return res;
+}
+
+export const apiText = async (path: string, signal?: AbortSignal) => (await raw(path, 'text/markdown', signal)).text();
+
+/** Saves an answer as a file. A plain link would show an error of the server as a page. */
+export async function download(path: string) {
+  const res = await raw(path, '*/*');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'wardori-issues';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
 /** Loads `path`; keeps the previous data on screen while a new path or a reload is in flight. */

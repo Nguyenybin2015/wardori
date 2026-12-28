@@ -2,6 +2,9 @@ import { useState, type ReactNode } from 'react';
 import { api, guard, useApi, type Issue, type IssueDetail } from '../api';
 import { Link } from '../router';
 import { explainScore, percent } from '../score';
+import { useFlag, useSession } from '../session';
+import { Due, Owner } from './Issues';
+import { Ticket } from './Ticket';
 import { cap, Copy, Dialog, Env, ErrorBox, ExtLink, Field, Icon, kindLabel, Load, n, PageHead, REACH, Sev, Time, useSubmit } from '../ui';
 
 export function IssuePage({ id }: { id: string }) {
@@ -43,6 +46,8 @@ function upgradeCommand(i: Issue): string | null {
 
 function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
   const [ignoring, setIgnoring] = useState(false);
+  const canIgnore = useFlag('ignoreIssues');
+  const owners = useFlag('riskOwner');
   const reopen = useSubmit(async () => {
     await guard(reload, async () => {
       await api(`/findings/${encodeURIComponent(i.id)}`, { method: 'PATCH', body: { status: 'open', reason: '', until: null } });
@@ -76,12 +81,12 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
           </>
         }
       >
-        {i.canTriage && i.status === 'open' && (
+        {i.canTriage && canIgnore && i.status === 'open' && (
           <button className="btn" onClick={() => setIgnoring(true)}>
             Ignore
           </button>
         )}
-        {i.canTriage && i.status === 'ignored' && (
+        {i.canTriage && i.status === 'ignored' && i.ignoredBy !== 'policy' && (
           <button className="btn" disabled={reopen.busy} onClick={() => void reopen.run(new FormData())}>
             Reopen
           </button>
@@ -94,6 +99,7 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
           <p>
             <b>Ignored</b> {i.ignoreUntil ? <>until <Time at={i.ignoreUntil} date /></> : 'with no end date'}
             {i.ignoreReason && <>: {i.ignoreReason}</>}
+            {i.ignoredBy === 'policy' && ' The policy file of the project ignores it, so change it there.'}
           </p>
         </div>
       )}
@@ -131,6 +137,8 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
               </div>
             )}
           </Section>
+
+          <Ticket i={i} reload={reload} />
 
           {i.description && (
             <Section title="Description">
@@ -286,6 +294,22 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
             <dd>
               <Time at={i.firstSeen} />
             </dd>
+            {i.dueAt && (
+              <>
+                <dt>Fix by</dt>
+                <dd>
+                  <Due i={i} />
+                </dd>
+              </>
+            )}
+            {owners && i.status === 'ignored' && (
+              <>
+                <dt>Owner</dt>
+                <dd>
+                  <Owner i={i} />
+                </dd>
+              </>
+            )}
             <dt>Last seen</dt>
             <dd>
               <Time at={i.lastSeen} />
@@ -311,15 +335,19 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
 const SevDot = ({ i }: { i: Issue }) => <span className="tag vuln">Vulnerable{i.package?.fixedVersion ? `, fixed in ${i.package.fixedVersion}` : ''}</span>;
 
 function IgnoreDialog({ i, reload, onClose, onDone }: { i: Issue; reload: () => void; onClose: () => void; onDone: () => void }) {
+  const { user } = useSession();
+  const withOwner = useFlag('riskOwner');
+  const owners = useApi<{ id: number; email: string }[]>(withOwner ? `/projects/${encodeURIComponent(i.projectId)}/owners` : null);
   const tomorrow = new Date(Date.now() + 86_400_000);
   const min = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
   const { busy, error, onSubmit } = useSubmit(async (f) => {
     const reason = String(f.get('reason')).trim();
     const until = String(f.get('until'));
+    const owner = Number(f.get('owner')) || null; // the server takes the caller when it is empty
     if (!reason) throw new Error('Give a reason.');
     // The chosen day is the last day of the ignore, in the user's time zone.
     await guard(reload, async () => {
-      await api(`/findings/${encodeURIComponent(i.id)}`, { method: 'PATCH', body: { status: 'ignored', reason, until: until ? new Date(`${until}T23:59:59`).toISOString() : null } });
+      await api(`/findings/${encodeURIComponent(i.id)}`, { method: 'PATCH', body: { status: 'ignored', reason, until: until ? new Date(`${until}T23:59:59`).toISOString() : null, owner } });
       onDone();
     });
   });
@@ -331,7 +359,20 @@ function IgnoreDialog({ i, reload, onClose, onDone }: { i: Issue; reload: () => 
         <Field label="Ignore until (optional)" hint="The issue opens again after this day. Leave empty for no end date.">
           {(id, h) => <input id={id} name="until" type="date" min={min} aria-describedby={h} />}
         </Field>
-        {error && <ErrorBox error={error} />}
+        {withOwner && (
+          <Field label="Owner" hint="Who answers for this decision. Everyone who can see the project can be chosen.">
+            {(id, h) => (
+              <select key={owners.data ? 'loaded' : 'loading'} id={id} name="owner" defaultValue={user.id} aria-describedby={h}>
+                {(owners.data ?? [{ id: user.id, email: user.email }]).map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.email}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
+        {(error ?? owners.error) && <ErrorBox error={(error ?? owners.error)!} />}
         <footer>
           <button type="button" className="btn" onClick={onClose}>
             Cancel

@@ -24,7 +24,7 @@ type ingestResult struct {
 	Open      int    `json:"open"`
 	URL       string `json:"url"`
 
-	urgent counts // new critical and high findings
+	urgent counts // new findings for the Slack message
 }
 
 func (s *server) ingest(w http.ResponseWriter, r *http.Request, c *caller) error {
@@ -74,6 +74,9 @@ func (s *server) ingest(w http.ResponseWriter, r *http.Request, c *caller) error
 	var res ingestResult
 	for range maxAttempts {
 		err = s.applyTx(ctx, func(tx pgx.Tx) error {
+			if err := requireFlag(ctx, tx, c.org, flagReportUpload); err != nil {
+				return err
+			}
 			project, err := ingestTarget(ctx, tx, c, rep)
 			if err != nil {
 				return err
@@ -138,6 +141,7 @@ type known struct {
 	by      string // who ignored it: user, policy or empty
 	reason  string
 	until   *time.Time
+	restart bool // the time to fix it starts again
 }
 
 type findingEvent struct{ fingerprint, actor, action, note string }
@@ -303,13 +307,21 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 			updateState(string(k))
 		}
 	}
-	if fresh("packages") && (r.Complete(model.KindSCA) || r.Complete(model.KindContainer)) {
+	// A licence scan lists all packages too, but not when a scanner for vulnerable packages failed next to it.
+	licensesOnly := r.Complete(model.KindLicense) && !slices.ContainsFunc(r.Scanners, func(s model.ScannerRun) bool {
+		return slices.Contains(s.Kinds, model.KindSCA) || slices.Contains(s.Kinds, model.KindContainer)
+	})
+	if fresh("packages") && (r.Complete(model.KindSCA) || licensesOnly || r.Complete(model.KindContainer)) {
 		updateState("packages")
 		if err := replacePackages(ctx, tx, projectID, r.Packages); err != nil {
 			return res, err
 		}
 	}
 
+	settings, err := loadSettings(ctx, tx, org)
+	if err != nil {
+		return res, err
+	}
 	now := time.Now()
 	note := fmt.Sprintf("scan %d", res.ScanID)
 	var events []findingEvent
@@ -325,7 +337,9 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		events = append(events, evs...)
 		if next.status == statusOpen && (!existed || e.status == statusFixed) {
 			res.New++
-			res.urgent.add(f.Severity)
+			if settings.features[flagSlackNew] {
+				res.urgent.add(f.Severity)
+			}
 		}
 		data := *f                                                         // the report must stay as it is, for another attempt
 		data.Ignored, data.IgnoreReason, data.IgnoreUntil = false, "", nil // kept in columns
@@ -380,6 +394,9 @@ func transition(e known, existed bool, f *model.Finding, now time.Time, note str
 	case activelyIgnored(f, now):
 		next = known{status: statusIgnored, by: "policy", reason: f.IgnoreReason, until: f.IgnoreUntil}
 	}
+
+	// A user who ignores and reopens a finding gains no time to fix it.
+	next.restart = existed && (e.status == statusFixed || e.status == statusIgnored && e.by == "policy" && next.status == statusOpen)
 
 	switch {
 	case !existed:
@@ -457,11 +474,14 @@ func queueUpsert(b *pgx.Batch, org, projectID int64, f *model.Finding, n known) 
 		ON CONFLICT (project_id, fingerprint) DO UPDATE SET
 			kind = excluded.kind, severity = excluded.severity, severity_rank = excluded.severity_rank, score = excluded.score,
 			reachability = excluded.reachability, kev = excluded.kev, fixable = excluded.fixable, search = excluded.search, data = excluded.data,
-			status = excluded.status, ignored_by = excluded.ignored_by, ignore_reason = excluded.ignore_reason, ignore_until = excluded.ignore_until,
+			status = excluded.status, ignored_by = excluded.ignored_by,
+			ignore_owner = CASE WHEN excluded.ignored_by = 'user' THEN findings.ignore_owner END, ignore_reason = excluded.ignore_reason, ignore_until = excluded.ignore_until,
 			last_seen = now(), fixed_at = NULL,
-			closed_at = CASE WHEN excluded.status = 'open' THEN NULL ELSE coalesce(findings.closed_at, now()) END`,
+			closed_at = CASE WHEN excluded.status = 'open' THEN NULL ELSE coalesce(findings.closed_at, now()) END,
+			sla_start = CASE WHEN `+policyEnded+` THEN findings.ignore_until WHEN $17 THEN now() ELSE findings.sla_start END,
+			overdue_notified_at = CASE WHEN $17 OR `+policyEnded+` THEN NULL ELSE findings.overdue_notified_at END`,
 		org, projectID, f.Fingerprint, string(f.Kind), string(f.Severity), f.Severity.Rank(), f.Score, string(f.Reachability), f.KEV, fixable,
-		strings.ToLower(strings.Join(words, "\n")), f, n.status, n.by, n.reason, n.until)
+		strings.ToLower(strings.Join(words, "\n")), f, n.status, n.by, n.reason, n.until, n.restart)
 }
 
 func saveEvents(ctx context.Context, tx pgx.Tx, projectID int64, events []findingEvent) error {

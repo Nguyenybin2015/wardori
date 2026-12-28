@@ -73,7 +73,7 @@ func (s *server) githubWebhook(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 			tag, err := tx.Exec(ctx, fmt.Sprintf(queueMany, "'webhook', $2",
-				"repo_key = $1 AND repo_key <> '' AND $2 = coalesce(nullif(branch, ''), $3)", maxQueued),
+				"repo_key = $1 AND repo_key <> '' AND $2 = coalesce(nullif(branch, ''), $3) AND "+notTurnedOff(flagWebhookScan), maxQueued),
 				repoKey(u), branch, push.Repository.DefaultBranch)
 			n = tag.RowsAffected()
 			return err

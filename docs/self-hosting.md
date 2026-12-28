@@ -69,7 +69,7 @@ docker compose exec wardori wardori user create you@example.com --org default
 Open <http://localhost:8686> and sign in.
 
 Keep a copy of `.env` in a safe place. The database password is set at the first start only, and the secret key
-decrypts the single sign-on secret.
+decrypts the single sign-on secret and the tokens for tickets.
 
 ## Add projects
 
@@ -193,6 +193,114 @@ docker system df                      # disk space
 
 Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
 
+## Feature flags
+
+Under **Settings, Feature flags** an administrator turns features on and off for the whole organisation. Everything is on after
+an installation or upgrade, except tickets, fix deadlines and the Slack message about those. Turning a feature off deletes no issues.
+
+| Flag | While it is off |
+|---|---|
+| Start scans by hand | "Scan now" is gone. Scans that wait or run are finished |
+| Daily scans | Projects are not scanned every day |
+| Scans on push from GitHub | Pushes start no scan. Pushes from that time are not scanned later |
+| Reports from CI | `wardori scan --push` fails with "this feature is turned off", and so do CI jobs that use it |
+| Dependencies, Code, Secrets, Infrastructure, Licences | Scans on the server leave that kind out. Its known issues stay open. Reports from CI still have every kind |
+| Ignore issues in the dashboard | Only `.wardori.yml` can ignore issues. Ignored issues stay ignored and can be reopened |
+| Owner of ignored issues | Nobody is named when an issue is ignored. Owners named before are hidden, and gone if somebody ignores the issue again |
+| Export to CSV and HTML, Copy for AI, Package list, Trends and time to fix | The dashboard and the API do not offer them |
+| Tickets | No tickets are created. The links to existing ones are hidden, and come back with the flag |
+| Message about new issues | Slack hears nothing about new issues |
+
+At least one kind of issue must stay on. To stop scanning, turn off the flags that start scans. Single sign-on has its own
+switch on its settings page. Users, access, tokens and the audit log have no flag, and neither has the `wardori` command line.
+
+## Fix deadlines
+
+An administrator turns them on under **Settings, Feature flags** and sets the days to fix an issue by severity. Issues then show
+when they must be fixed, and **Issues** has an **Overdue** filter. The time runs from the day an issue was first seen, came
+back after a fix, or stopped being ignored by `.wardori.yml`. Ignoring and reopening an issue in the dashboard gives no more time.
+
+With `WARDORI_SLACK_WEBHOOK` set, the same page turns on a daily message about issues that passed their deadline. It has
+only numbers and a link. The day is counted in UTC, and a failed message is tried again after an hour, three times a day at most.
+
+## Tickets
+
+Members create a ticket from the page of an issue. Wardori sends the title, description, advice, project, package and file, and
+a link back. It never sends code, and for a secret only the rule and the file. It does not read the ticket again, and does not
+close it when the issue is fixed. An issue has one ticket. A repository that is in two environments has separate issues there,
+and so separate tickets. Set a target up, then turn on the flag. A tracker on a private address needs
+`WARDORI_ALLOW_PRIVATE_TICKETS=1`.
+
+- **Jira Cloud.** Needs `WARDORI_SECRET_KEY`. An administrator enters the address, an email, an API token, the project key and the
+  type of ticket under **Settings, Tickets**.
+- **GitHub Issues.** Create a token that can read metadata and write issues, put it into `.env` as `WARDORI_ISSUES_TOKEN`, and run
+  `docker compose up -d`. It works for the host and the organisation of `WARDORI_GIT_TOKEN_HOST` and `WARDORI_GIT_TOKEN_ORG`. Then
+  choose **Allow GitHub issues** on the page of the project. Public repositories are refused.
+- **GitLab.** Works with gitlab.com and your own GitLab. Needs `WARDORI_SECRET_KEY`. An administrator enters the address, one
+  project such as `group/project` and an access token with the `api` scope under **Settings, Tickets**. All tickets of the
+  organisation go to that project, as confidential issues; a public project is refused. Prefer a project access
+  token over one of a person.
+- **Redmine** 5.1 or newer. Needs `WARDORI_SECRET_KEY`. Turn on the REST API in Redmine (**Administration, Settings, API**). An
+  administrator then enters the address, the identifier of one project and an API key. All tickets of the organisation go to
+  that project, as private issues; a public project is refused.
+  - Use the key of an account that is a member of that project only, with the rights to view and add issues and to set
+    issues public or private. Without the last one Redmine creates an issue that every member of the project can read.
+  - People who work on the tickets need a role that sees all issues, or Redmine hides private ones from them.
+  - Redmine refuses the ticket when the project has required custom fields. It answers 500 when the project has no tracker.
+  - Some signs from a report are followed by an invisible character, so that Redmine notifies nobody. Copy package names that
+    start with `@` from Wardori. With the old "Markdown" format of 5.1, which Redmine 6 removed, addresses in a description
+    are links; Textile and CommonMark show them as text.
+
+- **Webhook.** For any other tracker, through a service that takes HTTP requests, such as n8n, Zapier or your own. See below.
+
+When the other side does not answer in time, the ticket may exist or not. The page of the issue then asks to look there, and to
+add the link or create the ticket again.
+
+### Webhook
+
+An administrator enters an https address and a signing secret under **Settings, Tickets**. Create the secret with
+`echo "whsec_$(openssl rand -base64 32)"` and give it to the receiver too. **Send to webhook** on the page of an issue then
+posts this, with every key present and unknown values empty:
+
+```json
+{
+  "type": "ticket.create",
+  "timestamp": "2026-12-28T08:00:00Z",
+  "data": {
+    "id": 108,
+    "url": "https://wardori.example.com/issues/108",
+    "title": "[High] SQL injection",
+    "severity": "high",
+    "project": "storefront",
+    "environment": "production",
+    "kind": "code",
+    "rule": "wdr-js-sql-injection",
+    "package": "",
+    "fixedIn": "",
+    "file": "src/orders.js:42",
+    "resource": "",
+    "description": "...",
+    "howToFix": "..."
+  }
+}
+```
+
+- **Check the signature.** Requests follow [Standard Webhooks](https://www.standardwebhooks.com), which has libraries for many
+  languages. `webhook-signature` is `v1,` and the base64 of HMAC-SHA256 over `{webhook-id}.{webhook-timestamp}.{body}`. The key
+  is what follows `whsec_`, decoded from base64.
+- **Answer** with a 2xx status within 20 seconds. To show a link in Wardori, answer `{"url": "https://..."}`. It must start with
+  the address an administrator entered for links; other links are ignored. After 3xx or 4xx the ticket can be sent again. After 5xx
+  or no answer Wardori says that the ticket may exist.
+- **Create one ticket per `webhook-id`.** It stays the same when somebody sends the issue again. Remember it only once the ticket
+  exists, or a second try after a failure does nothing.
+- **Treat every text as untrusted.** It comes from the scanned code and from reports. Escape it for the place it goes to.
+- Wardori cannot tell who reads what the receiver creates. Do not send vulnerabilities to a public place.
+- Put secrets into the signature, not into the address: that is stored unencrypted, and other administrators can see it. Logs have
+  only its host.
+- Slack and Teams do not accept this format directly.
+
+`WARDORI_ALLOW_PRIVATE_TICKETS=1` lets administrators send these requests to any https address in your network.
+
 ## Without Docker
 
 The `wardori` program contains the server. You need PostgreSQL 17 with an empty database, and git:
@@ -213,6 +321,8 @@ does this for you, so prefer it when you can. Every variable is in the [configur
 - Leave port 8686 on 127.0.0.1 and reach it through the proxy only.
 - Give people the organisation role `none` and grant access by project: [sign-in and access](sign-in.md).
 - Give `WARDORI_GIT_TOKEN` read access to the repositories you scan, and nothing else.
+- Give `WARDORI_ISSUES_TOKEN` the right to write issues, in private repositories only, and nothing else.
+- Leave `WARDORI_ALLOW_PRIVATE_TICKETS` off unless your tracker is internal, for the same reason as the next one.
 - Leave `WARDORI_ALLOW_PRIVATE_GIT` off unless your git server is internal. It lets members make the server connect
   to addresses in your network.
 - Organisations on one server share the webhook secret, the Slack channel and the login limits. Run separate servers

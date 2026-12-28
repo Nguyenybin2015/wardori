@@ -128,9 +128,9 @@ func newLocalState(r *model.Report, log *slog.Logger) *localState {
 	topScore := 0
 	issues := make([]issue, 0, len(r.Findings))
 	for idx, f := range r.Findings {
-		st := statusOpen
+		st, ignoredBy := statusOpen, ""
 		if f.Ignored {
-			st = statusIgnored
+			st, ignoredBy = statusIgnored, "policy"
 		} else {
 			open.add(f.Severity)
 			if f.Score > topScore {
@@ -146,6 +146,7 @@ func newLocalState(r *model.Report, log *slog.Logger) *localState {
 			FirstSeen:   started,
 			LastSeen:    now,
 			IgnoreUntil: f.IgnoreUntil,
+			IgnoredBy:   ignoredBy,
 			Environment: r.Environment,
 			CanTriage:   false,
 		})
@@ -225,9 +226,14 @@ func newLocalHandler(r *model.Report, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/auth-config", func(w http.ResponseWriter, _ *http.Request) {
 		_ = writeJSON(w, http.StatusOK, map[string]any{"sso": []any{}})
 	})
+	flags := features{}
+	for f := range flagDefaults {
+		flags[f] = f == flagAIExport || f == flagPackages || f == flagTrends // the rest needs PostgreSQL
+	}
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, _ *http.Request) {
 		_ = writeJSON(w, http.StatusOK, profile{
-			user: user{ID: 1, Email: "local@wardori", Role: "viewer", Org: "local"},
+			user:     user{ID: 1, Email: "local@wardori", Role: "viewer", Org: "local"},
+			Features: flags,
 		})
 	})
 	mux.HandleFunc("GET /api/environments", func(w http.ResponseWriter, _ *http.Request) {
@@ -244,6 +250,9 @@ func newLocalHandler(r *model.Report, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/projects/{id}/packages", ls.handleListPackages)
 	mux.HandleFunc("GET /api/findings", ls.handleListFindings)
 	mux.HandleFunc("GET /api/findings/ai-markdown", ls.handleAIMarkdown)
+	mux.HandleFunc("GET /api/findings/export", func(w http.ResponseWriter, _ *http.Request) {
+		_ = writeJSON(w, http.StatusConflict, map[string]string{"error": errFeatureOff.Error()})
+	})
 	mux.HandleFunc("GET /api/findings/{id}", ls.handleGetFinding)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet && req.Method != http.MethodHead {
@@ -385,14 +394,20 @@ func (ls *localState) handleListFindings(w http.ResponseWriter, r *http.Request)
 	rchs := q.list("reach", reaches)
 	kevOnly := q.flag("kev")
 	fixOnly := q.flag("fixable")
+	overdue, expiring := q.flag("overdue"), q.expiring()
 	needle := strings.ToLower(strings.TrimSpace(q.Get("q")))
 	sortBy := q.Get("sort")
-	if sortBy != "" && sortBy != "score" && sortBy != "severity" && sortBy != "newest" {
+	if sortBy != "" && sortBy != "score" && sortBy != "severity" && sortBy != "newest" && (sortBy != "expiry" || st != statusIgnored) {
 		q.reject("sort")
 	}
 	limit, offset := q.limit(), q.int("offset", 0)
 	if q.err != nil {
 		_ = writeJSON(w, http.StatusBadRequest, map[string]string{"error": q.err.Error()})
+		return
+	}
+
+	if overdue || expiring != 0 || sortBy == "expiry" {
+		_ = writeJSON(w, http.StatusConflict, map[string]string{"error": errFeatureOff.Error()})
 		return
 	}
 
@@ -466,10 +481,12 @@ func (ls *localState) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	out := struct {
 		issue
-		History []event `json:"history"`
+		TicketTargets []string `json:"ticketTargets"`
+		History       []event  `json:"history"`
 	}{
-		issue:   ls.issues[id-1],
-		History: []event{},
+		issue:         ls.issues[id-1],
+		TicketTargets: []string{},
+		History:       []event{},
 	}
 	_ = writeJSON(w, http.StatusOK, out)
 }

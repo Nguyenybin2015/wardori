@@ -71,12 +71,22 @@ var matrix = map[string]spec{
 	"GET /api/projects":             {list: true},
 	"GET /api/findings":             {list: true},
 	"GET /api/findings/ai-markdown": {person: 200},
+	"GET /api/findings/export":      {person: 200, path: "/api/findings/export?format=csv"},
 	"POST /api/projects":            {list: true, body: "checked in TestMatrix"},
 	"GET /api/projects/{id}":        {need: 'v', ok: 200}, "PATCH /api/projects/{id}": {need: 'm', ok: 200, body: `{"branch":"dev"}`},
 	"DELETE /api/projects/{id}": {need: 'm', ok: 204}, "POST /api/projects/{id}/scan": {need: 'd', ok: 202},
 	"GET /api/projects/{id}/scans": {need: 'v', ok: 200}, "GET /api/projects/{id}/packages": {need: 'v', ok: 200},
+	"GET /api/projects/{id}/owners":   {need: 'm', ok: 200},
 	"GET /api/findings/{id}":          {need: 'v', ok: 200, finding: true},
 	"PATCH /api/findings/{id}":        {need: 'm', ok: 200, finding: true, body: `{"status":"ignored","reason":"x"}`},
+	"POST /api/findings/{id}/ticket":  {need: 'm', ok: 409, finding: true, body: `{"target":"jira"}`}, // 409: turned off
+	"PUT /api/findings/{id}/ticket":   {need: 'm', ok: 409, finding: true, body: `{"url":"https://acme.atlassian.net/browse/ABC-1"}`},
+	"GET /api/jira":                   {admin: 200},
+	"PUT /api/jira":                   {admin: 400, body: `{}`},
+	"DELETE /api/jira":                {admin: 404},
+	"GET /api/trackers/{target}":      {admin: 200, path: "/api/trackers/gitlab"},
+	"PUT /api/trackers/{target}":      {admin: 400, body: `{}`, path: "/api/trackers/gitlab"},
+	"DELETE /api/trackers/{target}":   {admin: 404, path: "/api/trackers/gitlab"},
 	"POST /api/ingest":                {token: 400, body: `{}`},
 	"GET /api/sso":                    {admin: 200},
 	"PUT /api/sso":                    {admin: 400, body: `{}`},
@@ -99,6 +109,10 @@ var matrix = map[string]spec{
 	"DELETE /api/users/{id}":          {admin: 404, path: "/api/users/999999"},
 	"GET /api/users/{id}/access":      {admin: 404, path: "/api/users/999999/access"},
 	"GET /api/audit":                  {admin: 200},
+	"GET /api/features":               {admin: 200},
+	"PATCH /api/features":             {admin: 400, body: `{}`},
+	"GET /api/sla":                    {admin: 200},
+	"PUT /api/sla":                    {admin: 400, body: `{}`},
 }
 
 var testKey = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))

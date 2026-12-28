@@ -59,6 +59,7 @@ func serveConfig(getenv func(string) string) (server.Config, error) {
 		GitToken:            getenv("WARDORI_GIT_TOKEN"),
 		GitTokenHost:        getOr("WARDORI_GIT_TOKEN_HOST", "github.com"),
 		GitTokenOrg:         getOr("WARDORI_GIT_TOKEN_ORG", "default"),
+		IssuesToken:         getenv("WARDORI_ISSUES_TOKEN"),
 		GitHubWebhookSecret: getenv("WARDORI_GITHUB_WEBHOOK_SECRET"),
 		SecretKey:           getenv("WARDORI_SECRET_KEY"),
 		TrustedProxies:      splitList(getenv("WARDORI_TRUSTED_PROXIES")),
@@ -150,6 +151,7 @@ func serverScanConfig(dir string, p server.ScanRequest) (engine.Config, error) {
 	cfg.Policy.Scanners = nil
 	cfg.Untrusted = true
 	cfg.Project, cfg.Branch, cfg.Commit, cfg.SourceRepo = p.Project, p.Branch, p.Commit, p.SourceRepo
+	cfg.Skip = p.Skip
 	return cfg, nil
 }
 

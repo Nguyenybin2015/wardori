@@ -60,7 +60,11 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *caller) err
 		out.ByKind[k] = 0
 	}
 	err := s.db.readTx(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM (`+scope+`) p), `+severityCounts+`,
+		o, err := loadSettings(ctx, tx, c.org)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM (`+scope+`) p), `+severityCounts+`,
 				count(*) FILTER (WHERE kev), count(*) FILTER (WHERE fixable)
 			FROM findings WHERE project_id IN (`+scope+`) AND `+effectiveOpen, a...).
 			Scan(&out.Projects, &out.Open.Critical, &out.Open.High, &out.Open.Medium, &out.Open.Low, &out.Open.Unknown, &out.KEV, &out.Fixable)
@@ -80,11 +84,15 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *caller) err
 		if _, err = pgx.ForEachRow(rows, []any{&kind, &n}, func() error { out.ByKind[kind] = n; return nil }); err != nil {
 			return err
 		}
-		rows, _ = tx.Query(ctx, fmt.Sprintf(trendQuery, scope), a...)
-		if out.Trend, err = pgx.AppendRows(out.Trend, rows, pgx.RowToStructByPos[trendPoint]); err != nil {
-			return err
+		if o.features[flagTrends] {
+			rows, _ = tx.Query(ctx, fmt.Sprintf(trendQuery, scope), a...)
+			if out.Trend, err = pgx.AppendRows(out.Trend, rows, pgx.RowToStructByPos[trendPoint]); err != nil {
+				return err
+			}
+		} else {
+			out.Trend, out.MTTRDays = nil, nil
 		}
-		out.TopProjects, err = queryProjects(ctx, tx, c, scope, "ORDER BY f.score DESC, f.critical DESC, f.high DESC, p.name, p.id LIMIT 5", a)
+		out.TopProjects, err = s.queryProjects(ctx, tx, c, scope, "ORDER BY f.score DESC, f.critical DESC, f.high DESC, p.name, p.id LIMIT 5", a)
 		return err
 	})
 	if err != nil {

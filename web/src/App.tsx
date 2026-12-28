@@ -75,7 +75,7 @@ export function App() {
     api<User>('/me').then(setUser, (e: Error) => (e instanceof ApiError && e.status === 401 ? setUser(null) : setError(e)));
   }, []);
   useEffect(() => {
-    // A 403 means that the page showed something the caller may no longer do: read the role again.
+    // A 403 or a feature that was turned off means that the page showed something the caller may no longer do: read the role and flags again.
     setAuthHandlers(
       () => setUser(null),
       () => void api<User>('/me').then(setUser, () => {}),
@@ -95,8 +95,8 @@ export function App() {
         if (!(e instanceof ApiError && e.status === 401)) alert(`You are still signed in. ${(e as Error).message}`);
       }
     };
-    return { user, logout: () => void logout() };
-  }, [user]);
+    return { user, logout: () => void logout(), reload: load };
+  }, [user, load]);
 
   if (error)
     return (
