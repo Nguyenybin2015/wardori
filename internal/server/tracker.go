@@ -27,6 +27,7 @@ import (
 const (
 	targetJira   = "jira"
 	targetGitHub = "github"
+	targetGitLab = "gitlab"
 
 	trackerTimeout  = 20 * time.Second // of one request
 	maxTrackerReply = 1 << 20
@@ -34,13 +35,15 @@ const (
 
 func allowPrivateTickets() bool { return os.Getenv("WARDORI_ALLOW_PRIVATE_TICKETS") == "1" }
 
+var trackerNames = map[string]string{targetJira: "Jira", targetGitHub: "GitHub", targetGitLab: "GitLab"}
+
 // tracker is where one ticket is going to be created, and with what.
 type tracker struct {
 	target string
 	label  string // for messages
 	base   string // the link to the ticket is this and its number
 	auth   string // Authorization header
-	repo   string // GitHub: must say that the repository is private
+	repo   string // GitHub and GitLab: must say that the repository is not public
 	create string
 	body   any
 }
@@ -48,19 +51,27 @@ type tracker struct {
 var (
 	jiraNumber   = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,30}-[0-9]{1,18}$`)
 	githubNumber = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
+	gitlabNumber = regexp.MustCompile(`^(?i:(?:-/)?issues/|-/work_items/)([1-9][0-9]{0,17})$`)
 	githubPath   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 )
 
 // ticketLink checks that a link leads to a ticket under base, and returns it in the spelling of base.
 func ticketLink(target, base, link string) (string, bool) {
-	number := jiraNumber
-	if target == targetGitHub {
-		number = githubNumber
-	}
-	if len(link) <= len(base) || !strings.EqualFold(link[:len(base)], base) || !number.MatchString(link[len(base):]) {
+	if len(link) <= len(base) || !strings.EqualFold(link[:len(base)], base) {
 		return "", false
 	}
-	return base + link[len(base):], true
+	number := link[len(base):]
+	switch target {
+	case targetGitLab: // has several addresses for the same issue
+		m := gitlabNumber.FindStringSubmatch(number)
+		if m == nil {
+			return "", false
+		}
+		return base + "-/issues/" + m[1], true
+	case targetGitHub:
+		return base + number, githubNumber.MatchString(number)
+	}
+	return base + number, jiraNumber.MatchString(number)
 }
 
 // issuesRepo returns the host and the owner/name of a repository, if this
@@ -108,8 +119,15 @@ func (s *server) ticketTargets(ctx context.Context, q querier, c *caller, i *iss
 		out = append(out, targetJira)
 	}
 	_, _, ok, err := s.confirmedRepo(ctx, q, c, i.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	if ok {
 		out = append(out, targetGitHub)
+	}
+	gitlab, err := loadTracker(ctx, q, c.org, targetGitLab)
+	if gitlab != nil && s.aead != nil {
+		out = append(out, targetGitLab)
 	}
 	return out, err
 }
@@ -132,6 +150,15 @@ func (s *server) tracker(ctx context.Context, q querier, c *caller, target strin
 		repo := api + "/repos/" + path
 		return &tracker{target: target, label: "GitHub", base: "https://" + host + "/" + path + "/issues/", auth: "Bearer " + s.cfg.IssuesToken,
 			repo: repo, create: repo + "/issues", body: map[string]string{"title": text.title, "body": text.markdown()}}, nil
+	}
+	if target == targetGitLab {
+		cfg, token, err := s.configuredTracker(ctx, q, c.org, target)
+		if err != nil {
+			return nil, err
+		}
+		project := cfg.Site + "/api/v4/projects/" + url.PathEscape(cfg.Project)
+		return &tracker{target: target, label: "GitLab", base: cfg.Site + "/" + cfg.Project + "/", auth: "Bearer " + token, repo: project, create: project + "/issues",
+			body: map[string]any{"title": quietTitle(text.title), "description": text.markdown(), "confidential": true}}, nil
 	}
 	cfg, err := loadJira(ctx, q, c.org)
 	switch {
@@ -156,39 +183,69 @@ func (s *server) tracker(ctx context.Context, q querier, c *caller, target strin
 // send creates the ticket. With an error, unknown tells that it may exist nevertheless.
 func (s *server) send(ctx context.Context, t *tracker) (link string, unknown bool, err error) {
 	if t.repo != "" {
-		code, body, _, err := s.callTracker(ctx, t, http.MethodGet, t.repo, nil)
-		if err != nil {
-			return "", false, fail(http.StatusBadGateway, "GitHub cannot be reached: %s", err)
-		}
-		var repo struct{ Private *bool }
-		if code != http.StatusOK || json.Unmarshal(body, &repo) != nil || repo.Private == nil {
-			return "", false, fail(http.StatusBadGateway, "GitHub did not say whether the repository is private (status %d); check what WARDORI_ISSUES_TOKEN may access", code)
-		}
-		if !*repo.Private {
-			return "", false, fail(http.StatusConflict, "this repository is public, and an issue would tell everybody about the vulnerability")
+		if err := s.checkNotPublic(ctx, t); err != nil {
+			return "", false, err
 		}
 	}
 	code, body, sent, err := s.callTracker(ctx, t, http.MethodPost, t.create, t.body)
 	switch {
 	case code/100 == 3 || code/100 == 4:
-		return "", false, fail(http.StatusBadGateway, "%s refused the ticket (status %d); check the token, what it may access and the settings", t.label, code)
+		return "", false, fail(http.StatusBadGateway, "%s refused the ticket (status %d); check the token, what it may access, and the project", t.label, code)
 	case err != nil && !sent:
 		return "", false, fail(http.StatusBadGateway, "%s cannot be reached: %s", t.label, err)
 	case err == nil && code/100 == 2:
 		var out struct {
 			Key     string
 			HTMLURL string `json:"html_url"`
+
+			IID          json.RawMessage
+			Confidential bool
 		}
 		_ = json.Unmarshal(body, &out)
 		link := out.HTMLURL
-		if t.target == targetJira {
+		switch t.target {
+		case targetJira:
 			link = t.base + out.Key
+		case targetGitLab: // its web_url can name another host than the one it is reached at
+			link = t.base + "-/issues/" + string(out.IID)
 		}
 		if link, ok := ticketLink(t.target, t.base, link); ok {
+			if t.target == targetGitLab && !out.Confidential {
+				s.log.Warn("GitLab did not make the issue confidential", "url", link)
+			}
 			return link, false, nil
 		}
 	}
 	return "", true, fail(http.StatusBadGateway, "%s did not confirm the ticket, which may exist; look there before you create it again", t.label)
+}
+
+// checkNotPublic asks whether everybody could read the ticket.
+func (s *server) checkNotPublic(ctx context.Context, t *tracker) error {
+	code, body, _, err := s.callTracker(ctx, t, http.MethodGet, t.repo, nil)
+	if err != nil {
+		return fail(http.StatusBadGateway, "%s cannot be reached: %s", t.label, err)
+	}
+	var repo struct {
+		Private    *bool
+		Visibility string
+	}
+	known := code == http.StatusOK && json.Unmarshal(body, &repo) == nil
+	if t.target == targetGitLab {
+		switch {
+		case known && (repo.Visibility == "private" || repo.Visibility == "internal"):
+			return nil
+		case known && repo.Visibility == "public":
+			return fail(http.StatusConflict, "this GitLab project is public; choose a private one for tickets about vulnerabilities")
+		}
+		return fail(http.StatusBadGateway, "GitLab did not say whether the project is private (status %d); check the path of the project and what the token may access", code)
+	}
+	if !known || repo.Private == nil {
+		return fail(http.StatusBadGateway, "GitHub did not say whether the repository is private (status %d); check what WARDORI_ISSUES_TOKEN may access", code)
+	}
+	if !*repo.Private {
+		return fail(http.StatusConflict, "this repository is public, and an issue would tell everybody about the vulnerability")
+	}
+	return nil
 }
 
 // callTracker sends a request. sent tells that the tracker may have received
@@ -297,9 +354,20 @@ func (s *server) describe(i *issue) *ticketContent {
 	return t
 }
 
-// markdown is for GitHub. Everything from the report is in indented code
-// blocks: they cannot be ended by what is in them, and GitHub looks for no
-// mentions, references, links or images there.
+// quietTitle is for GitLab, which looks for mentions and references in titles
+// too: an invisible character after the sign keeps it from finding any.
+func quietTitle(title string) string {
+	title = strings.NewReplacer("@", "@\u200b", "#", "#\u200b", "!", "!\u200b").Replace(title)
+	if short := shortenTo(title, maxTicketTitle); short != title {
+		return strings.TrimRight(strings.TrimSuffix(short, "…"), "@#!") + "…" // the cut can separate a sign from its character
+	}
+	return title
+}
+
+// markdown is for GitHub and GitLab. Everything from the report is in indented
+// code blocks: they cannot be ended by what is in them, no mentions,
+// references, links or images are looked for there, and no line starts with
+// the / of a GitLab quick action.
 func (t *ticketContent) markdown() string {
 	var b strings.Builder
 	block := func(lines []string) {

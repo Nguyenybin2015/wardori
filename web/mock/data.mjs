@@ -26,6 +26,7 @@ export const grants = [
   { id: 5, subjectType: 'user', subjectId: 3, role: 'member', project: 'mobile-*', environment: null, createdAt: ago(2), createdBy: 'admin@example.com' },
 ];
 export const sso = { configured: true, available: !process.env.MOCK_NO_KEY, enabled: true, issuer: 'https://login.example.com/realms/acme', clientId: 'wardori', secretSet: true, label: 'Acme', allowedDomains: ['example.com'], groupsClaim: 'groups', defaultRole: 'none', requireSso: false, redirectUrl: 'https://wardori.example.com/api/sso/callback/1' };
+export const gitlab = { configured: false, available: !process.env.MOCK_NO_KEY, tokenSet: false, site: '', project: '' };
 export const jira = { configured: false, available: !process.env.MOCK_NO_KEY, tokenSet: false, site: '', email: '', projectKey: '', issueType: '' };
 export const tokens = [
   { id: 1, name: 'GitHub Actions, storefront', prefix: 'wdr_8fk2ab', createdAt: ago(64), lastUsedAt: ago(0.08), project: 'storefront', environment: 'production', expiresAt: ago(-26) },
@@ -161,7 +162,7 @@ export const issueFor = (user, f) => {
 
 export const ticketTargets = (user, f) => {
   if (!features.tickets || f.status !== 'open' || !issueFor(user, f).canTriage || (f.ticket && f.ticket.status !== 'unknown')) return [];
-  return [jira.configured && jira.available && 'jira', projects.find((p) => p.id === f.projectId).githubIssues && 'github'].filter(Boolean);
+  return [jira.configured && jira.available && 'jira', projects.find((p) => p.id === f.projectId).githubIssues && 'github', gitlab.configured && gitlab.available && 'gitlab'].filter(Boolean);
 };
 
 export function query(q, seen) {

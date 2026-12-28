@@ -81,7 +81,7 @@ type server struct {
 	notifySem    chan struct{} // bounds concurrent Slack notifications
 	oidc         *oidcClient
 	aead         cipher.AEAD  // nil without a secret key
-	trackers     *http.Client // talks to Jira and GitHub
+	trackers     *http.Client // talks to Jira, GitHub and GitLab
 }
 
 func (s *server) close() {
@@ -246,6 +246,9 @@ func (s *server) routes() []route {
 		{"GET /api/jira", adminOnly, s.getJira},
 		{"PUT /api/jira", adminOnly, s.putJira},
 		{"DELETE /api/jira", adminOnly, s.deleteJira},
+		{"GET /api/trackers/{target}", adminOnly, s.getTracker},
+		{"PUT /api/trackers/{target}", adminOnly, s.putTracker},
+		{"DELETE /api/trackers/{target}", adminOnly, s.deleteTracker},
 		{"GET /api/sso", adminOnly, s.getSSO},
 		{"PUT /api/sso", adminOnly, s.putSSO},
 		{"DELETE /api/sso", adminOnly, s.deleteSSO},

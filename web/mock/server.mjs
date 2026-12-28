@@ -126,7 +126,8 @@ async function handle(req, url, body) {
     const f = find(db.findings, r[1]);
     if (!db.issueFor(user, f).canTriage) fail(403, 'your role does not allow this');
     needFlag('tickets');
-    const site = { jira: `${db.jira.site}/browse/${db.jira.projectKey}-`, github: `https://github.com/acme/${f.projectName}/issues/` };
+    const site = { jira: `${db.jira.site}/browse/${db.jira.projectKey}-`, github: `https://github.com/acme/${f.projectName}/issues/`, gitlab: `${db.gitlab.site}/${db.gitlab.project}/-/issues/` };
+    const name = { jira: 'Jira', github: 'GitHub', gitlab: 'GitLab' }[body.target];
     const done = (url) => {
       Object.assign(f.ticket, { status: 'done', url });
       f.history.unshift({ at: now(), actor: user.email, action: 'ticket', note: url });
@@ -137,9 +138,9 @@ async function handle(req, url, body) {
     await new Promise((ok) => setTimeout(ok, 400));
     if (f.id % 3 === 1 && !f.ticket && !body.retry) {
       f.ticket = { target: body.target, status: 'unknown', url: '', createdBy: user.email, createdAt: now() };
-      fail(502, `${body.target === 'jira' ? 'Jira' : 'GitHub'} did not confirm the ticket, which may exist; look there before you create it again`);
+      fail(502, `${name} did not confirm the ticket, which may exist; look there before you create it again`);
     }
-    if (f.id % 3 === 2) fail(502, 'Jira refused the ticket (status 401); check the token, what it may access and the settings');
+    if (f.id % 3 === 2) fail(502, `${name} refused the ticket (status 401); check the token, what it may access, and the project`);
     f.ticket = { target: body.target, createdBy: user.email, createdAt: now() };
     return done(`${site[body.target]}${f.id}`);
   }
@@ -235,6 +236,16 @@ async function handle(req, url, body) {
   }
   if (is('DELETE', '/jira')) {
     Object.assign(db.jira, { configured: false, tokenSet: false, site: '', email: '', projectKey: '', issueType: '' });
+    return { status: 204 };
+  }
+  if (is('GET', '/trackers/gitlab')) return { json: db.gitlab };
+  if (is('PUT', '/trackers/gitlab')) {
+    const { token, ...rest } = body;
+    if (!token && (!db.gitlab.tokenSet || rest.site !== db.gitlab.site)) fail(400, 'token is required');
+    return { json: Object.assign(db.gitlab, rest, { configured: true, tokenSet: true }) };
+  }
+  if (is('DELETE', '/trackers/gitlab')) {
+    Object.assign(db.gitlab, { configured: false, tokenSet: false, site: '', project: '' });
     return { status: 204 };
   }
   if (is('GET', '/sso')) return { json: db.sso };

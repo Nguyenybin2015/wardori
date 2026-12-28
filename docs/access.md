@@ -88,8 +88,10 @@ users whose organisation role is admin (emergency access).
 
     GET    /api/jira -> {configured,available,site,email,projectKey,issueType,tokenSet}     available = secret key is set
     PUT    /api/jira {site,email,token?,projectKey,issueType} -> same as GET   (token again when site or email changes)     DELETE /api/jira
-    POST   /api/findings/{id}/ticket {target:"jira"|"github",retry?} (member) -> ticket
-                     409: tickets are off, the issue is not open or has a ticket, the target is not set up, the repository is public
+    GET    /api/trackers/gitlab -> {configured,available,site,project,tokenSet}
+    PUT    /api/trackers/gitlab {site,project,token?} -> same as GET   (token again when site changes)     DELETE /api/trackers/gitlab
+    POST   /api/findings/{id}/ticket {target:"jira"|"github"|"gitlab",retry?} (member) -> ticket
+                     409: tickets are off, the issue is not open or has a ticket, the target is not set up, the repository or project is public
                      502: the tracker refused it (the ticket is null again) or did not answer (its status is "unknown")
     PUT    /api/findings/{id}/ticket {url} (member) -> ticket: the link to a ticket whose status is "unknown"
     Finding -> ticket {target,status:"creating"|"done"|"unknown",url,createdBy,createdAt}|null, and GET /api/findings/{id} ticketTargets:[]

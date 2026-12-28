@@ -4,6 +4,7 @@ import { ErrorBox, ExtLink, Field, Icon, Time, useSubmit } from '../ui';
 const NAMES: Record<TicketTarget, { site: string; create: string }> = {
   jira: { site: 'Jira', create: 'Create Jira ticket' },
   github: { site: 'GitHub', create: 'Create GitHub issue' },
+  gitlab: { site: 'GitLab', create: 'Create GitLab issue' },
 };
 
 /** The ticket of an issue, or the ways to create one. Nothing if there is neither. */

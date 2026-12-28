@@ -136,7 +136,7 @@ export interface Issue {
   score: number;
   ignoreReason?: string;
 }
-export type TicketTarget = 'jira' | 'github';
+export type TicketTarget = 'jira' | 'github' | 'gitlab';
 export interface Ticket {
   target: TicketTarget;
   /** "unknown": nobody can tell whether it exists. */
@@ -154,6 +154,14 @@ export interface JiraConfig {
   email: string;
   projectKey: string;
   issueType: string;
+}
+/** The settings of a tracker other than Jira Cloud. */
+export interface TrackerConfig {
+  configured: boolean;
+  available: boolean;
+  tokenSet: boolean;
+  site: string;
+  project: string;
 }
 export interface IssueDetail extends Issue {
   /** Where the caller can create a ticket now. */

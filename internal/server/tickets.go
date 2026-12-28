@@ -17,7 +17,7 @@ const (
 	ticketUnknown  = "unknown" // whether it exists
 )
 
-// ticket is a finding in Jira or GitHub.
+// ticket is a finding in the tracker of the organisation.
 type ticket struct {
 	Target    string    `json:"target"`
 	Status    string    `json:"status"`
@@ -49,8 +49,8 @@ func (s *server) createTicket(w http.ResponseWriter, r *http.Request, c *caller)
 	if err := decode(w, r, &in); err != nil {
 		return err
 	}
-	if in.Target != targetJira && in.Target != targetGitHub {
-		return fail(http.StatusBadRequest, "target must be jira or github")
+	if trackerNames[in.Target] == "" {
+		return fail(http.StatusBadRequest, "target must be jira, github or gitlab")
 	}
 
 	ctx := r.Context()
