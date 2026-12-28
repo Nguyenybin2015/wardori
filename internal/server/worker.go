@@ -119,6 +119,7 @@ func (s *server) maintain(ctx context.Context) {
 		{"delete expired sign-ins", "DELETE FROM sso_states WHERE expires_at < now()"},
 		{"delete expired sessions", "DELETE FROM sessions WHERE expires_at < now()"},
 		{"delete old webhook deliveries", "DELETE FROM webhook_deliveries WHERE received_at < now() - interval '7 days'"},
+		{"give up on tickets of a stopped server", "UPDATE tickets SET status = 'unknown' WHERE status = 'creating' AND created_at < now() - interval '5 minutes'"},
 	} {
 		if _, err := s.db.exec(ctx, step.sql); err != nil && ctx.Err() == nil {
 			s.log.Error("maintenance failed", "step", step.name, "err", err)

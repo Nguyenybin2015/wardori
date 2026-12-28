@@ -481,10 +481,12 @@ func (ls *localState) handleGetFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	out := struct {
 		issue
-		History []event `json:"history"`
+		TicketTargets []string `json:"ticketTargets"`
+		History       []event  `json:"history"`
 	}{
-		issue:   ls.issues[id-1],
-		History: []event{},
+		issue:         ls.issues[id-1],
+		TicketTargets: []string{},
+		History:       []event{},
 	}
 	_ = writeJSON(w, http.StatusOK, out)
 }

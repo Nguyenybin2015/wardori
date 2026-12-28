@@ -79,6 +79,11 @@ var matrix = map[string]spec{
 	"GET /api/projects/{id}/owners":   {need: 'm', ok: 200},
 	"GET /api/findings/{id}":          {need: 'v', ok: 200, finding: true},
 	"PATCH /api/findings/{id}":        {need: 'm', ok: 200, finding: true, body: `{"status":"ignored","reason":"x"}`},
+	"POST /api/findings/{id}/ticket":  {need: 'm', ok: 409, finding: true, body: `{"target":"jira"}`}, // 409: turned off
+	"PUT /api/findings/{id}/ticket":   {need: 'm', ok: 409, finding: true, body: `{"url":"https://acme.atlassian.net/browse/ABC-1"}`},
+	"GET /api/jira":                   {admin: 200},
+	"PUT /api/jira":                   {admin: 400, body: `{}`},
+	"DELETE /api/jira":                {admin: 404},
 	"POST /api/ingest":                {token: 400, body: `{}`},
 	"GET /api/sso":                    {admin: 200},
 	"PUT /api/sso":                    {admin: 400, body: `{}`},

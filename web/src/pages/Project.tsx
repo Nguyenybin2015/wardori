@@ -18,8 +18,11 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [keying, setKeying] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [key, setKey] = useState<NewToken>();
-  const admin = atLeast(useSession().user.role, 'admin');
+  const { role } = useSession().user;
+  const admin = atLeast(role, 'admin');
+  const tickets = useFlag('tickets') && atLeast(role, 'member');
   const canScan = useFlag('manualScan');
   const packages = useFlag('packages');
   const latest = scans.data?.[0];
@@ -69,6 +72,11 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
                 Create scan key
               </button>
             )}
+            {tickets && p.githubIssues && (
+              <button className="btn" onClick={() => setConfirming(true)}>
+                {p.githubIssues === 'confirmed' ? 'Stop GitHub issues' : 'Allow GitHub issues'}
+              </button>
+            )}
             {atLeast(p.role, 'member') && (
               <>
                 <button className="btn" onClick={() => setRemoving(true)}>
@@ -115,6 +123,7 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
               }}
             />
           )}
+          {confirming && <GitHubIssues p={p} base={base} onClose={() => setConfirming(false)} reload={reloadProject} />}
           {editing && <EditProject p={p} base={base} onClose={() => setEditing(false)} reload={reloadProject} />}
           {removing && (
             <Confirm
@@ -160,6 +169,37 @@ function Keys({ p, created, onSeen }: { p: Project; created?: NewToken; onSeen: 
         }}
       </Load>
     </>
+  );
+}
+
+function GitHubIssues({ p, base, onClose, reload }: { p: Project; base: string; onClose: () => void; reload: () => void }) {
+  const allow = p.githubIssues !== 'confirmed';
+  const { busy, error, onSubmit } = useSubmit(async () => {
+    await api(base, { method: 'PATCH', body: { githubIssues: allow } });
+    onClose();
+    reload();
+  });
+  return (
+    <Dialog title={allow ? 'Allow GitHub issues?' : 'Stop GitHub issues?'} onClose={onClose}>
+      <form onSubmit={onSubmit}>
+        {allow ? (
+          <p>
+            Members of this project can then open issues in <b className="break">{p.repoUrl}</b> with the token of the server. Everyone who can read that repository can read them, so check that it is the right one.
+          </p>
+        ) : (
+          <p>Nobody can open new issues in the repository from Wardori. Issues on GitHub stay, and so do the links to them.</p>
+        )}
+        {error && <ErrorBox error={error} />}
+        <footer>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={busy}>
+            {allow ? 'Allow' : 'Stop'}
+          </button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }
 

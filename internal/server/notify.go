@@ -20,27 +20,29 @@ import (
 
 func allowPrivateSlack() bool { return os.Getenv("WARDORI_ALLOW_PRIVATE_SLACK") == "1" }
 
-var slackClient = newSlackClient()
+var slackClient = newPublicClient("the Slack webhook", 10*time.Second, allowPrivateSlack)
 
-func newSlackClient() *http.Client {
+// newPublicClient connects only to public addresses, unless allowPrivate. The
+// address is checked when dialling, because a name can change after any earlier check.
+func newPublicClient(what string, timeout time.Duration, allowPrivate func() bool) *http.Client {
 	dialer := &net.Dialer{
 		Timeout: 5 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(address)
-			if err != nil || (!allowPrivateSlack() && !publicAddr(ap.Addr())) {
-				return errors.New("the Slack webhook is not on the public internet")
+			if err != nil || (!allowPrivate() && !publicAddr(ap.Addr())) {
+				return errors.New(what + " is not on the public internet")
 			}
 			return nil
 		},
 	}
 	return &http.Client{
-		Timeout:       10 * time.Second,
+		Timeout:       timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{ // no Proxy: it would dial past the address check
 			DialContext:            dialer.DialContext,
 			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
 			TLSHandshakeTimeout:    5 * time.Second,
-			ResponseHeaderTimeout:  10 * time.Second,
+			ResponseHeaderTimeout:  timeout,
 			MaxResponseHeaderBytes: 64 << 10,
 			MaxIdleConnsPerHost:    2,
 			IdleConnTimeout:        time.Minute,

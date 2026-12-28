@@ -50,6 +50,7 @@ const GROUPS: { title: string; flags: [Flag, string, string][] }[] = [
       ['aiExport', 'Copy for AI', 'Copies open issues as text for a coding assistant.'],
       ['packages', 'Package list', 'The packages and licences of each project.'],
       ['trends', 'Trends and time to fix', 'The 30-day chart and the average time to fix on the overview.'],
+      ['tickets', 'Tickets in Jira and GitHub', 'Creates a ticket from an issue. Set them up under Settings, Tickets.'],
       ['sla', 'Fix deadlines', 'Shows when each open issue must be fixed, and a filter for overdue issues.'],
     ],
   },

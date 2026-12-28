@@ -8,13 +8,14 @@ import { Environments } from './Environments';
 import { FeatureFlags } from './FeatureFlags';
 import { Groups } from './Groups';
 import { Sso } from './Sso';
+import { Tickets } from './Tickets';
 import { Tokens } from './Tokens';
 import { Users } from './Users';
 
 const SECTIONS = [
   { title: 'You', items: { account: ['My account', Account] } },
   { title: 'People', items: { users: ['Users', Users], groups: ['Groups', Groups], access: ['Access', AccessPage] } },
-  { title: 'Organisation', items: { 'feature-flags': ['Feature flags', FeatureFlags], environments: ['Environments', Environments], sso: ['Single sign-on', Sso], tokens: ['API tokens', Tokens], audit: ['Audit log', Audit] } },
+  { title: 'Organisation', items: { 'feature-flags': ['Feature flags', FeatureFlags], environments: ['Environments', Environments], sso: ['Single sign-on', Sso], tickets: ['Tickets', Tickets], tokens: ['API tokens', Tokens], audit: ['Audit log', Audit] } },
 ] as const;
 const PAGES = new Map(SECTIONS.flatMap((s) => Object.entries(s.items)));
 

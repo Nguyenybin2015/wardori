@@ -2,6 +2,7 @@
 //   node mock/server.mjs            API on 127.0.0.1:5199, plus the built dashboard with the production CSP
 // Sign in with admin@, member@, viewer@, developer@ or newcomer@example.com and any password but "wrong".
 // Single sign-on signs in as developer@example.com. MOCK_NO_KEY=1 acts as if WARDORI_SECRET_KEY were missing.
+// Tickets: of three issues in a row the tracker creates one, refuses one, and answers nothing for one.
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
@@ -75,6 +76,7 @@ async function handle(req, url, body) {
       need('member', role);
       need('member', db.access(user, next.name, next.environment).role);
       if (db.projects.some((x) => x !== p && x.name === next.name && x.environment === next.environment)) fail(409, 'a project with this name already exists in this environment');
+      if (body.githubIssues !== undefined) need('member');
       Object.assign(p, body);
       audit('project.update', p.name, p.environment);
       return { json: db.withCounts({ ...p, role }) };
@@ -120,6 +122,27 @@ async function handle(req, url, body) {
     const out = page(db.query(q, new Set(db.visible(user, env).map((p) => p.id))), q);
     return { json: { ...out, items: out.items.map((f) => db.issueFor(user, f)) } };
   }
+  if ((r = m(/^\/findings\/(\d+)\/ticket$/))) {
+    const f = find(db.findings, r[1]);
+    if (!db.issueFor(user, f).canTriage) fail(403, 'your role does not allow this');
+    needFlag('tickets');
+    const site = { jira: `${db.jira.site}/browse/${db.jira.projectKey}-`, github: `https://github.com/acme/${f.projectName}/issues/` };
+    const done = (url) => {
+      Object.assign(f.ticket, { status: 'done', url });
+      f.history.unshift({ at: now(), actor: user.email, action: 'ticket', note: url });
+      return { json: f.ticket };
+    };
+    if (req.method === 'PUT') return body.url.startsWith(site[f.ticket.target]) ? done(body.url) : fail(400, `the link must start with ${site[f.ticket.target]} and end with the number of the ticket`);
+    if (!db.ticketTargets(user, f).includes(body.target)) fail(409, 'this issue already has a ticket');
+    await new Promise((ok) => setTimeout(ok, 400));
+    if (f.id % 3 === 1 && !f.ticket && !body.retry) {
+      f.ticket = { target: body.target, status: 'unknown', url: '', createdBy: user.email, createdAt: now() };
+      fail(502, `${body.target === 'jira' ? 'Jira' : 'GitHub'} did not confirm the ticket, which may exist; look there before you create it again`);
+    }
+    if (f.id % 3 === 2) fail(502, 'Jira refused the ticket (status 401); check the token, what it may access and the settings');
+    f.ticket = { target: body.target, createdBy: user.email, createdAt: now() };
+    return done(`${site[body.target]}${f.id}`);
+  }
   if ((r = m(/^\/findings\/(\d+)$/))) {
     const f = find(db.findings, r[1]);
     if (!db.visible(user).some((p) => p.id === f.projectId)) fail(404, 'not found');
@@ -133,7 +156,7 @@ async function handle(req, url, body) {
       f.history.unshift({ at: now(), actor: user.email, action: ignore ? 'ignored' : 'reopened', note: body.reason ?? '' });
       audit(ignore ? 'finding.ignore' : 'finding.reopen', `${f.ruleId} in ${f.projectName}`, body.reason);
     }
-    return { json: db.issueFor(user, f) };
+    return { json: { ...db.issueFor(user, f), ticketTargets: db.ticketTargets(user, f) } };
   }
   need('admin');
   const featureSettings = () => ({ ...db.features, slackConfigured: !process.env.MOCK_NO_SLACK });
@@ -202,6 +225,16 @@ async function handle(req, url, body) {
   if ((r = m(/^\/environments\/([\w-]+)$/)) && req.method === 'DELETE') {
     if ([...db.projects, ...db.grants, ...db.tokens].some((x) => x.environment === r[1])) fail(409, 'this environment is used by a project, a grant or an API token');
     db.environments.splice(db.environments.indexOf(r[1]), 1);
+    return { status: 204 };
+  }
+  if (is('GET', '/jira')) return { json: db.jira };
+  if (is('PUT', '/jira')) {
+    const { token, ...rest } = body;
+    if (!token && (!db.jira.tokenSet || rest.site !== db.jira.site || rest.email !== db.jira.email)) fail(400, 'token is required');
+    return { json: Object.assign(db.jira, rest, { configured: true, tokenSet: true }) };
+  }
+  if (is('DELETE', '/jira')) {
+    Object.assign(db.jira, { configured: false, tokenSet: false, site: '', email: '', projectKey: '', issueType: '' });
     return { status: 204 };
   }
   if (is('GET', '/sso')) return { json: db.sso };

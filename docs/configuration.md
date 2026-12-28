@@ -10,13 +10,15 @@ Settings are environment variables. With Docker Compose they go in `.env`; run `
 | `WARDORI_DATABASE_URL` | required | PostgreSQL address. Compose sets it. |
 | `WARDORI_ADDR` | `127.0.0.1:8686` | Address to listen on |
 | `WARDORI_PUBLIC_URL` | `http://localhost:8686` | Address people open. `https` turns on Secure cookies. |
-| `WARDORI_SECRET_KEY` | | 32 bytes in base64. Encrypts the SSO client secret; SSO needs it. |
+| `WARDORI_SECRET_KEY` | | 32 bytes in base64. Encrypts the SSO client secret and the Jira token; both need it. |
 | `WARDORI_ALLOW_PRIVATE_SSO` | | `1`: the identity provider may have a private address |
 | `WARDORI_TRUSTED_PROXIES` | | Reverse proxies as CIDRs, separated by commas |
 | `WARDORI_GIT_TOKEN` | | Read-only token to clone private repositories |
 | `WARDORI_GIT_TOKEN_HOST` | `github.com` | The only host that gets this token |
 | `WARDORI_GIT_TOKEN_ORG` | `default` | The only organisation that may use it |
 | `WARDORI_ALLOW_PRIVATE_GIT` | | `1`: repositories may be on private addresses. Members can then make the server connect to your network. |
+| `WARDORI_ISSUES_TOKEN` | | Token that opens GitHub issues, for the same host and organisation as `WARDORI_GIT_TOKEN`. Never the same token: this one can write. |
+| `WARDORI_ALLOW_PRIVATE_TICKETS` | | `1`: Jira and GitHub Enterprise may be on private addresses. Administrators can then make the server connect to your network. |
 | `WARDORI_GITHUB_WEBHOOK_SECRET` | | Turns on `POST /api/webhooks/github`. One secret for the whole server. |
 | `WARDORI_SLACK_WEBHOOK` | | Announces new findings, and overdue ones when an organisation turns that on. One address for the whole server. |
 | `WARDORI_ALLOW_PRIVATE_SLACK` | | `1`: allow `WARDORI_SLACK_WEBHOOK` to use `http://` or target a private network address (such as an internal relay). |

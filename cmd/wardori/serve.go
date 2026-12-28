@@ -59,6 +59,7 @@ func serveConfig(getenv func(string) string) (server.Config, error) {
 		GitToken:            getenv("WARDORI_GIT_TOKEN"),
 		GitTokenHost:        getOr("WARDORI_GIT_TOKEN_HOST", "github.com"),
 		GitTokenOrg:         getOr("WARDORI_GIT_TOKEN_ORG", "default"),
+		IssuesToken:         getenv("WARDORI_ISSUES_TOKEN"),
 		GitHubWebhookSecret: getenv("WARDORI_GITHUB_WEBHOOK_SECRET"),
 		SecretKey:           getenv("WARDORI_SECRET_KEY"),
 		TrustedProxies:      splitList(getenv("WARDORI_TRUSTED_PROXIES")),

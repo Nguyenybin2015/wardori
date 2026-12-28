@@ -855,7 +855,7 @@ func TestG19LocalDashboard(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil || rec.Code != 200 {
 		t.Fatal(rec.Code, err)
 	}
-	for _, name := range append([]string{"sla", "slaSlack"}, flagNames...) {
+	for _, name := range append([]string{"sla", "slaSlack", "tickets"}, flagNames...) {
 		want := slices.Contains([]string{"aiExport", "packages", "trends"}, name)
 		if v, ok := me.Features[name]; !ok || v != want {
 			t.Errorf("%s = %v (present: %t), want %t", name, v, ok, want)

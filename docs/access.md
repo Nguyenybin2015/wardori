@@ -29,6 +29,8 @@ Extends the REST contract in architecture.md. This file wins where they differ.
 - Group memberships that come from SSO count only in sessions started through SSO.
 - Creating a project for a repository on the host of WARDORI_GIT_TOKEN needs an
   organisation-wide member role, because the token can read every repository it was given.
+- Letting Wardori open issues in the repository of a project needs an organisation-wide member role too, for the
+  same reason. After that, members of the project can do it. A new repository has to be confirmed again.
 - An email address belongs to one organisation on the server. The GitHub webhook secret, the
   Slack webhook and login limits are server-wide. Run separate servers for organisations that
   must not affect each other at all.
@@ -71,7 +73,7 @@ users whose organisation role is admin (emergency access).
 
     GET    /api/features -> every flag as true or false, and slackConfigured     PATCH with the flags to change -> same as GET
                      flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanConfig,
-                     scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew, riskOwner, export
+                     scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew, riskOwner, export, tickets
                      409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on
                      the routes of a feature that is off answer 409 "this feature is turned off", after the permission checks
     GET    /api/sla -> {critical,high,medium,low}: days 1-3650, or null for no deadline     PUT with all four -> same as GET
@@ -84,10 +86,20 @@ users whose organisation role is admin (emergency access).
                      409 when the project's policy file ignores the finding
     Finding -> ignoredBy "user"|"policy"|"", owner {id,email,hasAccess}|null. 409 for owner and expiring while riskOwner is off
 
+    GET    /api/jira -> {configured,available,site,email,projectKey,issueType,tokenSet}     available = secret key is set
+    PUT    /api/jira {site,email,token?,projectKey,issueType} -> same as GET   (token again when site or email changes)     DELETE /api/jira
+    POST   /api/findings/{id}/ticket {target:"jira"|"github",retry?} (member) -> ticket
+                     409: tickets are off, the issue is not open or has a ticket, the target is not set up, the repository is public
+                     502: the tracker refused it (the ticket is null again) or did not answer (its status is "unknown")
+    PUT    /api/findings/{id}/ticket {url} (member) -> ticket: the link to a ticket whose status is "unknown"
+    Finding -> ticket {target,status:"creating"|"done"|"unknown",url,createdBy,createdAt}|null, and GET /api/findings/{id} ticketTargets:[]
+
     GET    /api/me -> adds features {every flag}, canCreateProjects; role = effective organisation-wide role, "none" allowed
     Project -> adds environment, role (caller's effective role)
     POST   /api/projects {name,repoUrl,branch,environment}
-    PATCH  /api/projects/{id} {environment?,branch?} -> Project   (member in the old and the new scope; 409 on duplicate)
+    PATCH  /api/projects/{id} {environment?,branch?,githubIssues?} -> Project   (member in the old and the new scope; 409 on duplicate)
+                     githubIssues needs the organisation-wide member role
+    Project -> githubIssues "confirmed"|"unconfirmed"|"" (this server cannot open issues in the repository)
     Issue  -> adds environment, canTriage, dueAt|null, overdue
     GET    /api/projects, /api/overview, /api/findings accept ?environment= ("-" = unassigned)
     model.Report -> environment; unknown environment on ingest = 422

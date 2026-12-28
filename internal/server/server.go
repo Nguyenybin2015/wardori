@@ -41,6 +41,7 @@ type Config struct {
 	GitToken            string // sent only to GitTokenHost, for projects of GitTokenOrg
 	GitTokenHost        string
 	GitTokenOrg         string
+	IssuesToken         string // opens GitHub issues; for the same host and organisation as GitToken
 	GitHubWebhookSecret string
 	SlackWebhook        string
 	SecureCookies       bool
@@ -79,7 +80,8 @@ type server struct {
 	notify       sync.WaitGroup
 	notifySem    chan struct{} // bounds concurrent Slack notifications
 	oidc         *oidcClient
-	aead         cipher.AEAD // nil without a secret key
+	aead         cipher.AEAD  // nil without a secret key
+	trackers     *http.Client // talks to Jira and GitHub
 }
 
 func (s *server) close() {
@@ -184,6 +186,7 @@ func newServer(ctx context.Context, cfg Config) (*server, error) {
 		notifySem:  make(chan struct{}, 8),
 		oidc:       newOIDCClient(nil),
 		aead:       aead,
+		trackers:   newPublicClient("the tracker", trackerTimeout, allowPrivateTickets),
 	}, nil
 }
 
@@ -232,12 +235,17 @@ func (s *server) routes() []route {
 		{"GET /api/findings/ai-markdown", person, s.aiMarkdown},
 		{"GET /api/findings/{id}", person, s.getFinding},
 		{"PATCH /api/findings/{id}", person, s.triage},
+		{"POST /api/findings/{id}/ticket", person, s.createTicket},
+		{"PUT /api/findings/{id}/ticket", person, s.linkTicket},
 		{"POST /api/ingest", tokenOnly, s.ingest},
 
 		{"GET /api/features", adminOnly, s.getFeatures},
 		{"PATCH /api/features", adminOnly, s.patchFeatures},
 		{"GET /api/sla", adminOnly, s.getSLA},
 		{"PUT /api/sla", adminOnly, s.putSLA},
+		{"GET /api/jira", adminOnly, s.getJira},
+		{"PUT /api/jira", adminOnly, s.putJira},
+		{"DELETE /api/jira", adminOnly, s.deleteJira},
 		{"GET /api/sso", adminOnly, s.getSSO},
 		{"PUT /api/sso", adminOnly, s.putSSO},
 		{"DELETE /api/sso", adminOnly, s.deleteSSO},

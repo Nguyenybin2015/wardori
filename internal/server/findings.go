@@ -43,6 +43,7 @@ type issue struct {
 	Overdue     bool       `json:"overdue"`
 	IgnoredBy   string     `json:"ignoredBy"` // user, policy, or empty when it is not ignored
 	Owner       *owner     `json:"owner"`
+	Ticket      *ticket    `json:"ticket"`
 }
 
 type event struct {
@@ -64,15 +65,21 @@ const issueQuery = `SELECT f.data, f.id, f.project_id, p.name,
 		` + effectiveStatusF + `,
 		f.first_seen, f.last_seen, f.fixed_at, f.ignore_reason, f.ignore_until, p.environment,
 		` + dueF + `, coalesce(` + dueF + ` <= now(), false),
-		f.ignored_by, u.id, coalesce(u.email, ''), CASE WHEN u.id IS NULL THEN false ELSE ` + userSees + ` END
-	FROM findings f JOIN projects p ON p.id = f.project_id` + joinSettings + joinOwner
+		f.ignored_by, u.id, coalesce(u.email, ''), CASE WHEN u.id IS NULL THEN false ELSE ` + userSees + ` END,
+		t.id, coalesce(t.target, ''), coalesce(t.status, ''), coalesce(t.base, ''), coalesce(t.url, ''), coalesce(t.created_by, ''), coalesce(t.created_at, now())
+	FROM findings f JOIN projects p ON p.id = f.project_id` + joinSettings + joinOwner + joinTicket
 
 func (c *caller) scanIssue(row pgx.CollectableRow) (i issue, err error) {
 	var reason, by string
-	var ownerID *int64
+	var ownerID, ticketID *int64
 	var o owner
+	var t ticket
 	err = row.Scan(&i.Finding, &i.ID, &i.ProjectID, &i.ProjectName, &i.Status, &i.FirstSeen, &i.LastSeen, &i.FixedAt, &reason, &i.IgnoreUntil, &i.Environment, &i.DueAt, &i.Overdue,
-		&by, &ownerID, &o.Email, &o.HasAccess)
+		&by, &ownerID, &o.Email, &o.HasAccess,
+		&ticketID, &t.Target, &t.Status, &t.base, &t.URL, &t.CreatedBy, &t.CreatedAt)
+	if ticketID != nil {
+		t.id, i.Ticket = *ticketID, &t
+	}
 	i.CanTriage = c.roleOn(i.ProjectName, i.Environment) >= member
 	i.Ignored, i.IgnoreReason = i.Status == statusIgnored, ""
 	if i.Ignored {
@@ -225,12 +232,16 @@ func (s *server) getFinding(w http.ResponseWriter, r *http.Request, c *caller) e
 	}
 	out := struct {
 		issue
-		History []event `json:"history"`
+		TicketTargets []string `json:"ticketTargets"`
+		History       []event  `json:"history"`
 	}{History: []event{}}
 	ctx := r.Context()
 	err = s.db.readTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if out.issue, err = loadIssue(ctx, tx, c, id); err != nil {
+			return err
+		}
+		if out.TicketTargets, err = s.ticketTargets(ctx, tx, c, &out.issue); err != nil {
 			return err
 		}
 		rows, _ := tx.Query(ctx, "SELECT at, actor, action, note FROM finding_events WHERE finding_id = $1 ORDER BY id DESC LIMIT 200", id)

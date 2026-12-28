@@ -53,12 +53,17 @@ type project struct {
 	LastScanPartial bool       `json:"lastScanPartial"`
 	LastScanNotes   []string   `json:"lastScanNotes"`
 	Open            counts     `json:"open"`
-	Score           int        `json:"score"` // highest score of an open finding
+	Score           int        `json:"score"`        // highest score of an open finding
+	GitHubIssues    string     `json:"githubIssues"` // confirmed, unconfirmed, or empty if they cannot be opened
 }
+
+// issuesConfirmed is an SQL condition on a project: somebody confirmed that
+// issues may be opened in its repository. It ends when the repository changes.
+const issuesConfirmed = "(issues_repo <> '' AND issues_repo = repo_key)"
 
 const projectQuery = `SELECT p.id, p.name, p.target_type, p.repo_url, p.branch, p.environment, done.finished_at, coalesce(last.status, ''),
 		coalesce(last.partial, false), coalesce(last.notes, '[]'::jsonb),
-		f.critical, f.high, f.medium, f.low, f.unknown, f.score
+		f.critical, f.high, f.medium, f.low, f.unknown, f.score, ` + issuesConfirmed + `
 	FROM projects p
 	LEFT JOIN LATERAL (
 		SELECT status, notes,
@@ -87,18 +92,30 @@ const projectQuery = `SELECT p.id, p.name, p.target_type, p.repo_url, p.branch, 
 	WHERE p.id IN `
 
 // queryProjects loads projects from the subquery that caller.scope returned.
-func queryProjects(ctx context.Context, q querier, c *caller, scope, suffix string, a args) ([]project, error) {
+func (s *server) queryProjects(ctx context.Context, q querier, c *caller, scope, suffix string, a args) ([]project, error) {
 	rows, _ := q.Query(ctx, projectQuery+"("+scope+") "+suffix, a...)
 	return pgx.AppendRows([]project{}, rows, func(row pgx.CollectableRow) (p project, err error) {
+		var confirmed bool
 		err = row.Scan(&p.ID, &p.Name, &p.TargetType, &p.RepoURL, &p.Branch, &p.Environment, &p.LastScanAt, &p.LastScanStatus,
 			&p.LastScanPartial, &p.LastScanNotes,
-			&p.Open.Critical, &p.Open.High, &p.Open.Medium, &p.Open.Low, &p.Open.Unknown, &p.Score)
+			&p.Open.Critical, &p.Open.High, &p.Open.Medium, &p.Open.Low, &p.Open.Unknown, &p.Score, &confirmed)
+		p.GitHubIssues = s.githubIssues(c, p.RepoURL, confirmed)
 		p.Role = c.roleOn(p.Name, p.Environment).String()
 		if p.LastScanNotes == nil {
 			p.LastScanNotes = []string{}
 		}
 		return p, err
 	})
+}
+
+func (s *server) githubIssues(c *caller, repoURL string, confirmed bool) string {
+	if _, _, ok := s.issuesRepo(c.orgName, repoURL); !ok {
+		return ""
+	}
+	if confirmed {
+		return "confirmed"
+	}
+	return "unconfirmed"
 }
 
 func (s *server) listProjects(w http.ResponseWriter, r *http.Request, c *caller) error {
@@ -111,7 +128,7 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request, c *caller)
 	var a args
 	var out []project
 	err := s.db.conn(ctx, func(db *pgx.Conn) (err error) {
-		out, err = queryProjects(ctx, db, c, c.scope(&a, viewer, env), "ORDER BY p.name, p.environment", a)
+		out, err = s.queryProjects(ctx, db, c, c.scope(&a, viewer, env), "ORDER BY p.name, p.environment", a)
 		return err
 	})
 	if err != nil {
@@ -128,7 +145,7 @@ func (s *server) getProject(w http.ResponseWriter, r *http.Request, c *caller) e
 	ctx := r.Context()
 	var p project
 	err = s.db.conn(ctx, func(db *pgx.Conn) (err error) {
-		p, err = loadProject(ctx, db, c, id)
+		p, err = s.loadProject(ctx, db, c, id)
 		return err
 	})
 	if err != nil {
@@ -137,10 +154,10 @@ func (s *server) getProject(w http.ResponseWriter, r *http.Request, c *caller) e
 	return writeJSON(w, http.StatusOK, p)
 }
 
-func loadProject(ctx context.Context, q querier, c *caller, id int64) (project, error) {
+func (s *server) loadProject(ctx context.Context, q querier, c *caller, id int64) (project, error) {
 	var a args
 	scope := c.scope(&a, viewer, nil)
-	ps, err := queryProjects(ctx, q, c, scope, "AND p.id = "+a.add(id), a)
+	ps, err := s.queryProjects(ctx, q, c, scope, "AND p.id = "+a.add(id), a)
 	if err != nil {
 		return project{}, err
 	}
@@ -189,7 +206,7 @@ func (s *server) createProject(w http.ResponseWriter, r *http.Request, c *caller
 		if err := audit(ctx, tx, c.org, c.name, "project.create", projectLabel(name, in.Environment), in.RepoURL); err != nil {
 			return err
 		}
-		p, err = loadProject(ctx, tx, c, id)
+		p, err = s.loadProject(ctx, tx, c, id)
 		return err
 	})
 	if err != nil {
@@ -230,7 +247,10 @@ func (s *server) updateProject(w http.ResponseWriter, r *http.Request, c *caller
 	if err != nil {
 		return err
 	}
-	var in struct{ Environment, Branch *string }
+	var in struct {
+		Environment, Branch *string
+		GitHubIssues        *bool
+	}
 	if err := decode(w, r, &in); err != nil {
 		return err
 	}
@@ -254,16 +274,29 @@ func (s *server) updateProject(w http.ResponseWriter, r *http.Request, c *caller
 		if c.roleOn(old.name, env) < member {
 			return fail(http.StatusForbidden, "your role does not allow moving the project to this environment")
 		}
-		if env != old.env || branch != old.branch {
-			if _, err := tx.Exec(ctx, "UPDATE projects SET environment = $2, branch = $3 WHERE id = $1", id, env, branch); err != nil {
+		issues := old.issues
+		if in.GitHubIssues != nil {
+			if c.orgRole() < member { // the token of the server may open issues in repositories the caller has nothing to do with
+				return fail(http.StatusForbidden, "confirming the repository for GitHub issues needs the member role in the whole organisation")
+			}
+			if s.githubIssues(c, old.repo, false) == "" {
+				return fail(http.StatusConflict, "this server cannot open issues in the repository of this project")
+			}
+			issues = *in.GitHubIssues
+		}
+		if env != old.env || branch != old.branch || issues != old.issues {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET environment = $2, branch = $3, issues_repo = CASE WHEN $4 THEN repo_key ELSE '' END WHERE id = $1", id, env, branch, issues); err != nil {
 				return projectConflict(err)
 			}
 			detail := fmt.Sprintf("environment %q to %q, branch %q to %q", old.env, env, old.branch, branch)
+			if issues != old.issues {
+				detail += fmt.Sprintf(", GitHub issues %t to %t", old.issues, issues)
+			}
 			if err := audit(ctx, tx, c.org, c.name, "project.update", projectLabel(old.name, old.env), detail); err != nil {
 				return err
 			}
 		}
-		out, err = loadProject(ctx, tx, c, id)
+		out, err = s.loadProject(ctx, tx, c, id)
 		return err
 	})
 	if err != nil {

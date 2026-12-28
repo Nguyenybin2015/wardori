@@ -69,7 +69,7 @@ docker compose exec wardori wardori user create you@example.com --org default
 Open <http://localhost:8686> and sign in.
 
 Keep a copy of `.env` in a safe place. The database password is set at the first start only, and the secret key
-decrypts the single sign-on secret.
+decrypts the single sign-on secret and the Jira token.
 
 ## Add projects
 
@@ -196,7 +196,7 @@ Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
 ## Feature flags
 
 Under **Settings, Feature flags** an administrator turns features on and off for the whole organisation. Everything is on after
-an installation or upgrade, except fix deadlines and their Slack message. Turning a feature off deletes no issues.
+an installation or upgrade, except tickets, fix deadlines and the Slack message about those. Turning a feature off deletes no issues.
 
 | Flag | While it is off |
 |---|---|
@@ -208,6 +208,7 @@ an installation or upgrade, except fix deadlines and their Slack message. Turnin
 | Ignore issues in the dashboard | Only `.wardori.yml` can ignore issues. Ignored issues stay ignored and can be reopened |
 | Owner of ignored issues | Nobody is named when an issue is ignored. Owners named before are hidden, and gone if somebody ignores the issue again |
 | Export to CSV and HTML, Copy for AI, Package list, Trends and time to fix | The dashboard and the API do not offer them |
+| Tickets in Jira and GitHub | No tickets are created. The links to existing ones are hidden, and come back with the flag |
 | Message about new issues | Slack hears nothing about new issues |
 
 At least one kind of issue must stay on. To stop scanning, turn off the flags that start scans. Single sign-on has its own
@@ -221,6 +222,22 @@ back after a fix, or stopped being ignored by `.wardori.yml`. Ignoring and reope
 
 With `WARDORI_SLACK_WEBHOOK` set, the same page turns on a daily message about issues that passed their deadline. It has
 only numbers and a link. The day is counted in UTC, and a failed message is tried again after an hour, three times a day at most.
+
+## Tickets in Jira and GitHub
+
+Members create a ticket from the page of an issue. Wardori sends the title, description, advice, project, package and file, and
+a link back. It never sends code, and for a secret only the rule and the file. It does not read the ticket again, and does not
+close it when the issue is fixed. An issue has one ticket. A repository that is in two environments has separate issues there,
+and so separate tickets. Set a target up, then turn on the flag:
+
+- **Jira Cloud.** Needs `WARDORI_SECRET_KEY`. An administrator enters the address, an email, an API token, the project key and the
+  type of ticket under **Settings, Tickets**.
+- **GitHub Issues.** Create a token that can read metadata and write issues, put it into `.env` as `WARDORI_ISSUES_TOKEN`, and run
+  `docker compose up -d`. It works for the host and the organisation of `WARDORI_GIT_TOKEN_HOST` and `WARDORI_GIT_TOKEN_ORG`. Then
+  choose **Allow GitHub issues** on the page of the project. Public repositories are refused.
+
+When the other side does not answer in time, the ticket may exist or not. The page of the issue then asks to look there, and to
+add the link or create the ticket again.
 
 ## Without Docker
 
@@ -242,6 +259,7 @@ does this for you, so prefer it when you can. Every variable is in the [configur
 - Leave port 8686 on 127.0.0.1 and reach it through the proxy only.
 - Give people the organisation role `none` and grant access by project: [sign-in and access](sign-in.md).
 - Give `WARDORI_GIT_TOKEN` read access to the repositories you scan, and nothing else.
+- Give `WARDORI_ISSUES_TOKEN` the right to write issues, in private repositories only, and nothing else.
 - Leave `WARDORI_ALLOW_PRIVATE_GIT` off unless your git server is internal. It lets members make the server connect
   to addresses in your network.
 - Organisations on one server share the webhook secret, the Slack channel and the login limits. Run separate servers

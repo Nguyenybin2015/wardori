@@ -39,11 +39,12 @@ const (
 	flagSlackNew         flag = "slackNew"
 	flagRiskOwner        flag = "riskOwner"
 	flagExport           flag = "export"
+	flagTickets          flag = "tickets"
 )
 
 // flagDefaults has every flag, with its value until an administrator changes it.
 var flagDefaults = features{
-	flagSLA: false, flagSLASlack: false,
+	flagSLA: false, flagSLASlack: false, flagTickets: false,
 	flagManualScan: true, flagScheduledScan: true, flagWebhookScan: true, flagReportUpload: true,
 	flagScanDependencies: true, flagScanCode: true, flagScanSecrets: true, flagScanConfig: true, flagScanLicenses: true,
 	flagIgnoreIssues: true, flagAIExport: true, flagPackages: true, flagTrends: true, flagSlackNew: true, flagRiskOwner: true, flagExport: true,

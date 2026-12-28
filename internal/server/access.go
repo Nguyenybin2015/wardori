@@ -142,6 +142,7 @@ func (c *caller) scope(a *args, need role, env *string) string {
 type projectRef struct {
 	id                      int64
 	name, env, repo, branch string
+	issues                  bool // may be opened in the repository
 }
 
 type rowLock string
@@ -162,8 +163,8 @@ func requireProject(ctx context.Context, q querier, c *caller, id int64, need ro
 			return p, err
 		}
 	}
-	err = q.QueryRow(ctx, "SELECT id, name, environment, repo_url, branch FROM projects WHERE id = $1 AND org_id = $2"+string(lock), id, c.org).
-		Scan(&p.id, &p.name, &p.env, &p.repo, &p.branch)
+	err = q.QueryRow(ctx, "SELECT id, name, environment, repo_url, branch, "+issuesConfirmed+" FROM projects WHERE id = $1 AND org_id = $2"+string(lock), id, c.org).
+		Scan(&p.id, &p.name, &p.env, &p.repo, &p.branch, &p.issues)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, errNotFound
 	} else if err != nil {

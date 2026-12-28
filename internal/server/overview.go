@@ -92,7 +92,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *caller) err
 		} else {
 			out.Trend, out.MTTRDays = nil, nil
 		}
-		out.TopProjects, err = queryProjects(ctx, tx, c, scope, "ORDER BY f.score DESC, f.critical DESC, f.high DESC, p.name, p.id LIMIT 5", a)
+		out.TopProjects, err = s.queryProjects(ctx, tx, c, scope, "ORDER BY f.score DESC, f.critical DESC, f.high DESC, p.name, p.id LIMIT 5", a)
 		return err
 	})
 	if err != nil {

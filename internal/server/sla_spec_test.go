@@ -295,7 +295,7 @@ func TestF4BadFeatureRequests(t *testing.T) {
 	c := e.login("acme", "a@example.com", "admin")
 	for _, body := range []string{
 		`{}`, `{"nope":true}`, `{"sla":true,"nope":true}`,
-		`{"tickets":true}`, // of a later merge request
+		`{"noSuchFeature":true}`,
 		`{"sla":null}`, `{"sla":"true"}`, `{"sla":1}`, `{"sla":true,"slaSlack":null}`, `{"sla":true,"slaSlack":"yes"}`,
 	} {
 		if got := c.status("PATCH", "/api/features", body); got != 400 {

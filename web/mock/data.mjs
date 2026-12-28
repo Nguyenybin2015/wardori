@@ -26,6 +26,7 @@ export const grants = [
   { id: 5, subjectType: 'user', subjectId: 3, role: 'member', project: 'mobile-*', environment: null, createdAt: ago(2), createdBy: 'admin@example.com' },
 ];
 export const sso = { configured: true, available: !process.env.MOCK_NO_KEY, enabled: true, issuer: 'https://login.example.com/realms/acme', clientId: 'wardori', secretSet: true, label: 'Acme', allowedDomains: ['example.com'], groupsClaim: 'groups', defaultRole: 'none', requireSso: false, redirectUrl: 'https://wardori.example.com/api/sso/callback/1' };
+export const jira = { configured: false, available: !process.env.MOCK_NO_KEY, tokenSet: false, site: '', email: '', projectKey: '', issueType: '' };
 export const tokens = [
   { id: 1, name: 'GitHub Actions, storefront', prefix: 'wdr_8fk2ab', createdAt: ago(64), lastUsedAt: ago(0.08), project: 'storefront', environment: 'production', expiresAt: ago(-26) },
   { id: 2, name: 'GitLab CI, payments', prefix: 'wdr_q0z7mv', createdAt: ago(41), lastUsedAt: ago(1.2), project: 'payments-*', environment: null, expiresAt: null },
@@ -126,7 +127,7 @@ const SEV = ['critical', 'high', 'medium', 'low', 'unknown'];
 const count = (fs) => Object.fromEntries(SEV.map((s) => [s, fs.filter((f) => f.severity === s).length]));
 export const withCounts = (p) => {
   const open = findings.filter((f) => f.projectId === p.id && f.status === 'open');
-  return { ...p, open: count(open), score: Math.max(0, ...open.map((f) => f.score)) };
+  return { ...p, githubIssues: p.id === 7 || !p.repoUrl ? '' : p.githubIssues ? 'confirmed' : 'unconfirmed', open: count(open), score: Math.max(0, ...open.map((f) => f.score)) };
 };
 const RANK = ['none', 'viewer', 'developer', 'member', 'admin'];
 export const covers = (s, name, env) => (s.project === null || (s.project.endsWith('*') ? name.startsWith(s.project.slice(0, -1)) : name === s.project)) && (s.environment === null || s.environment === env);
@@ -140,7 +141,7 @@ export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
   scanDependencies: true, scanCode: true, scanSecrets: true, scanConfig: true, scanLicenses: true,
-  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true,
+  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false,
 };
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
 const dueAt = (f) => (features.sla && f.status === 'open' && slaDays[f.severity] ? new Date(new Date(f.firstSeen).getTime() + slaDays[f.severity] * 86_400_000).toISOString() : null);
@@ -155,7 +156,12 @@ const ownerOf = (f, p) => {
 };
 export const issueFor = (user, f) => {
   const p = projects.find((x) => x.id === f.projectId);
-  return { ...f, ignoredBy: f.status === 'ignored' ? (f.ignoredBy ?? 'user') : '', owner: ownerOf(f, p), dueAt: dueAt(f), overdue: isOverdue(f), environment: p.environment, canTriage: atLeast(access(user, p.name, p.environment).role, 'member') };
+  return { ...f, ignoredBy: f.status === 'ignored' ? (f.ignoredBy ?? 'user') : '', owner: ownerOf(f, p), ticket: (features.tickets && f.ticket) || null, dueAt: dueAt(f), overdue: isOverdue(f), environment: p.environment, canTriage: atLeast(access(user, p.name, p.environment).role, 'member') };
+};
+
+export const ticketTargets = (user, f) => {
+  if (!features.tickets || f.status !== 'open' || !issueFor(user, f).canTriage || (f.ticket && f.ticket.status !== 'unknown')) return [];
+  return [jira.configured && jira.available && 'jira', projects.find((p) => p.id === f.projectId).githubIssues && 'github'].filter(Boolean);
 };
 
 export function query(q, seen) {

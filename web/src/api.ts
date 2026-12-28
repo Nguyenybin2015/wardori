@@ -31,7 +31,8 @@ export type Flag =
   | 'trends'
   | 'slackNew'
   | 'riskOwner'
-  | 'export';
+  | 'export'
+  | 'tickets';
 export type Features = Record<Flag, boolean>;
 export interface FeatureSettings extends Features {
   slackConfigured: boolean;
@@ -66,6 +67,8 @@ export interface Project {
   lastScanNotes?: string[];
   open?: Counts;
   score: number;
+  /** Whether issues may be opened in the repository; "" when this server cannot. */
+  githubIssues?: '' | 'unconfirmed' | 'confirmed';
 }
 export interface TrendPoint {
   date: string;
@@ -110,6 +113,8 @@ export interface Issue {
   ignoredBy: '' | 'user' | 'policy';
   /** Who answers for ignoring it; null without one, or while the feature is off. */
   owner: { id: number; email: string; hasAccess: boolean } | null;
+  /** Null without one, or while the feature is off. */
+  ticket: Ticket | null;
   dueAt: string | null;
   overdue: boolean;
   kind: Kind;
@@ -131,7 +136,28 @@ export interface Issue {
   score: number;
   ignoreReason?: string;
 }
+export type TicketTarget = 'jira' | 'github';
+export interface Ticket {
+  target: TicketTarget;
+  /** "unknown": nobody can tell whether it exists. */
+  status: 'creating' | 'done' | 'unknown';
+  url: string;
+  createdBy: string;
+  createdAt: string;
+}
+export interface JiraConfig {
+  configured: boolean;
+  /** The server has the key that encrypts the token. */
+  available: boolean;
+  tokenSet: boolean;
+  site: string;
+  email: string;
+  projectKey: string;
+  issueType: string;
+}
 export interface IssueDetail extends Issue {
+  /** Where the caller can create a ticket now. */
+  ticketTargets: TicketTarget[];
   history: { at: string; actor: string; action: string; note?: string }[] | null;
 }
 export interface ScannerRun {
