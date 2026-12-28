@@ -1359,6 +1359,50 @@ rules:
           - focus-metavariable: $CODE
 
 
+  - id: wdr-js-stored-code-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Text from the database is evaluated as JavaScript. Whoever can store that text, for example as a user name, can run any code in the server process."
+    metadata:
+      title: "Database text evaluated as JavaScript"
+      cwe: ["CWE-95"]
+      owasp: "A05:2025 - Injection"
+      confidence: MEDIUM
+      severity: high
+      remediation: "Remove the dynamic evaluation. Parse data with JSON.parse, and map stored choices to functions through a fixed lookup object."
+      references:
+        - https://cwe.mitre.org/data/definitions/95.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_numbers: true
+    pattern-sources:
+      - patterns:
+          # req.query() reads the address in Hono and Koa.
+          - pattern: $CALL(...)
+          - metavariable-regex: {metavariable: $CALL, regex: '(?s)^(?!(.*\.)?(req|request)\.query$)(.*\.prepare\(.*\)\.(get|all)|.*\.(query|findOne|findUnique|findFirst|findById|findByPk|findMany|findAll))$'}
+    # Not *lookup: it takes an awaited query for a lookup in a fixed list.
+    pattern-sanitizers:
+      - *numeric
+      - *comparison
+      - *allow-list-guard
+      - pattern: JSON.stringify(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE)
+              - pattern: new Function(..., $CODE)
+              - pattern: Function(..., $CODE)
+              - pattern: vm.runInNewContext($CODE, ...)
+              - pattern: vm.runInThisContext($CODE, ...)
+              - pattern: vm.runInContext($CODE, ...)
+              - pattern: new vm.Script($CODE, ...)
+          - focus-metavariable: $CODE
+
+
   - id: wdr-js-nosql-injection
     languages: [javascript, typescript]
     severity: ERROR

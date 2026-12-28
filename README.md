@@ -25,7 +25,7 @@ Self-hosted, Apache-2.0 application security. Wardori deduplicates open source s
 | Area | What Wardori does |
 |---|---|
 | Vulnerable dependencies (SCA) | Trivy + OSV-Scanner, deduplicated across CVE and GHSA aliases |
-| Code analysis (SAST) | Opengrep with 146 original rules (JS/TS, Python, Go, Java, PHP, Ruby, C#) |
+| Code analysis (SAST) | Opengrep with 147 original rules (JS/TS, Python, Go, Java, PHP, Ruby, C#) |
 | Container images | Trivy, optional Grype (`wardori container <image>`) |
 | Infrastructure as Code | Trivy, optional Checkov (Terraform, Kubernetes, Dockerfile) |
 | Secrets | Gitleaks — values are always redacted in every output format |
@@ -132,6 +132,7 @@ environment. See [Sign-in and access](docs/sign-in.md).
 - Reachability: call graph for Go only (`--deep` via `govulncheck`); import-level analysis for JS/TS and Python; other languages report `unknown`.
 - Code analysis follows data across files for ES modules and Python imports, but not through CommonJS `require` with destructuring.
 - Dependencies without a lockfile or exact version are not checked, only reported as `WARNING` (or exit `2` with `--strict`).
+- When a Maven repository refuses requests, versions set by a parent POM may be missing. This is a `WARNING` too, and `wardori verify` exits with `2`.
 - Secrets are searched in current files, not in git history.
 - Gitleaks skips a few well-known library file names, such as `bootstrap.js`.
 - Findings whose severity is unknown fail a build only with `fail_on: unknown`.

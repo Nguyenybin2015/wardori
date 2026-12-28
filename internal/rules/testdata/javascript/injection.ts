@@ -26,3 +26,14 @@ export async function GET(request: NextRequest) {
   // ruleid: wdr-js-ssrf
   return fetch(request.nextUrl.searchParams.get('u')!);
 }
+
+export async function storedCode(id: number): Promise<string> {
+  const user = await UserModel.findByPk(id);
+  let name = user.username;
+  const code = name?.substring(2, name.length - 1);
+  // ruleid: wdr-js-stored-code-injection
+  name = eval(code);
+  // ok: wdr-js-stored-code-injection
+  eval(JSON.stringify(user));
+  return name;
+}
