@@ -29,6 +29,7 @@ const (
 	targetGitHub  = "github"
 	targetGitLab  = "gitlab"
 	targetRedmine = "redmine"
+	targetWebhook = "webhook"
 
 	trackerTimeout  = 20 * time.Second // of one request
 	maxTrackerReply = 1 << 20
@@ -36,7 +37,7 @@ const (
 
 func allowPrivateTickets() bool { return os.Getenv("WARDORI_ALLOW_PRIVATE_TICKETS") == "1" }
 
-var trackerNames = map[string]string{targetJira: "Jira", targetGitHub: "GitHub", targetGitLab: "GitLab", targetRedmine: "Redmine"}
+var trackerNames = map[string]string{targetJira: "Jira", targetGitHub: "GitHub", targetGitLab: "GitLab", targetRedmine: "Redmine", targetWebhook: "the webhook"}
 
 // tracker is where one ticket is going to be created, and with what.
 type tracker struct {
@@ -45,9 +46,14 @@ type tracker struct {
 	base   string // the link to the ticket is this and its number
 	auth   string // Authorization header
 	apiKey string // Redmine: instead of auth
-	repo   string // all but Jira: must say that the repository is not public
+	repo   string // GitHub, GitLab, Redmine: must say that the repository is not public
 	create string
 	body   any
+
+	// for a webhook, instead of auth
+	signKey   []byte
+	messageID string
+	sentAt    time.Time
 }
 
 var (
@@ -59,6 +65,9 @@ var (
 
 // ticketLink checks that a link leads to a ticket under base, and returns it in the spelling of base.
 func ticketLink(target, base, link string) (string, bool) {
+	if target == targetWebhook {
+		return webhookLink(base, link)
+	}
 	if len(link) <= len(base) || !strings.EqualFold(link[:len(base)], base) {
 		return "", false
 	}
@@ -105,7 +114,7 @@ func (s *server) confirmedRepo(ctx context.Context, q querier, c *caller, projec
 // ticketTargets are the trackers in which the caller can create a ticket for a finding now.
 func (s *server) ticketTargets(ctx context.Context, q querier, c *caller, i *issue) ([]string, error) {
 	out := []string{}
-	if !i.CanTriage || i.Status != statusOpen || i.Ticket != nil && i.Ticket.Status != ticketUnknown {
+	if !i.CanTriage || i.Status != statusOpen || i.Ticket != nil && !i.Ticket.open() {
 		return out, nil
 	}
 	if err := requireFlag(ctx, q, c.org, flagTickets); err == errFeatureOff {
@@ -127,7 +136,7 @@ func (s *server) ticketTargets(ctx context.Context, q querier, c *caller, i *iss
 	if ok {
 		out = append(out, targetGitHub)
 	}
-	for _, target := range []string{targetGitLab, targetRedmine} {
+	for _, target := range []string{targetGitLab, targetRedmine, targetWebhook} {
 		cfg, err := loadTracker(ctx, q, c.org, target)
 		if err != nil {
 			return nil, err
@@ -176,6 +185,13 @@ func (s *server) tracker(ctx context.Context, q querier, c *caller, target strin
 		return &tracker{target: target, label: "Redmine", base: cfg.Site + "/issues/", apiKey: key, repo: project + ".json", create: project + "/issues.json",
 			body: map[string]any{"issue": map[string]any{"subject": text.title, "description": text.preformatted(), "is_private": true}}}, nil
 	}
+	if target == targetWebhook {
+		cfg, secret, err := s.configuredTracker(ctx, q, c.org, target)
+		if err != nil {
+			return nil, err
+		}
+		return s.webhookTracker(cfg, secret, i, text)
+	}
 	cfg, err := loadJira(ctx, q, c.org)
 	switch {
 	case err != nil:
@@ -196,7 +212,8 @@ func (s *server) tracker(ctx context.Context, q querier, c *caller, target strin
 		}}}, nil
 }
 
-// send creates the ticket. With an error, unknown tells that it may exist nevertheless.
+// send creates the ticket. With an error, unknown tells that it may exist
+// nevertheless. A webhook can accept a ticket without a link.
 func (s *server) send(ctx context.Context, t *tracker) (link string, unknown bool, err error) {
 	if t.repo != "" {
 		if err := s.checkNotPublic(ctx, t); err != nil {
@@ -205,8 +222,15 @@ func (s *server) send(ctx context.Context, t *tracker) (link string, unknown boo
 	}
 	code, body, sent, err := s.callTracker(ctx, t, http.MethodPost, t.create, t.body)
 	switch {
+	case code/100 == 2 && t.target == targetWebhook: // even if the rest of the answer was lost
+		if err != nil {
+			return "", false, nil
+		}
+		return s.answeredLink(t, body), false, nil
 	case code == http.StatusUnprocessableEntity && t.target == targetRedmine:
 		return "", false, fail(http.StatusBadGateway, "Redmine refused the ticket (status %d); its project may have required fields, which Wardori does not fill in, or Redmine has no default priority", code)
+	case t.target == targetWebhook && (code/100 == 3 || code/100 == 4):
+		return "", false, fail(http.StatusBadGateway, "the webhook refused the ticket (status %d); check its address and the signing secret", code)
 	case code/100 == 3 || code/100 == 4:
 		return "", false, fail(http.StatusBadGateway, "%s refused the ticket (status %d); check the token, what it may access, and the project", t.label, code)
 	case err != nil && !sent:
@@ -284,26 +308,39 @@ func (s *server) checkNotPublic(ctx context.Context, t *tracker) error {
 	return nil
 }
 
+// withoutLocation hides where a redirect leads. It is not followed anyway, but
+// http.Client fails without a status if the address is broken, and quotes it.
+type withoutLocation struct{ http.RoundTripper }
+
+func (t withoutLocation) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := t.RoundTripper.RoundTrip(r)
+	if resp != nil {
+		resp.Header.Del("Location")
+	}
+	return resp, err
+}
+
 // callTracker sends a request. sent tells that the tracker may have received
 // it. A status is returned even if the rest of the answer could not be read.
-func (s *server) callTracker(ctx context.Context, t *tracker, method, url string, in any) (code int, body []byte, sent bool, err error) {
-	var payload io.Reader
+func (s *server) callTracker(ctx context.Context, t *tracker, method, address string, in any) (code int, body []byte, sent bool, err error) {
+	var payload []byte
 	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
+		if payload, err = json.Marshal(in); err != nil {
 			return 0, nil, false, err
 		}
-		payload = bytes.NewReader(b)
 	}
 	var connected atomic.Bool
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
-	req, err := http.NewRequestWithContext(ctx, method, url, payload)
+	req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(payload))
 	if err != nil {
 		return 0, nil, false, err
 	}
-	if t.apiKey != "" {
+	switch {
+	case t.signKey != nil:
+		t.sign(req.Header, payload)
+	case t.apiKey != "":
 		req.Header.Set("X-Redmine-API-Key", t.apiKey)
-	} else {
+	default:
 		req.Header.Set("Authorization", t.auth)
 	}
 	req.Header.Set("Accept", "application/json")
@@ -311,7 +348,9 @@ func (s *server) callTracker(ctx context.Context, t *tracker, method, url string
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := s.trackers.Do(req)
+	client := *s.trackers
+	client.Transport = withoutLocation{client.Transport}
+	resp, err := client.Do(req)
 	if err == nil {
 		defer resp.Body.Close()
 		code = resp.StatusCode
@@ -321,7 +360,13 @@ func (s *server) callTracker(ctx context.Context, t *tracker, method, url string
 		}
 	}
 	if err != nil || code/100 != 2 {
-		s.log.Warn("request to tracker failed", "target", t.target, "method", method, "url", url, "status", code, "err", err)
+		if t.target == targetWebhook {
+			address = hostOnly(address)
+		}
+		if e := (*url.Error)(nil); errors.As(err, &e) {
+			err = e.Err // without the address
+		}
+		s.log.Warn("request to tracker failed", "target", t.target, "method", method, "url", address, "status", code, "err", err)
 	}
 	if err != nil {
 		err = errors.New("the connection failed") // details are for the log: they may name internal addresses
@@ -332,9 +377,10 @@ func (s *server) callTracker(ctx context.Context, t *tracker, method, url string
 // ---- what is in a ticket
 
 type ticketContent struct {
-	title, link string
-	facts       []string // one line each
-	sections    []ticketSection
+	title, link, severity string
+	facts                 []string          // one line each
+	fields                map[string]string // the same by name
+	sections              []ticketSection   // description, how to fix
 }
 
 type ticketSection struct {
@@ -363,11 +409,11 @@ func (s *server) describe(i *issue) *ticketContent {
 	}
 	t := &ticketContent{
 		title: oneLine("["+strings.ToUpper(severity[:1])+severity[1:]+"] "+title, maxTicketTitle),
-		link:  fmt.Sprintf("%s/issues/%d", s.cfg.PublicURL, i.ID),
+		link:  fmt.Sprintf("%s/issues/%d", s.cfg.PublicURL, i.ID), severity: severity, fields: map[string]string{},
 	}
 	fact := func(name, value string) {
 		if value = oneLine(value, maxTicketFact); value != "" {
-			t.facts = append(t.facts, name+": "+value)
+			t.facts, t.fields[name] = append(t.facts, name+": "+value), value
 		}
 	}
 	fact("Project", i.ProjectName)
@@ -495,6 +541,8 @@ func (t *ticketContent) document() any {
 	}
 	return node{"type": "doc", "version": 1, "content": content}
 }
+
+func (s ticketSection) plain() string { return strings.Join(s.lines(0), "\n") }
 
 // lines splits the text, and breaks lines at the first space after width characters, if any.
 func (s ticketSection) lines(width int) (out []string) {

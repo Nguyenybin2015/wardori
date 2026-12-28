@@ -136,7 +136,7 @@ export interface Issue {
   score: number;
   ignoreReason?: string;
 }
-export type TicketTarget = 'jira' | 'github' | 'gitlab' | 'redmine';
+export type TicketTarget = 'jira' | 'github' | 'gitlab' | 'redmine' | 'webhook';
 export interface Ticket {
   target: TicketTarget;
   /** "unknown": nobody can tell whether it exists. */
@@ -144,6 +144,8 @@ export interface Ticket {
   url: string;
   createdBy: string;
   createdAt: string;
+  /** What its link must start with, while one can be added. */
+  linkBase?: string;
 }
 export interface JiraConfig {
   configured: boolean;

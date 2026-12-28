@@ -14,8 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
   finds ignores that end in 30 days or never
 - Export the list of issues, with its filters, to CSV or to one HTML file for people without access to the dashboard. The
   files have no code excerpts, and cells cannot run as formulas in a spreadsheet
-- Create a ticket in Jira Cloud, GitHub Issues, GitLab or Redmine from an issue. Off until an administrator turns it on.
-  Tickets have no code, public repositories get none, and a lost answer does not lead to a second ticket
+- Create a ticket in Jira Cloud, GitHub Issues, GitLab or Redmine from an issue, or send it to a signed webhook. Off until
+  an administrator turns it on. Tickets have no code, public repositories get none, and a lost answer does not lead to a
+  second ticket
 
 ### Changed
 - An issue that `.wardori.yml` ignores can no longer be ignored in the dashboard as well. Before, that replaced the policy

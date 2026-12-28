@@ -8,7 +8,8 @@ export function Tickets() {
   const jira = useApi<JiraConfig>('/jira');
   const gitlab = useApi<TrackerConfig>('/trackers/gitlab');
   const redmine = useApi<TrackerConfig>('/trackers/redmine');
-  const [removed, setRemoved] = useState({ jira: 0, gitlab: 0, redmine: 0 }); // a new key empties the form
+  const webhook = useApi<TrackerConfig>('/trackers/webhook');
+  const [removed, setRemoved] = useState({ jira: 0, gitlab: 0, redmine: 0, webhook: 0 }); // a new key empties the form
   const on = useFlag('tickets');
   return (
     <>
@@ -31,6 +32,9 @@ export function Tickets() {
       </Load>
       <Load of={redmine} rows={4}>
         {(c) => <TrackerForm key={removed.redmine} t={REDMINE} c={c} onSaved={redmine.setData} onRemoved={(next) => { redmine.setData(next); setRemoved((r) => ({ ...r, redmine: r.redmine + 1 })); }} />}
+      </Load>
+      <Load of={webhook} rows={4}>
+        {(c) => <TrackerForm key={removed.webhook} t={WEBHOOK} c={c} onSaved={webhook.setData} onRemoved={(next) => { webhook.setData(next); setRemoved((r) => ({ ...r, webhook: r.webhook + 1 })); }} />}
       </Load>
       <section className="card">
         <h3>GitHub Issues</h3>
@@ -91,6 +95,7 @@ function JiraForm({ c, onSaved, onRemoved }: { c: JiraConfig; onSaved: (c: JiraC
 interface Tracker {
   name: string;
   path: string;
+  exact?: boolean; // the address counts to the last character
   site?: string;
   siteExample?: string;
   siteHint: string;
@@ -98,6 +103,7 @@ interface Tracker {
   projectExample: string;
   projectHint: string;
   projectMax: number;
+  projectOptional?: boolean;
   token: string;
   tokenHint: string;
 }
@@ -126,6 +132,21 @@ const REDMINE: Tracker = {
   tokenHint: 'From the account page in Redmine. Stored encrypted and never shown again.',
 };
 
+const WEBHOOK: Tracker = {
+  name: 'Webhook',
+  path: '/trackers/webhook',
+  exact: true,
+  siteExample: 'https://hooks.example.com/tickets',
+  siteHint: 'For any other tracker: n8n, Zapier or your own service. Wardori sends JSON there, signed as Standard Webhooks describes. Other administrators can see the address.',
+  project: 'Links to tickets start with',
+  projectExample: 'https://tickets.example.com/browse/',
+  projectHint: 'Optional. When the webhook answers with a link that starts like this, the issue shows it.',
+  projectMax: 500,
+  projectOptional: true,
+  token: 'Signing secret',
+  tokenHint: 'Create one with: echo "whsec_$(openssl rand -base64 32)". The receiver needs it too. Stored encrypted and never shown again.',
+};
+
 function TrackerForm({ t, c, onSaved, onRemoved }: { t: Tracker; c: TrackerConfig; onSaved: (c: TrackerConfig) => void; onRemoved: (c: TrackerConfig) => void }) {
   const [v, setV] = useState({ site: c.site || t.site || '', project: c.project, token: '' });
   const [saved, setSaved] = useState(false);
@@ -133,7 +154,7 @@ function TrackerForm({ t, c, onSaved, onRemoved }: { t: Tracker; c: TrackerConfi
     setSaved(false);
     setV((x) => ({ ...x, [k]: value }));
   };
-  const moved = v.site.trim().replace(/\/$/, '') !== c.site;
+  const moved = (t.exact ? v.site.trim() : v.site.trim().replace(/\/$/, '')) !== c.site;
   const needToken = !c.tokenSet || moved;
   const { busy, error, onSubmit } = useSubmit(async () => {
     setSaved(false);
@@ -150,9 +171,9 @@ function TrackerForm({ t, c, onSaved, onRemoved }: { t: Tracker; c: TrackerConfi
       </Field>
       <div className="pair">
         <Field label={t.project} hint={t.projectHint}>
-          {(id, h) => <input id={id} required maxLength={t.projectMax} placeholder={t.projectExample} value={v.project} onChange={(e) => set('project', e.target.value)} aria-describedby={h} autoComplete="off" />}
+          {(id, h) => <input id={id} required={!t.projectOptional} maxLength={t.projectMax} placeholder={t.projectExample} value={v.project} onChange={(e) => set('project', e.target.value)} aria-describedby={h} autoComplete="off" />}
         </Field>
-        <Field label={t.token} hint={!c.tokenSet ? t.tokenHint : moved ? 'A new address needs the token again.' : 'A token is stored and is never shown. Leave empty to keep it.'}>
+        <Field label={t.token} hint={!c.tokenSet ? t.tokenHint : moved ? `A new address needs the ${t.token.toLowerCase().replace('api', 'API')} again.` : 'Stored, and never shown. Leave empty to keep it.'}>
           {(id, h) => <input id={id} type="password" required={needToken} maxLength={2000} value={v.token} placeholder={needToken ? '' : 'Stored'} onChange={(e) => set('token', e.target.value)} aria-describedby={h} autoComplete="new-password" />}
         </Field>
       </div>
@@ -203,7 +224,7 @@ function SettingsForm<T extends { available: boolean; configured: boolean }>(pro
           {saved && (
             <>
               <Icon name="ok" />
-              Saved. The first ticket shows whether {name} accepts these settings.
+              Saved. The first ticket shows whether {name === 'Webhook' ? 'the webhook' : name} accepts these settings.
             </>
           )}
         </div>
@@ -213,14 +234,14 @@ function SettingsForm<T extends { available: boolean; configured: boolean }>(pro
           </button>
           {c.configured && (
             <button type="button" className="btn" onClick={() => setRemoving(true)}>
-              Remove {name}
+              Remove {name === 'Webhook' ? 'webhook' : name}
             </button>
           )}
         </div>
       </form>
       {removing && (
         <Confirm
-          title={`Remove ${name}?`}
+          title={`Remove ${name === 'Webhook' ? 'the webhook' : name}?`}
           action="Remove"
           onClose={() => setRemoving(false)}
           onConfirm={async () => {
@@ -228,7 +249,9 @@ function SettingsForm<T extends { available: boolean; configured: boolean }>(pro
             onRemoved(await api<T>(path));
           }}
         >
-          <p>The stored settings and the token are deleted. Tickets in {name} stay, and so do the links to them.</p>
+          <p>
+            The stored settings and the {name === 'Webhook' ? 'signing secret' : 'token'} are deleted. Tickets that exist stay, and so do the links to them.
+          </p>
         </Confirm>
       )}
     </>

@@ -27,7 +27,7 @@ export const grants = [
 ];
 export const sso = { configured: true, available: !process.env.MOCK_NO_KEY, enabled: true, issuer: 'https://login.example.com/realms/acme', clientId: 'wardori', secretSet: true, label: 'Acme', allowedDomains: ['example.com'], groupsClaim: 'groups', defaultRole: 'none', requireSso: false, redirectUrl: 'https://wardori.example.com/api/sso/callback/1' };
 const tracker = () => ({ configured: false, available: !process.env.MOCK_NO_KEY, tokenSet: false, site: '', project: '' });
-export const trackers = { gitlab: tracker(), redmine: tracker() };
+export const trackers = { gitlab: tracker(), redmine: tracker(), webhook: tracker() };
 export const jira = { configured: false, available: !process.env.MOCK_NO_KEY, tokenSet: false, site: '', email: '', projectKey: '', issueType: '' };
 export const tokens = [
   { id: 1, name: 'GitHub Actions, storefront', prefix: 'wdr_8fk2ab', createdAt: ago(64), lastUsedAt: ago(0.08), project: 'storefront', environment: 'production', expiresAt: ago(-26) },
@@ -162,7 +162,7 @@ export const issueFor = (user, f) => {
 };
 
 export const ticketTargets = (user, f) => {
-  if (!features.tickets || f.status !== 'open' || !issueFor(user, f).canTriage || (f.ticket && f.ticket.status !== 'unknown')) return [];
+  if (!features.tickets || f.status !== 'open' || !issueFor(user, f).canTriage || (f.ticket && f.ticket.status !== 'unknown' && f.ticket.url)) return [];
   return [jira.configured && jira.available && 'jira', projects.find((p) => p.id === f.projectId).githubIssues && 'github', ...Object.keys(trackers).filter((t) => trackers[t].configured && trackers[t].available)].filter(Boolean);
 };
 

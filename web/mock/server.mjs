@@ -126,23 +126,23 @@ async function handle(req, url, body) {
     const f = find(db.findings, r[1]);
     if (!db.issueFor(user, f).canTriage) fail(403, 'your role does not allow this');
     needFlag('tickets');
-    const site = { jira: `${db.jira.site}/browse/${db.jira.projectKey}-`, github: `https://github.com/acme/${f.projectName}/issues/`, gitlab: `${db.trackers.gitlab.site}/${db.trackers.gitlab.project}/-/issues/`, redmine: `${db.trackers.redmine.site}/issues/` };
-    const name = { jira: 'Jira', github: 'GitHub', gitlab: 'GitLab', redmine: 'Redmine' }[body.target];
+    const site = { jira: `${db.jira.site}/browse/${db.jira.projectKey}-`, github: `https://github.com/acme/${f.projectName}/issues/`, gitlab: `${db.trackers.gitlab.site}/${db.trackers.gitlab.project}/-/issues/`, redmine: `${db.trackers.redmine.site}/issues/`, webhook: db.trackers.webhook.project };
+    const name = { jira: 'Jira', github: 'GitHub', gitlab: 'GitLab', redmine: 'Redmine', webhook: 'the webhook' }[body.target];
     const done = (url) => {
-      Object.assign(f.ticket, { status: 'done', url });
-      f.history.unshift({ at: now(), actor: user.email, action: 'ticket', note: url });
+      Object.assign(f.ticket, { status: 'done', url, linkBase: url ? undefined : site.webhook });
+      f.history.unshift({ at: now(), actor: user.email, action: 'ticket', note: url || 'webhook' });
       return { json: f.ticket };
     };
-    if (req.method === 'PUT') return body.url.startsWith(site[f.ticket.target]) ? done(body.url) : fail(400, `the link must start with ${site[f.ticket.target]} and end with the number of the ticket`);
+    if (req.method === 'PUT') return body.url.startsWith(site[f.ticket.target]) ? done(body.url) : fail(400, `the link must start with ${site[f.ticket.target]} and lead to the ticket`);
     if (!db.ticketTargets(user, f).includes(body.target)) fail(409, 'this issue already has a ticket');
     await new Promise((ok) => setTimeout(ok, 400));
     if (f.id % 3 === 1 && !f.ticket && !body.retry) {
-      f.ticket = { target: body.target, status: 'unknown', url: '', createdBy: user.email, createdAt: now() };
+      f.ticket = { target: body.target, status: 'unknown', url: '', linkBase: site[body.target], createdBy: user.email, createdAt: now() };
       fail(502, `${name} did not confirm the ticket, which may exist; look there before you create it again`);
     }
     if (f.id % 3 === 2) fail(502, `${name} refused the ticket (status 401); check the token, what it may access, and the project`);
     f.ticket = { target: body.target, createdBy: user.email, createdAt: now() };
-    return done(`${site[body.target]}${f.id}`);
+    return done(body.target === 'webhook' && !body.retry ? '' : `${site[body.target]}${f.id}`); // a webhook gives a link the second time
   }
   if ((r = m(/^\/findings\/(\d+)$/))) {
     const f = find(db.findings, r[1]);
@@ -238,7 +238,7 @@ async function handle(req, url, body) {
     Object.assign(db.jira, { configured: false, tokenSet: false, site: '', email: '', projectKey: '', issueType: '' });
     return { status: 204 };
   }
-  if ((r = m(/^\/trackers\/(gitlab|redmine)$/))) {
+  if ((r = m(/^\/trackers\/(gitlab|redmine|webhook)$/))) {
     const t = db.trackers[r[1]];
     if (req.method === 'PUT') {
       const { token, ...rest } = body;

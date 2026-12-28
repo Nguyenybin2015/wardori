@@ -15,8 +15,8 @@ import (
 // trackerConfig says where an organisation creates its tickets, for the
 // trackers that need no more than an address, a project and a token.
 type trackerConfig struct {
-	Site    string `json:"site"` // may have a path
-	Project string `json:"project"`
+	Site    string `json:"site"`    // may have a path
+	Project string `json:"project"` // for a webhook: what links to tickets start with
 
 	target string
 	token  []byte // encrypted
@@ -29,27 +29,32 @@ var (
 
 // configurableTrackers says what the settings of a tracker must look like.
 var configurableTrackers = map[string]struct {
-	site           string // an example
-	project, token *regexp.Regexp
-	projectMax     int
-	projectHelp    string
-	tokenHelp      string
+	site        string // an example
+	project     *regexp.Regexp
+	token       func(string) bool
+	projectMax  int
+	projectHelp string
+	tokenHelp   string
 }{
 	targetGitLab: {
 		site:        "https://gitlab.com",
 		project:     regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`),
 		projectMax:  500,
 		projectHelp: "the path of a GitLab project, such as group/project",
-		token:       headerToken,
-		tokenHelp:   "letters, digits and symbols, without spaces",
+		token:       headerToken.MatchString,
+		tokenHelp:   "at most 2000 letters, digits and symbols, without spaces",
 	},
 	targetRedmine: {
 		site:        "https://redmine.example.com",
 		project:     regexp.MustCompile(`^[0-9]*[a-z_-][a-z0-9_-]*$`), // digits only would be the number of a project
 		projectMax:  100,
 		projectHelp: "the identifier of a Redmine project, as in its address",
-		token:       regexp.MustCompile(`^[A-Za-z0-9]+$`),
-		tokenHelp:   "letters and digits",
+		token:       regexp.MustCompile(`^[A-Za-z0-9]+$`).MatchString,
+		tokenHelp:   "at most 2000 letters and digits",
+	},
+	targetWebhook: { // the rest is in checkWebhook
+		token:     func(secret string) bool { _, ok := webhookKey(secret); return ok },
+		tokenHelp: "whsec_ and 24 to 64 bytes in base64",
 	},
 }
 
@@ -79,6 +84,9 @@ func (cfg *trackerConfig) context(org int64) []byte {
 }
 
 func (cfg *trackerConfig) check() error {
+	if cfg.target == targetWebhook {
+		return cfg.checkWebhook()
+	}
 	bad := func(why string) error { return fail(http.StatusBadRequest, "%s", why) }
 	want := configurableTrackers[cfg.target]
 	site := strings.TrimSpace(cfg.Site)
@@ -137,7 +145,7 @@ func (s *server) putTracker(w http.ResponseWriter, r *http.Request, c *caller) e
 		return err
 	}
 	if s.aead == nil {
-		return fail(http.StatusConflict, "tickets in %s need WARDORI_SECRET_KEY to be set on the server", trackerNames[target])
+		return fail(http.StatusConflict, "%s needs WARDORI_SECRET_KEY to be set on the server", trackerNames[target])
 	}
 	var in struct {
 		trackerConfig
@@ -152,8 +160,8 @@ func (s *server) putTracker(w http.ResponseWriter, r *http.Request, c *caller) e
 		return err
 	}
 	in.Token = strings.TrimSpace(in.Token)
-	if in.Token != "" && (len(in.Token) > 2000 || !configurableTrackers[target].token.MatchString(in.Token)) {
-		return fail(http.StatusBadRequest, "token must be at most 2000 %s", configurableTrackers[target].tokenHelp)
+	if in.Token != "" && (len(in.Token) > 2000 || !configurableTrackers[target].token(in.Token)) {
+		return fail(http.StatusBadRequest, "token must be %s", configurableTrackers[target].tokenHelp)
 	}
 	ctx := r.Context()
 	err = s.administer(ctx, c, func(tx pgx.Tx, c *caller) error {
@@ -179,7 +187,7 @@ func (s *server) putTracker(w http.ResponseWriter, r *http.Request, c *caller) e
 			c.org, target, cfg.Site, cfg.Project, cfg.token); err != nil {
 			return err
 		}
-		return audit(ctx, tx, c.org, c.name, "tracker.update", target, fmt.Sprintf("site %s, project %s, token changed %t", cfg.Site, cfg.Project, in.Token != ""))
+		return audit(ctx, tx, c.org, c.name, "tracker.update", target, fmt.Sprintf("site %s, project %s, token changed %t", shownSite(target, cfg.Site), cfg.Project, in.Token != ""))
 	})
 	if err != nil {
 		return err
@@ -201,8 +209,16 @@ func (s *server) deleteTracker(w http.ResponseWriter, r *http.Request, c *caller
 		} else if err != nil {
 			return err
 		}
-		return audit(ctx, tx, c.org, c.name, "tracker.delete", target, fmt.Sprintf("site %s, project %s", site, project))
+		return audit(ctx, tx, c.org, c.name, "tracker.delete", target, fmt.Sprintf("site %s, project %s", shownSite(target, site), project))
 	}))
+}
+
+// shownSite is the site for the audit log.
+func shownSite(target, site string) string {
+	if target == targetWebhook {
+		return hostOnly(site)
+	}
+	return site
 }
 
 // configuredTracker returns the settings of a tracker and its token.
@@ -215,11 +231,11 @@ func (s *server) configuredTracker(ctx context.Context, q querier, org int64, ta
 	case cfg == nil:
 		return nil, "", fail(http.StatusConflict, "an administrator has to set up %s first", name)
 	case s.aead == nil:
-		return nil, "", fail(http.StatusConflict, "tickets in %s need WARDORI_SECRET_KEY to be set on the server", name)
+		return nil, "", fail(http.StatusConflict, "%s needs WARDORI_SECRET_KEY to be set on the server", name)
 	}
 	token, err := s.aead.Open(nil, nil, cfg.token, cfg.context(org))
 	if err != nil {
-		return nil, "", fail(http.StatusConflict, "the stored token cannot be read, because the key of the server has changed; an administrator has to enter the %s token again", name)
+		return nil, "", fail(http.StatusConflict, "the stored token cannot be read, because the key of the server has changed; an administrator has to enter the token of %s again", name)
 	}
 	return cfg, string(token), nil
 }

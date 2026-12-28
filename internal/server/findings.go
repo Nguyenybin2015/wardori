@@ -79,6 +79,9 @@ func (c *caller) scanIssue(row pgx.CollectableRow) (i issue, err error) {
 		&ticketID, &t.Target, &t.Status, &t.base, &t.URL, &t.CreatedBy, &t.CreatedAt)
 	if ticketID != nil {
 		t.id, i.Ticket = *ticketID, &t
+		if t.open() {
+			t.LinkBase = t.base
+		}
 	}
 	i.CanTriage = c.roleOn(i.ProjectName, i.Environment) >= member
 	i.Ignored, i.IgnoreReason = i.Status == statusIgnored, ""

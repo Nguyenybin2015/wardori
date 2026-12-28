@@ -251,8 +251,55 @@ and so separate tickets. Set a target up, then turn on the flag. A tracker on a 
     start with `@` from Wardori. With the old "Markdown" format of 5.1, which Redmine 6 removed, addresses in a description
     are links; Textile and CommonMark show them as text.
 
+- **Webhook.** For any other tracker, through a service that takes HTTP requests, such as n8n, Zapier or your own. See below.
+
 When the other side does not answer in time, the ticket may exist or not. The page of the issue then asks to look there, and to
 add the link or create the ticket again.
+
+### Webhook
+
+An administrator enters an https address and a signing secret under **Settings, Tickets**. Create the secret with
+`echo "whsec_$(openssl rand -base64 32)"` and give it to the receiver too. **Send to webhook** on the page of an issue then
+posts this, with every key present and unknown values empty:
+
+```json
+{
+  "type": "ticket.create",
+  "timestamp": "2026-12-28T08:00:00Z",
+  "data": {
+    "id": 108,
+    "url": "https://wardori.example.com/issues/108",
+    "title": "[High] SQL injection",
+    "severity": "high",
+    "project": "storefront",
+    "environment": "production",
+    "kind": "code",
+    "rule": "wdr-js-sql-injection",
+    "package": "",
+    "fixedIn": "",
+    "file": "src/orders.js:42",
+    "resource": "",
+    "description": "...",
+    "howToFix": "..."
+  }
+}
+```
+
+- **Check the signature.** Requests follow [Standard Webhooks](https://www.standardwebhooks.com), which has libraries for many
+  languages. `webhook-signature` is `v1,` and the base64 of HMAC-SHA256 over `{webhook-id}.{webhook-timestamp}.{body}`. The key
+  is what follows `whsec_`, decoded from base64.
+- **Answer** with a 2xx status within 20 seconds. To show a link in Wardori, answer `{"url": "https://..."}`. It must start with
+  the address an administrator entered for links; other links are ignored. After 3xx or 4xx the ticket can be sent again. After 5xx
+  or no answer Wardori says that the ticket may exist.
+- **Create one ticket per `webhook-id`.** It stays the same when somebody sends the issue again. Remember it only once the ticket
+  exists, or a second try after a failure does nothing.
+- **Treat every text as untrusted.** It comes from the scanned code and from reports. Escape it for the place it goes to.
+- Wardori cannot tell who reads what the receiver creates. Do not send vulnerabilities to a public place.
+- Put secrets into the signature, not into the address: that is stored unencrypted, and other administrators can see it. Logs have
+  only its host.
+- Slack and Teams do not accept this format directly.
+
+`WARDORI_ALLOW_PRIVATE_TICKETS=1` lets administrators send these requests to any https address in your network.
 
 ## Without Docker
 

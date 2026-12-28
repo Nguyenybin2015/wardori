@@ -88,13 +88,15 @@ users whose organisation role is admin (emergency access).
 
     GET    /api/jira -> {configured,available,site,email,projectKey,issueType,tokenSet}     available = secret key is set
     PUT    /api/jira {site,email,token?,projectKey,issueType} -> same as GET   (token again when site or email changes)     DELETE /api/jira
-    GET    /api/trackers/{gitlab|redmine} -> {configured,available,site,project,tokenSet}
-    PUT    /api/trackers/{gitlab|redmine} {site,project,token?} -> same as GET   (token again when site changes)     DELETE /api/trackers/{gitlab|redmine}
-    POST   /api/findings/{id}/ticket {target:"jira"|"github"|"gitlab"|"redmine",retry?} (member) -> ticket
+    GET    /api/trackers/{gitlab|redmine|webhook} -> {configured,available,site,project,tokenSet}
+    PUT    /api/trackers/{gitlab|redmine|webhook} {site,project,token?} -> same as GET   (token again when site changes)     DELETE /api/trackers/{gitlab|redmine|webhook}
+                     webhook: site is its whole address, project what links to tickets start with, or empty
+    POST   /api/findings/{id}/ticket {target:"jira"|"github"|"gitlab"|"redmine"|"webhook",retry?} (member) -> ticket
                      409: tickets are off, the issue is not open or has a ticket, the target is not set up, the repository or project is public
                      502: the tracker refused it (the ticket is null again) or did not answer (its status is "unknown")
     PUT    /api/findings/{id}/ticket {url} (member) -> ticket: the link to a ticket whose status is "unknown"
-    Finding -> ticket {target,status:"creating"|"done"|"unknown",url,createdBy,createdAt}|null, and GET /api/findings/{id} ticketTargets:[]
+                     or "done" without a url, which is how a webhook takes one; url starts with linkBase
+    Finding -> ticket {target,status:"creating"|"done"|"unknown",url,createdBy,createdAt,linkBase?}|null, and GET /api/findings/{id} ticketTargets:[]
 
     GET    /api/me -> adds features {every flag}, canCreateProjects; role = effective organisation-wide role, "none" allowed
     Project -> adds environment, role (caller's effective role)
