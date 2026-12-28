@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.4.5 - 2026-12-28
 
 ### Added
 - Settings, Feature flags: administrators turn features on and off for their organisation: ways to start scans, what

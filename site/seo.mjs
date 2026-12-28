@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 export const SITE = 'https://nguyenybin2015.github.io/wardori/';
 const REPO = 'https://github.com/Nguyenybin2015/wardori';
 const MCP_REGISTRY = 'https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Nguyenybin2015/wardori';
-const VERSION = '0.4.4';
+const VERSION = '0.4.5';
 const GA_ID = (process.env.GA_MEASUREMENT_ID ?? 'G-HZD1C62NDS').trim();
 const analytics = () => (/^G-[A-Z0-9]+$/i.test(GA_ID)
   ? `\n  <script async src="https://www.googletagmanager.com/gtag/js?id=${GA_ID}"></script>\n  <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${GA_ID}');</script>`
