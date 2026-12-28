@@ -504,13 +504,8 @@ func (ls *localState) handleAIMarkdown(w http.ResponseWriter, _ *http.Request) {
 		}
 		return open[i].ID < open[j].ID
 	})
-	out, err := formatAIMarkdown(open)
-	if err != nil {
-		_ = writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error()})
-		return
-	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("Content-Disposition", "inline; filename=\"wardori-open-issues.md\"")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(out))
+	_, _ = w.Write([]byte(formatAIMarkdown(open, len(open))))
 }

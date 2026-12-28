@@ -30,9 +30,9 @@ func TestMR7AIMarkdownExcludesSnippetsAndEscapesUntrustedText(t *testing.T) {
 		Environment: "production",
 	}
 
-	out, err := formatAIMarkdown([]issue{i})
-	if err != nil {
-		t.Fatal(err)
+	out := formatAIMarkdown([]issue{i}, 1)
+	if strings.Contains(out, "most urgent") {
+		t.Errorf("a complete export says that issues are missing:\n%s", out)
 	}
 	for _, secret := range []string{"SECRET_SNIPPET_VALUE", "[run](https://evil.example)", "@owner", "#tag", "<b>safe</b>", "*bold*", "_under_", "~~strike~~", "\\pipe", "\r# untrusted-heading"} {
 		if strings.Contains(out, secret) {
@@ -44,26 +44,6 @@ func TestMR7AIMarkdownExcludesSnippetsAndEscapesUntrustedText(t *testing.T) {
 	}
 	if !strings.Contains(out, "pay-api") || !strings.Contains(out, "CVE-1") || !strings.Contains(out, "main.go:42") {
 		t.Errorf("export omitted required issue metadata:\n%s", out)
-	}
-}
-
-func TestMR7AIMarkdownResourceLimits(t *testing.T) {
-	items := make([]issue, aiMarkdownMaxIssues+1)
-	if _, err := formatAIMarkdown(items); err != errAIMarkdownTooManyIssues {
-		t.Fatalf("issue limit error = %v, want %v", err, errAIMarkdownTooManyIssues)
-	}
-
-	items = make([]issue, aiMarkdownMaxIssues)
-	for n := range items {
-		items[n] = issue{Finding: model.Finding{
-			RuleID:      "CVE-LIMIT",
-			Title:       "Limit",
-			Description: strings.Repeat("d", 800),
-			Remediation: strings.Repeat("r", 800),
-		}}
-	}
-	if _, err := formatAIMarkdown(items); err != errAIMarkdownTooLarge {
-		t.Fatalf("byte limit error = %v, want %v", err, errAIMarkdownTooLarge)
 	}
 }
 

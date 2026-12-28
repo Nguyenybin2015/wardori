@@ -28,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
   with 2 on it
 - `wdr-py-template-injection` missed templates built from `request.url`, `request.path`, `request.base_url` or the text
   of an exception
+- Copy for AI failed with "AI Markdown export is too large" for projects with many issues. It now copies the most urgent
+  ones, up to 256 KB, and says how many of them it has. An issue has at most three references
 
 ## 0.4.4 - 2026-12-27
 
