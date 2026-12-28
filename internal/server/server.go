@@ -69,6 +69,7 @@ type server struct {
 	uploads      *slots // reports being received, per organisation
 	orgIngests   *slots // reports being processed, per organisation
 	ingests      *slots // reports being processed; bounds memory
+	exports      *slots // files being made of the list of findings, for all organisations
 	ingestWait   time.Duration
 	loginDelay   time.Duration // longest slow-down of guesses at one account
 	delayed      atomic.Int64
@@ -175,6 +176,7 @@ func newServer(ctx context.Context, cfg Config) (*server, error) {
 		uploads:    newSlots(4),
 		orgIngests: newSlots(2),
 		ingests:    newSlots(4),
+		exports:    newSlots(2),
 		ingestWait: 30 * time.Second,
 		loginDelay: 5 * time.Second,
 		proxies:    proxies,
@@ -226,6 +228,7 @@ func (s *server) routes() []route {
 		{"GET /api/projects/{id}/packages", person, s.listPackages},
 		{"GET /api/projects/{id}/owners", person, s.listOwners},
 		{"GET /api/findings", person, s.listFindings},
+		{"GET /api/findings/export", person, s.exportFindings},
 		{"GET /api/findings/ai-markdown", person, s.aiMarkdown},
 		{"GET /api/findings/{id}", person, s.getFinding},
 		{"PATCH /api/findings/{id}", person, s.triage},

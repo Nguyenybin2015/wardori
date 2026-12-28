@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { envLabel, withEnv } from '../access';
-import { apiText, KINDS, REACHES, SEVERITIES, useApi, type Issue, type Page, type Project } from '../api';
+import { apiText, download, KINDS, REACHES, SEVERITIES, useApi, type Issue, type Page, type Project } from '../api';
 import { AI_EXPORT_PRIVACY, aiExportPath } from '../ai-export';
 import { dueLabel } from '../features';
 import { Link, navigate, useLocation } from '../router';
 import { useFlag } from '../session';
-import { cap, Empty, Env, EnvPicker, Icon, kindLabel, Load, n, PageHead, Pager, plural, REACH, Sev, Time } from '../ui';
+import { cap, Empty, Env, EnvPicker, ErrorBox, Icon, kindLabel, Load, n, PageHead, Pager, plural, REACH, Sev, Time, useSubmit } from '../ui';
 
 const LIMIT = 50;
 const SORTS = { score: 'Priority score', severity: 'Severity', newest: 'Newest', expiry: 'Ignored until' } as const;
@@ -78,9 +78,9 @@ export function IssueList({ projectId }: { projectId?: string }) {
   };
   const toggle = (k: string, current: string[], v: string) => set({ [k]: (current.includes(v) ? current.filter((x) => x !== v) : [...current, v]).join(',') });
 
-  const query = new URLSearchParams({ status, sort, limit: String(LIMIT), offset: String((page - 1) * LIMIT) });
+  const query = new URLSearchParams({ status, sort });
   for (const [k, v] of Object.entries({ project, environment, severity: severity.join(), kind: kind.join(), reach, q, kev: kev ? '1' : '', fixable: fixable ? '1' : '', overdue: overdue ? '1' : '', expiring })) if (v) query.set(k, v);
-  const data = useApi<Page<Issue>>(`/findings?${query}`);
+  const data = useApi<Page<Issue>>(`/findings?${query}&limit=${LIMIT}&offset=${(page - 1) * LIMIT}`);
 
   const [showMore, setShowMore] = useState(false);
   const active = severity.length + kind.length + Number(kev) + Number(fixable) + Number(overdue) + Number(Boolean(expiring)) + Number(Boolean(reach));
@@ -97,6 +97,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
     navigate(withEnv(path + (status === 'open' ? '' : `?status=${status}`), environment), { keepScroll: true });
   };
 
+  const canExport = useFlag('export');
   const aiExport = useFlag('aiExport');
   const [aiState, setAiState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
   const [aiError, setAiError] = useState('');
@@ -236,9 +237,12 @@ export function IssueList({ projectId }: { projectId?: string }) {
             );
           return (
             <>
-              <p className="count" role="status">
-                {plural(d.total, 'issue')}
-              </p>
+              <div className="count-row">
+                <p className="count" role="status">
+                  {plural(d.total, 'issue')}
+                </p>
+                {canExport && <Export key={String(query)} query={String(query)} />}
+              </div>
               <table className="list issues">
                 <thead>
                   <tr>
@@ -262,6 +266,24 @@ export function IssueList({ projectId }: { projectId?: string }) {
           );
         }}
       </Load>
+    </>
+  );
+}
+
+/** Saves all issues that match the filters, not only the page on screen. */
+function Export({ query }: { query: string }) {
+  const { busy, error, onSubmit } = useSubmit(async (f) => download(`/findings/export?format=${f.get('format')}&${query}`));
+  return (
+    <>
+      {(['CSV', 'HTML'] as const).map((f) => (
+        <form key={f} onSubmit={onSubmit}>
+          <input type="hidden" name="format" value={f.toLowerCase()} />
+          <button className="link-btn" disabled={busy}>
+            Export {f}
+          </button>
+        </form>
+      ))}
+      {error && <ErrorBox error={error} />}
     </>
   );
 }

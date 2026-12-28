@@ -207,7 +207,7 @@ an installation or upgrade, except fix deadlines and their Slack message. Turnin
 | Dependencies, Code, Secrets, Infrastructure, Licences | Scans on the server leave that kind out. Its known issues stay open. Reports from CI still have every kind |
 | Ignore issues in the dashboard | Only `.wardori.yml` can ignore issues. Ignored issues stay ignored and can be reopened |
 | Owner of ignored issues | Nobody is named when an issue is ignored. Owners named before are hidden, and gone if somebody ignores the issue again |
-| Copy for AI, Package list, Trends and time to fix | The dashboard and the API do not offer them |
+| Export to CSV and HTML, Copy for AI, Package list, Trends and time to fix | The dashboard and the API do not offer them |
 | Message about new issues | Slack hears nothing about new issues |
 
 At least one kind of issue must stay on. To stop scanning, turn off the flags that start scans. Single sign-on has its own

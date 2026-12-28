@@ -58,8 +58,10 @@ const (
 	effectiveIgnoredF = "(f.status = 'ignored' AND (f.ignore_until IS NULL OR f.ignore_until > now()))"
 )
 
+const effectiveStatusF = "(CASE WHEN f.status = 'ignored' AND f.ignore_until IS NOT NULL AND f.ignore_until <= now() THEN 'open' ELSE f.status END)"
+
 const issueQuery = `SELECT f.data, f.id, f.project_id, p.name,
-		CASE WHEN f.status = 'ignored' AND f.ignore_until IS NOT NULL AND f.ignore_until <= now() THEN 'open' ELSE f.status END,
+		` + effectiveStatusF + `,
 		f.first_seen, f.last_seen, f.fixed_at, f.ignore_reason, f.ignore_until, p.environment,
 		` + dueF + `, coalesce(` + dueF + ` <= now(), false),
 		f.ignored_by, u.id, coalesce(u.email, ''), CASE WHEN u.id IS NULL THEN false ELSE ` + userSees + ` END
@@ -89,11 +91,11 @@ func likePattern(s string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(strings.TrimSpace(s))) + "%"
 }
 
-func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller) error {
-	q := newQuery(r)
-	var a args
+// findings reads the filters and the order of a list of findings, for a query
+// on findings f with joinSettings. needs are the flags that the filters depend on.
+func (c *caller) findings(q *query, a *args) (where, order string, needs []flag) {
 	// The organisation is implied by the scope; repeating it lets the indexes work.
-	where := "WHERE f.project_id IN (" + c.scope(&a, viewer, q.environment()) + ") AND f.org_id = " + a.add(c.org)
+	where = "WHERE f.project_id IN (" + c.scope(a, viewer, q.environment()) + ") AND f.org_id = " + a.add(c.org)
 	and := func(cond string, arg any) {
 		where += fmt.Sprintf(" AND "+cond, a.add(arg))
 	}
@@ -131,8 +133,8 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 	if q.flag("fixable") {
 		where += " AND f.fixable"
 	}
-	overdue := q.flag("overdue")
-	if overdue {
+	if q.flag("overdue") {
+		needs = append(needs, flagSLA)
 		where += " AND " + dueF + " <= now()"
 	}
 	expiring, sort := q.expiring(), q.Get("sort")
@@ -149,7 +151,8 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 	if v := strings.TrimSpace(q.Get("q")); v != "" {
 		and("f.search LIKE %s", likePattern(v))
 	}
-	order, ok := map[string]string{
+	var ok bool
+	order, ok = map[string]string{
 		"":         "f.score DESC, f.id DESC",
 		"score":    "f.score DESC, f.id DESC",
 		"severity": "f.severity_rank DESC, f.score DESC, f.id DESC",
@@ -162,6 +165,25 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 	if sort == "expiry" && q.Get("status") != statusIgnored {
 		q.reject("sort")
 	}
+	if expiring != 0 || sort == "expiry" {
+		needs = append(needs, flagRiskOwner)
+	}
+	return where, order, needs
+}
+
+func requireFlags(ctx context.Context, q querier, org int64, flags []flag) error {
+	for _, f := range flags {
+		if err := requireFlag(ctx, q, org, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller) error {
+	q := newQuery(r)
+	var a args
+	where, order, needs := c.findings(q, &a)
 	limit, offset := q.limit(), q.int("offset", 0)
 	if q.err != nil {
 		return q.err
@@ -169,15 +191,8 @@ func (s *server) listFindings(w http.ResponseWriter, r *http.Request, c *caller)
 
 	ctx, out := r.Context(), page[issue]{Items: []issue{}}
 	err := s.db.readTx(ctx, func(tx pgx.Tx) error {
-		if overdue {
-			if err := requireFlag(ctx, tx, c.org, flagSLA); err != nil {
-				return err
-			}
-		}
-		if expiring != 0 || sort == "expiry" {
-			if err := requireFlag(ctx, tx, c.org, flagRiskOwner); err != nil {
-				return err
-			}
+		if err := requireFlags(ctx, tx, c.org, needs); err != nil {
+			return err
 		}
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM findings f"+joinSettings+where, a...).Scan(&out.Total); err != nil {
 			return err

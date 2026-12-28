@@ -250,6 +250,9 @@ func newLocalHandler(r *model.Report, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /api/projects/{id}/packages", ls.handleListPackages)
 	mux.HandleFunc("GET /api/findings", ls.handleListFindings)
 	mux.HandleFunc("GET /api/findings/ai-markdown", ls.handleAIMarkdown)
+	mux.HandleFunc("GET /api/findings/export", func(w http.ResponseWriter, _ *http.Request) {
+		_ = writeJSON(w, http.StatusConflict, map[string]string{"error": errFeatureOff.Error()})
+	})
 	mux.HandleFunc("GET /api/findings/{id}", ls.handleGetFinding)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet && req.Method != http.MethodHead {

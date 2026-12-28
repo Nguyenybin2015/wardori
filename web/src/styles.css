@@ -161,6 +161,9 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .chips select { min-height: 30px; padding: 2px 28px 2px 8px; font-size: 13px; }
 .count { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 p.count { margin-bottom: 6px; }
+.count-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
+.count-row .count { margin-right: auto; }
+.count-row [role=alert] { flex-basis: 100%; }
 
 /* Severity */
 .sev { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--ink); }

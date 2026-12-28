@@ -71,6 +71,7 @@ var matrix = map[string]spec{
 	"GET /api/projects":             {list: true},
 	"GET /api/findings":             {list: true},
 	"GET /api/findings/ai-markdown": {person: 200},
+	"GET /api/findings/export":      {person: 200, path: "/api/findings/export?format=csv"},
 	"POST /api/projects":            {list: true, body: "checked in TestMatrix"},
 	"GET /api/projects/{id}":        {need: 'v', ok: 200}, "PATCH /api/projects/{id}": {need: 'm', ok: 200, body: `{"branch":"dev"}`},
 	"DELETE /api/projects/{id}": {need: 'm', ok: 204}, "POST /api/projects/{id}/scan": {need: 'd', ok: 202},

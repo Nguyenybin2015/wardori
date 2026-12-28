@@ -140,7 +140,7 @@ export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
   scanDependencies: true, scanCode: true, scanSecrets: true, scanConfig: true, scanLicenses: true,
-  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true,
+  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true,
 };
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
 const dueAt = (f) => (features.sla && f.status === 'open' && slaDays[f.severity] ? new Date(new Date(f.firstSeen).getTime() + slaDays[f.severity] * 86_400_000).toISOString() : null);

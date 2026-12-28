@@ -34,6 +34,7 @@ var flagNames = []string{
 	"scanDependencies", "scanCode", "scanSecrets", "scanConfig", "scanLicenses",
 	"ignoreIssues", "aiExport", "packages", "trends", "slackNew",
 	"riskOwner", // of docs/specs/risk-owner.md
+	"export",    // of docs/specs/export-findings.md
 }
 
 // ---- helpers

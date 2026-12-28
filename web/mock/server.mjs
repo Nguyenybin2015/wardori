@@ -108,6 +108,12 @@ async function handle(req, url, body) {
       return { status: 202, json: { scanId: s.id } };
     }
   }
+  if (is('GET', '/findings/export')) {
+    needFlag('export');
+    if (q.get('q') === 'toomany') fail(413, 'too many issues for one file, narrow the filters');
+    const rows = db.query(q, new Set(db.visible(user, env).map((p) => p.id)));
+    return { file: `wardori-issues-2026-12-28.${q.get('format')}`, body: ['ID,Title', ...rows.map((f) => `${f.id},"${f.title.replaceAll('"', '""')}"`)].join('\r\n') };
+  }
   if (is('GET', '/findings')) {
     if (q.get('overdue') === '1') needFlag('sla');
     if (q.get('expiring') || q.get('sort') === 'expiry') needFlag('riskOwner');
@@ -253,6 +259,10 @@ createServer(async (req, res) => {
   }
   if (out.location) res.setHeader('Location', out.location);
   if (out.cookie) res.setHeader('Set-Cookie', out.cookie);
+  if (out.file) {
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': `attachment; filename="${out.file}"` });
+    return res.end(out.body);
+  }
   res.writeHead(out.status ?? (out.json === undefined ? 204 : 200), { 'Content-Type': 'application/json' });
   res.end(out.json === undefined ? undefined : JSON.stringify(out.json));
 }).listen(PORT, '127.0.0.1', () => console.log(`mock on http://127.0.0.1:${PORT}`));

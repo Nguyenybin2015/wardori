@@ -30,7 +30,8 @@ export type Flag =
   | 'packages'
   | 'trends'
   | 'slackNew'
-  | 'riskOwner';
+  | 'riskOwner'
+  | 'export';
 export type Features = Record<Flag, boolean>;
 export interface FeatureSettings extends Features {
   slackConfigured: boolean;
@@ -286,12 +287,12 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   return data as T;
 }
 
-export async function apiText(path: string, signal?: AbortSignal): Promise<string> {
+async function raw(path: string, accept: string, signal?: AbortSignal): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method: 'GET',
-      headers: { Accept: 'text/markdown' },
+      headers: { Accept: accept },
       credentials: 'same-origin',
       signal,
     });
@@ -299,8 +300,8 @@ export async function apiText(path: string, signal?: AbortSignal): Promise<strin
     if (signal?.aborted) throw e;
     throw new ApiError(0, 'Cannot reach the Wardori server. Check your connection and that the server is running.');
   }
-  const text = await res.text();
   if (!res.ok) {
+    const text = await res.text();
     if (res.status === 401) onUnauthorized();
     let message = `Request failed (HTTP ${res.status}).`;
     try {
@@ -312,7 +313,19 @@ export async function apiText(path: string, signal?: AbortSignal): Promise<strin
     if (res.status === 403 || message === FEATURE_OFF) onForbidden();
     throw new ApiError(res.status, message);
   }
-  return text;
+  return res;
+}
+
+export const apiText = async (path: string, signal?: AbortSignal) => (await raw(path, 'text/markdown', signal)).text();
+
+/** Saves an answer as a file. A plain link would show an error of the server as a page. */
+export async function download(path: string) {
+  const res = await raw(path, '*/*');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'wardori-issues';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
 /** Loads `path`; keeps the previous data on screen while a new path or a reload is in flight. */
