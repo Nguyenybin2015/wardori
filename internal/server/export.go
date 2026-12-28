@@ -182,6 +182,9 @@ p { margin: 0 0 20px; color: #4c6067; }
 table { border-collapse: collapse; width: 100%%; }
 th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid #d5dddf; overflow-wrap: anywhere; }
 th { font-size: 12px; color: #4c6067; white-space: nowrap; }
+td:is(:nth-child(2), :nth-child(8), :nth-child(9), :nth-child(10)) { overflow-wrap: normal; }
+td:is(:nth-child(2), :nth-child(9), :nth-child(10)) { white-space: nowrap; }
+small { overflow-wrap: anywhere; }
 thead { display: table-header-group; }
 tr { break-inside: avoid; }
 small { display: block; color: #4c6067; }
