@@ -57,62 +57,64 @@ function JiraForm({ c, onSaved, onRemoved }: { c: JiraConfig; onSaved: (c: JiraC
     setSaved(true);
   });
   return (
-    <form className="card" onSubmit={onSubmit}>
-      <h3>Jira Cloud</h3>
-      {!c.available && (
-        <div className="notice bad">
-          <Icon name="issues" />
-          <div>
-            <p>
-              <b>Jira cannot be used yet.</b> The server has no <code>WARDORI_SECRET_KEY</code>, which encrypts the Jira token. Create a key, set it on the server, keep a copy in a safe place, and restart:
-            </p>
-            <div className="cmd">
-              <code>openssl rand -base64 32</code>
-              <Copy text="openssl rand -base64 32" />
+    <>
+      <form className="card" onSubmit={onSubmit}>
+        <h3>Jira Cloud</h3>
+        {!c.available && (
+          <div className="notice bad">
+            <Icon name="issues" />
+            <div>
+              <p>
+                <b>Jira cannot be used yet.</b> The server has no <code>WARDORI_SECRET_KEY</code>, which encrypts the Jira token. Create a key, set it on the server, keep a copy in a safe place, and restart:
+              </p>
+              <div className="cmd">
+                <code>openssl rand -base64 32</code>
+                <Copy text="openssl rand -base64 32" />
+              </div>
             </div>
           </div>
-        </div>
-      )}
-      <fieldset disabled={!c.available}>
-        <Field label="Address">
-          {(id) => <input id={id} type="url" required pattern="https://.+" title="An address that starts with https://" placeholder="https://example.atlassian.net" value={v.site} onChange={(e) => set('site', e.target.value)} autoComplete="off" />}
-        </Field>
-        <div className="pair">
-          <Field label="Email of the Jira account" hint="Tickets are created in its name.">
-            {(id, h) => <input id={id} type="email" required maxLength={320} value={v.email} onChange={(e) => set('email', e.target.value)} aria-describedby={h} autoComplete="off" />}
-          </Field>
-          <Field label="API token" hint={!c.tokenSet ? 'Stored encrypted. It is never shown again.' : moved ? 'A new address or email needs the token again.' : 'A token is stored and is never shown. Leave empty to keep it.'}>
-            {(id, h) => <input id={id} type="password" required={needToken} maxLength={2000} value={v.token} placeholder={needToken ? '' : 'Stored'} onChange={(e) => set('token', e.target.value)} aria-describedby={h} autoComplete="new-password" />}
-          </Field>
-        </div>
-        <div className="pair">
-          <Field label="Project key" hint="The letters before the number of a ticket, such as ABC in ABC-12.">
-            {(id, h) => <input id={id} required pattern="[A-Z][A-Z0-9_]+" title="Capital letters, digits and _" maxLength={31} value={v.projectKey} onChange={(e) => set('projectKey', e.target.value.toUpperCase())} aria-describedby={h} autoComplete="off" />}
-          </Field>
-          <Field label="Type of ticket" hint="As it is called in that project, such as Bug or Task.">
-            {(id, h) => <input id={id} required maxLength={100} value={v.issueType} onChange={(e) => set('issueType', e.target.value)} aria-describedby={h} autoComplete="off" />}
-          </Field>
-        </div>
-      </fieldset>
-      {error && <ErrorBox error={error} />}
-      <div role="status" className={saved ? 'state ok' : undefined}>
-        {saved && (
-          <>
-            <Icon name="ok" />
-            Saved. The first ticket shows whether Jira accepts these settings.
-          </>
         )}
-      </div>
-      <div className="row">
-        <button className="btn primary" disabled={busy || !c.available}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
-        {c.configured && (
-          <button type="button" className="btn" onClick={() => setRemoving(true)}>
-            Remove Jira
+        <fieldset disabled={!c.available}>
+          <Field label="Address">
+            {(id) => <input id={id} type="url" required pattern="https://.+" title="An address that starts with https://" placeholder="https://example.atlassian.net" value={v.site} onChange={(e) => set('site', e.target.value)} autoComplete="off" />}
+          </Field>
+          <div className="pair">
+            <Field label="Email of the Jira account" hint="Tickets are created in its name.">
+              {(id, h) => <input id={id} type="email" required maxLength={320} value={v.email} onChange={(e) => set('email', e.target.value)} aria-describedby={h} autoComplete="off" />}
+            </Field>
+            <Field label="API token" hint={!c.tokenSet ? 'Stored encrypted. It is never shown again.' : moved ? 'A new address or email needs the token again.' : 'A token is stored and is never shown. Leave empty to keep it.'}>
+              {(id, h) => <input id={id} type="password" required={needToken} maxLength={2000} value={v.token} placeholder={needToken ? '' : 'Stored'} onChange={(e) => set('token', e.target.value)} aria-describedby={h} autoComplete="new-password" />}
+            </Field>
+          </div>
+          <div className="pair">
+            <Field label="Project key" hint="The letters before the number of a ticket, such as ABC in ABC-12.">
+              {(id, h) => <input id={id} required pattern="[A-Z][A-Z0-9_]+" title="Capital letters, digits and _" maxLength={31} value={v.projectKey} onChange={(e) => set('projectKey', e.target.value.toUpperCase())} aria-describedby={h} autoComplete="off" />}
+            </Field>
+            <Field label="Type of ticket" hint="As it is called in that project, such as Bug or Task.">
+              {(id, h) => <input id={id} required maxLength={100} value={v.issueType} onChange={(e) => set('issueType', e.target.value)} aria-describedby={h} autoComplete="off" />}
+            </Field>
+          </div>
+        </fieldset>
+        {error && <ErrorBox error={error} />}
+        <div role="status" className={saved ? 'state ok' : undefined}>
+          {saved && (
+            <>
+              <Icon name="ok" />
+              Saved. The first ticket shows whether Jira accepts these settings.
+            </>
+          )}
+        </div>
+        <div className="row">
+          <button className="btn primary" disabled={busy || !c.available}>
+            {busy ? 'Saving…' : 'Save'}
           </button>
-        )}
-      </div>
+          {c.configured && (
+            <button type="button" className="btn" onClick={() => setRemoving(true)}>
+              Remove Jira
+            </button>
+          )}
+        </div>
+      </form>
       {removing && (
         <Confirm
           title="Remove Jira?"
@@ -126,6 +128,6 @@ function JiraForm({ c, onSaved, onRemoved }: { c: JiraConfig; onSaved: (c: JiraC
           <p>The stored settings and the token are deleted. Tickets in Jira stay, and so do the links to them.</p>
         </Confirm>
       )}
-    </form>
+    </>
   );
 }
