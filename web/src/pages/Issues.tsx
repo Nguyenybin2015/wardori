@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { envLabel, withEnv } from '../access';
 import { apiText, KINDS, REACHES, SEVERITIES, useApi, type Issue, type Page, type Project } from '../api';
-import { AI_EXPORT_PRIVACY, aiExportPath } from '../ai-export';
+import { AI_EXPORT_PRIVACY, aiExportPart, aiExportPath } from '../ai-export';
 import { Link, navigate, useLocation } from '../router';
 import { cap, Empty, Env, EnvPicker, Icon, kindLabel, Load, n, PageHead, Pager, plural, REACH, Sev, Time } from '../ui';
 
@@ -69,13 +69,17 @@ export function IssueList({ projectId }: { projectId?: string }) {
 
   const [aiState, setAiState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
   const [aiError, setAiError] = useState('');
+  const [aiPart, setAiPart] = useState({ path: '', text: '' });
   const copyForAI = async () => {
+    const path = aiExportPath(projectId ?? project, environment);
     setAiState('busy');
+    setAiPart({ path, text: '' });
     setAiError('');
     try {
-      const markdown = await apiText(aiExportPath(projectId ?? project, environment));
+      const markdown = await apiText(path);
       await navigator.clipboard.writeText(markdown);
       setAiState('done');
+      setAiPart({ path, text: aiExportPart(markdown) });
     } catch (e) {
       setAiState('failed');
       setAiError(e instanceof Error ? e.message : 'Could not copy the issue export.');
@@ -92,6 +96,11 @@ export function IssueList({ projectId }: { projectId?: string }) {
           </button>
           <small className="muted">{AI_EXPORT_PRIVACY}</small>
         </div>
+      )}
+      {status === 'open' && aiPart.text && aiPart.path === aiExportPath(projectId ?? project, environment) && (
+        <p className="muted" role="status">
+          {aiPart.text}
+        </p>
       )}
       {aiError && <p className="muted" role="alert">{aiError}</p>}
       <div className="filters" role="search" aria-label="Filter issues">
