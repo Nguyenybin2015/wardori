@@ -52,7 +52,7 @@ Scanners get only a short list of variables: proxies, certificates, cache direct
 | `ignore` | Rules with `id`, `path` or `package`, a required `reason`, and an optional `expires` date (expired rules stop applying automatically) |
 | `exclude` | Globs that are not scanned at all. Every report states how many files were excluded. |
 | `licenses` | `deny` and `allow` lists of SPDX IDs |
-| `scanners` | Optional scanners to run: `checkov`, `grype` |
+| `scanners` | Optional scanners to run: `checkov`, `grype`, `gitleaks-history` (secrets in earlier commits) |
 
 Test code is a directory named `test`, `tests`, `__tests__`, `testdata`, `__mocks__`, `fixtures` or `e2e`, or a file named
 like a Go, Python, Ruby or JavaScript test. Code and infrastructure findings there are reported with half the score and

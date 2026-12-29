@@ -70,7 +70,11 @@ type Location struct {
 	EndLine   int    `json:"endLine,omitempty"`
 	Snippet   string `json:"snippet,omitempty"` // never contains a secret value
 	Resource  string `json:"resource,omitempty"`
+	Commit    string `json:"commit,omitempty"` // set when only this earlier commit has it
 }
+
+// ShortCommit is the commit as people write it, or "".
+func (l Location) ShortCommit() string { return l.Commit[:min(7, len(l.Commit))] }
 
 type Finding struct {
 	Fingerprint  string       `json:"fingerprint"` // stable across scans; set by engine
@@ -97,7 +101,11 @@ type Finding struct {
 	IgnoreUntil  *time.Time   `json:"ignoreUntil,omitempty"`
 	Related      []string     `json:"-"` // CVEs that an advisory calls related, but not the same flaw
 	SecretTag    string       `json:"-"` // tells secrets in the same place apart; part of the fingerprint
+	SecretSum    [32]byte     `json:"-"` // hash of the whole secret, to compare secrets within one scan; never written anywhere
 }
+
+// HistoryScanner looks for secrets in earlier commits.
+const HistoryScanner = "gitleaks-history"
 
 // ScannerRun records what one scanner did. Findings of a Kind may only be
 // treated as "gone" when every run covering that Kind succeeded.
@@ -148,7 +156,8 @@ type Report struct {
 }
 
 // Complete reports whether k was scanned and nothing covering it failed or
-// reported incomplete coverage.
+// reported incomplete coverage. The history of a repository says nothing about
+// the code as it is now, so it does not count.
 func (r *Report) Complete(k Kind) bool {
 	covered := false
 	for _, s := range r.Scanners {
@@ -158,6 +167,9 @@ func (r *Report) Complete(k Kind) bool {
 					return false
 				}
 			}
+			continue
+		}
+		if s.Name == HistoryScanner {
 			continue
 		}
 		for _, sk := range s.Kinds {

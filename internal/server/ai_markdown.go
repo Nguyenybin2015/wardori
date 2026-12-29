@@ -126,6 +126,9 @@ func formatAIIssue(n int, i issue) string {
 		if i.Location.StartLine > 0 {
 			location += ":" + strconv.Itoa(i.Location.StartLine)
 		}
+		if c := i.Location.ShortCommit(); c != "" {
+			location += " (commit " + aiMarkdownText(c, 7) + ")"
+		}
 		fmt.Fprintf(&b, "- Location: %s\n", location)
 	} else if i.Location.Resource != "" {
 		fmt.Fprintf(&b, "- Location: %s\n", aiMarkdownText(i.Location.Resource, 300))

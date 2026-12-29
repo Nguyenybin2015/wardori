@@ -37,6 +37,7 @@ const GROUPS: { title: string; flags: [Flag, string, string][] }[] = [
       ['scanDependencies', 'Dependencies', 'Known vulnerabilities in open source packages.'],
       ['scanCode', 'Code', 'Dangerous code, such as SQL injection.'],
       ['scanSecrets', 'Secrets', 'Passwords and keys in the repository. While this is off, they are still hidden in code excerpts.'],
+      ['scanSecretHistory', 'Secrets in git history', 'Also looks for secrets that were removed from the code but are still in earlier commits. Needs “Secrets” to be on. Scans take longer, because the whole history is downloaded.'],
       ['scanConfig', 'Infrastructure', 'Insecure settings in Terraform, Kubernetes, Docker and similar files.'],
       ['scanLicenses', 'Licences', 'Packages with a licence that your policy does not allow.'],
     ],

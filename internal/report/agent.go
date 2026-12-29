@@ -15,6 +15,7 @@ import (
 type AgentFinding struct {
 	File         string `json:"file,omitempty"`
 	Line         int    `json:"line,omitempty"`
+	Commit       string `json:"commit,omitempty"`
 	RuleID       string `json:"ruleId"`
 	Score        int    `json:"score"`
 	Reachability string `json:"reachability"`
@@ -47,6 +48,7 @@ func ToAgentFinding(f model.Finding) AgentFinding {
 	return AgentFinding{
 		File:         file,
 		Line:         f.Location.StartLine,
+		Commit:       clean(f.Location.Commit),
 		RuleID:       clean(f.RuleID),
 		Score:        f.Score,
 		Reachability: reach,

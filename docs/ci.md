@@ -71,6 +71,15 @@ To fail only on new findings, keep a report of the main branch (`-o json=base.js
 `--baseline base.json`. For changes from people you do not trust, add `--untrusted --policy-ref <base commit>`:
 the change can then neither relax its own policy nor make the scan contact hosts it names.
 
+## Secrets in earlier commits
+
+`wardori scan . --with gitleaks-history`, or `scanners: [gitleaks-history]` in `.wardori.yml`, also looks through every commit
+of the checked out branch. A secret that is no longer in the code is reported with the oldest commit that has it. The CI job
+needs the whole history: set `fetch-depth: 0` for `actions/checkout`, or `GIT_DEPTH: 0` in GitLab. With a shallow clone the
+report says that commits are missing. Other branches, stashes and changes made only in a merge commit are not checked.
+
+After you revoke the secret, ignore the issue: the text stays in the history, but it opens nothing any more.
+
 ## Send results to the dashboard
 
 Create a key for one project on its page in the dashboard, store it as a secret, and add `--push`:

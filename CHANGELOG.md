@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- Secrets in git history: `wardori scan . --with gitleaks-history` finds passwords and keys that were removed from the code but
+  are still in an earlier commit. Each secret is reported once, with the oldest commit that has it. On the server an
+  administrator turns it on under Settings, Feature flags; it starts off
 - LDAP injection and XPath injection rules for Java, Python and JavaScript
 - `wdr-js-nosql-where`: values joined into a MongoDB `$where` condition
 - `wdr-java-random-session-value`, `wdr-py-random-session-value`: a session or cookie value from a predictable generator

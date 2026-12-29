@@ -71,6 +71,7 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 		found = append(found, res.Findings...)
 		pkgs = append(pkgs, res.Packages...)
 	}
+	found = pastSecrets(found, r.Scanners)
 	r.Packages = mergePackages(pkgs)
 	skipped := func(f model.Finding) bool { return slices.Contains(cfg.Skip, f.Kind) }
 	rawCount := 0
@@ -243,12 +244,34 @@ func fillPackages(fs []model.Finding, pkgs []model.Package) {
 	}
 }
 
+// pastSecrets keeps a secret of an earlier commit only when the code no longer
+// has it. When the code was not fully checked, nobody can tell.
+func pastSecrets(fs []model.Finding, runs []model.ScannerRun) []model.Finding {
+	i := slices.IndexFunc(runs, func(r model.ScannerRun) bool { return r.Name == model.HistoryScanner })
+	if i < 0 {
+		return fs
+	}
+	known := (&model.Report{Scanners: runs}).Complete(model.KindSecret)
+	if !known && runs[i].Status == "ok" {
+		runs[i].Status, runs[i].Error = "error", "the secrets of the current code are not known, so the ones that are gone from it are not either"
+	}
+	current := map[[32]byte]bool{}
+	for _, f := range fs {
+		if f.Kind == model.KindSecret && f.Location.Commit == "" {
+			current[f.SecretSum] = true
+		}
+	}
+	return slices.DeleteFunc(fs, func(f model.Finding) bool {
+		return f.Location.Commit != "" && (!known || current[f.SecretSum])
+	})
+}
+
 // hideSecretLines drops code excerpts that overlap a detected secret. The
 // per-snippet redaction works by pattern and could have missed it.
 func hideSecretLines(fs []model.Finding) {
 	secrets := map[string][]model.Location{}
 	for _, f := range fs {
-		if f.Kind == model.KindSecret {
+		if f.Kind == model.KindSecret && f.Location.Commit == "" {
 			secrets[f.Location.File] = append(secrets[f.Location.File], f.Location)
 		}
 	}

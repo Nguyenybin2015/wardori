@@ -32,7 +32,7 @@ tracks it over time in a self-hosted dashboard.
         Offline    bool
         Untrusted  bool            // never contact hosts named by the target
         Kinds      map[model.Kind]bool // nil = all
-        Extra      map[string]bool     // opt-in scanners: checkov, grype
+        Extra      map[string]bool     // opt-in scanners: checkov, grype, gitleaks-history
         Exclude    []string            // globs relative to target
         Jobs       int
       }

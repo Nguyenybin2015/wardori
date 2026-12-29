@@ -331,8 +331,9 @@ func (s *server) gitEnv(ctx context.Context, u *url.URL, org, home string) ([]st
 	return env, nil
 }
 
-// clone fetches one commit of the repository into dir and returns its branch and hash.
-func (s *server) clone(ctx context.Context, org, rawURL, branch, home, dir string) (gotBranch, commit string, err error) {
+// clone fetches one commit of the repository into dir and returns its branch and
+// hash. With history it tries to fetch the earlier commits of the branch as well.
+func (s *server) clone(ctx context.Context, org, rawURL, branch, home, dir string, history bool) (gotBranch, commit string, err error) {
 	u, err := parseRepoURL(rawURL)
 	if err != nil {
 		return "", "", err
@@ -351,6 +352,44 @@ func (s *server) clone(ctx context.Context, org, rawURL, branch, home, dir strin
 	if branch != "" {
 		args = append(args, "--branch", branch)
 	}
+	if err = s.fetch(ctx, env, home, dir, append(args, "--", u.String(), dir)...); err != nil {
+		return "", "", err
+	}
+	if commit, err = s.git(ctx, env, dir, "rev-parse", "HEAD"); err != nil {
+		return "", "", err
+	}
+	if gotBranch, err = s.git(ctx, env, dir, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
+		return "", "", err
+	}
+	if history {
+		if err := s.fetchHistory(ctx, env, dir); err != nil {
+			// The scan goes on, and its report says that the history is missing.
+			s.log.Warn("fetching the history of a repository failed", "org", org, "err", err)
+		}
+	}
+	return gotBranch, commit, nil
+}
+
+func (s *server) fetchHistory(ctx context.Context, env []string, dir string) error {
+	shallow, err := s.git(ctx, env, dir, "rev-parse", "--is-shallow-repository")
+	if err != nil || shallow == "false" {
+		return err
+	}
+	err = s.fetch(ctx, env, dir, dir, "fetch", "--quiet", "--unshallow", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "origin")
+	if err != nil { // a git that was stopped leaves what it had received
+		packs := filepath.Join(dir, ".git", "objects", "pack")
+		entries, _ := os.ReadDir(packs)
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "tmp_") {
+				os.Remove(filepath.Join(packs, e.Name()))
+			}
+		}
+	}
+	return err
+}
+
+// fetch runs git in cwd, and stops it when dir gets too large.
+func (s *server) fetch(ctx context.Context, env []string, cwd, dir string, args ...string) error {
 	ctx, tooBig := context.WithCancelCause(ctx)
 	var watch sync.WaitGroup
 	defer watch.Wait()
@@ -370,17 +409,13 @@ func (s *server) clone(ctx context.Context, org, rawURL, branch, home, dir strin
 			}
 		}
 	})
-	if _, err = s.git(ctx, env, home, append(args, "--", u.String(), dir)...); err != nil {
-		return "", "", err
+	if _, err := s.git(ctx, env, cwd, args...); err != nil {
+		return err
 	}
 	if dirSize(dir) > maxRepoSize {
-		return "", "", fail(0, "the repository is too large")
+		return fail(0, "the repository is too large")
 	}
-	if commit, err = s.git(ctx, env, dir, "rev-parse", "HEAD"); err != nil {
-		return "", "", err
-	}
-	gotBranch, err = s.git(ctx, env, dir, "rev-parse", "--abbrev-ref", "HEAD")
-	return gotBranch, commit, err
+	return nil
 }
 
 func (s *server) git(ctx context.Context, env []string, dir string, args ...string) (string, error) {

@@ -244,6 +244,9 @@ func locationText(f *model.Finding) string {
 	if res := clean(f.Location.Resource); res != "" {
 		s = strings.TrimSpace(s + " (" + res + ")")
 	}
+	if c := clean(f.Location.ShortCommit()); c != "" {
+		s = strings.TrimSpace(s + " (commit " + c + ")")
+	}
 	return s
 }
 

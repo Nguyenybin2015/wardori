@@ -23,7 +23,7 @@ func runGitleaks(ctx context.Context, j *job) error {
 		return err
 	}
 	// Our own config takes precedence over the target's .gitleaks.toml.
-	config, err := j.write("gitleaks.toml", gitleaksConfig(j.opts.Target, j.opts.Exclude))
+	config, err := j.write("gitleaks.toml", gitleaksConfig(strings.TrimSuffix(j.opts.Target, "/")+"/", thirdPartyDirs(j.opts.Target), j.opts.Exclude))
 	if err != nil {
 		return err
 	}
@@ -50,11 +50,11 @@ func runGitleaks(ctx context.Context, j *job) error {
 	return nil
 }
 
-func gitleaksConfig(target string, exclude []string) string {
-	root := regexp.QuoteMeta(strings.TrimSuffix(target, "/"))
+// gitleaksConfig skips the globs, which are relative to root.
+func gitleaksConfig(root string, exclude ...[]string) string {
 	var paths []string
-	for _, p := range slices.Concat(thirdPartyDirs(target), exclude) {
-		paths = append(paths, `^`+root+`/`+globExpr(p)+`$`)
+	for _, p := range slices.Concat(exclude...) {
+		paths = append(paths, `^`+regexp.QuoteMeta(root)+globExpr(p)+`$`)
 	}
 	list, _ := json.Marshal(paths) // a JSON string list is also valid TOML
 	return "[extend]\nuseDefault = true\n\n[[allowlists]]\ndescription = \"excluded paths\"\npaths = " + string(list) + "\n"
@@ -127,28 +127,33 @@ type gitleak struct {
 	RuleID, Description, Match, Secret, File string
 	StartLine, EndLine                       int
 	Tags                                     []string
+	Commit, Date                             string // of a scan of the history
 }
 
 func (j *job) parseGitleaks(leaks []gitleak) {
 	for _, l := range leaks {
-		// Decoded (base64, hex) text differs from the original in the file, which
-		// may be in Match as well. Then nothing of it is shown.
-		text := "REDACTED"
-		if len(l.Tags) == 0 && l.Secret != "" && strings.Contains(l.Match, l.Secret) {
-			text = snippet(redact(strings.ReplaceAll(l.Match, l.Secret, "REDACTED")))
-		}
-		sev := model.High
-		if strings.HasPrefix(l.RuleID, "generic-") {
-			sev = model.Medium
-		}
-		j.findings = append(j.findings, model.Finding{
-			Kind: model.KindSecret, RuleID: l.RuleID, Title: "Hard-coded secret: " + strings.ReplaceAll(l.RuleID, "-", " "),
-			Description: l.Description,
-			Remediation: "Revoke or rotate the credential, then load it from the environment or a secret manager. Removing it from the file is not enough: it stays in the version history.",
-			Severity:    sev, CWE: []string{"CWE-798"},
-			Location:  model.Location{File: j.rel(l.File), StartLine: l.StartLine, EndLine: l.EndLine, Snippet: text},
-			SecretTag: secretTag(l.Secret),
-		})
+		j.findings = append(j.findings, secretFinding(l, j.rel(l.File)))
+	}
+}
+
+func secretFinding(l gitleak, file string) model.Finding {
+	// Decoded (base64, hex) text differs from the original in the file, which
+	// may be in Match as well. Then nothing of it is shown.
+	text := "REDACTED"
+	if len(l.Tags) == 0 && l.Secret != "" && strings.Contains(l.Match, l.Secret) {
+		text = snippet(redact(strings.ReplaceAll(l.Match, l.Secret, "REDACTED")))
+	}
+	sev := model.High
+	if strings.HasPrefix(l.RuleID, "generic-") {
+		sev = model.Medium
+	}
+	return model.Finding{
+		Kind: model.KindSecret, RuleID: l.RuleID, Title: "Hard-coded secret: " + strings.ReplaceAll(l.RuleID, "-", " "),
+		Description: l.Description,
+		Remediation: "Revoke or rotate the credential, then load it from the environment or a secret manager. Removing it from the file is not enough: it stays in the version history.",
+		Severity:    sev, CWE: []string{"CWE-798"},
+		Location:  model.Location{File: file, StartLine: l.StartLine, EndLine: l.EndLine, Snippet: text},
+		SecretTag: secretTag(l.Secret), SecretSum: sha256.Sum256([]byte(l.Secret)),
 	}
 }
 

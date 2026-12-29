@@ -428,11 +428,15 @@ func (s *server) describe(i *issue) *ticketContent {
 		fact("Package", p.Name+" "+p.Version)
 		fact("Fixed in", p.FixedVersion)
 	}
+	commit := ""
+	if c := i.Location.ShortCommit(); c != "" {
+		commit = " (commit " + c + ")"
+	}
 	switch l := i.Location; {
 	case l.File != "" && l.StartLine > 0:
-		fact("File", fmt.Sprintf("%s:%d", oneLine(l.File, maxTicketFact-20), l.StartLine))
+		fact("File", fmt.Sprintf("%s:%d%s", oneLine(l.File, maxTicketFact-40), l.StartLine, commit))
 	case l.File != "":
-		fact("File", l.File)
+		fact("File", oneLine(l.File, maxTicketFact-40)+commit)
 	default:
 		fact("Resource", l.Resource)
 	}
