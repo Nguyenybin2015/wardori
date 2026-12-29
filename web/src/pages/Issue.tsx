@@ -4,6 +4,7 @@ import { Link } from '../router';
 import { explainScore, percent } from '../score';
 import { useFlag, useSession } from '../session';
 import { Due, Owner } from './Issues';
+import { Suggestion } from './Suggestion';
 import { Ticket } from './Ticket';
 import { cap, Copy, Dialog, Env, ErrorBox, ExtLink, Field, Icon, kindLabel, Load, n, PageHead, REACH, Sev, Time, useSubmit } from '../ui';
 
@@ -141,6 +142,7 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
           </Section>
 
           <Ticket i={i} reload={reload} />
+          <Suggestion i={i} reload={reload} />
 
           {i.description && (
             <Section title="Description">

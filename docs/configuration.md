@@ -10,7 +10,7 @@ Settings are environment variables. With Docker Compose they go in `.env`; run `
 | `WARDORI_DATABASE_URL` | required | PostgreSQL address. Compose sets it. |
 | `WARDORI_ADDR` | `127.0.0.1:8686` | Address to listen on |
 | `WARDORI_PUBLIC_URL` | `http://localhost:8686` | Address people open. `https` turns on Secure cookies. |
-| `WARDORI_SECRET_KEY` | | 32 bytes in base64. Encrypts the SSO client secret and the tokens of Jira, GitLab, Redmine and the webhook for tickets; all need it. |
+| `WARDORI_SECRET_KEY` | | 32 bytes in base64. Encrypts the SSO client secret and the tokens of Jira, GitLab, Redmine and the webhook for tickets, and the API key for AI triage; all need it. |
 | `WARDORI_ALLOW_PRIVATE_SSO` | | `1`: the identity provider may have a private address |
 | `WARDORI_TRUSTED_PROXIES` | | Reverse proxies as CIDRs, separated by commas |
 | `WARDORI_GIT_TOKEN` | | Read-only token to clone private repositories |

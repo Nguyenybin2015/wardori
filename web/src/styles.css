@@ -499,7 +499,9 @@ section.card + form.card, form.card + section.card { margin-top: 16px; }
 .card .notice { margin: 0; }
 fieldset:disabled { opacity: 0.55; }
 .label { font-weight: 600; }
-.steps { list-style: decimal; padding-left: 20px; display: grid; gap: 6px; max-width: 68ch; }
+.steps, .look { padding-left: 20px; display: grid; gap: 6px; max-width: 68ch; }
+.steps { list-style: decimal; }
+.look { list-style: disc; overflow-wrap: anywhere; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 .warn { display: flex; align-items: flex-start; gap: 7px; color: var(--bad); }

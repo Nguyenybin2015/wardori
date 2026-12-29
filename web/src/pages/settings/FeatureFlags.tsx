@@ -62,6 +62,7 @@ const GROUPS: { title: string; flags: [Flag, string, string][] }[] = [
       ['trends', 'Trends and time to fix', 'The 30-day chart and the average time to fix on the overview.'],
       ['tickets', 'Tickets', 'Creates a ticket in Jira, GitHub, GitLab or Redmine, or sends it to a webhook, from an issue. Set them up under Settings, Tickets.'],
       ['automation', 'Automation rules', 'Rules that temporarily ignore matching issues or queue tickets for new ones, after a scan of the main branch. Known exploited issues and working keys are never ignored.'],
+      ['aiTriage', 'AI triage', 'Members can ask Claude whether an issue is likely a real problem. This sends its details and code to Anthropic, with your own API key. Set it up under Settings, AI triage.'],
       ['upgrades', 'Upgrades', 'Lists which dependency upgrades fix the most issues.'],
       ['staleProjects', 'Projects not scanned lately', 'Marks projects without a complete scan for a number of days, which you set below, and counts them on the overview.'],
       ['sla', 'Fix deadlines', 'Shows when each open issue must be fixed, and a filter for overdue issues.'],

@@ -155,6 +155,22 @@ async function handle(req, url, body) {
     f.ticket = { target: body.target, createdBy: user.email, createdAt: now() };
     return done(body.target === 'webhook' && !body.retry ? '' : `${site[body.target]}${f.id}`); // a webhook gives a link the second time
   }
+  if ((r = m(/^\/findings\/(\d+)\/suggestion$/)) && req.method === 'POST') {
+    const f = find(db.findings, r[1]);
+    if (!db.issueFor(user, f).canTriage) fail(403, 'your role does not allow this');
+    needFlag('aiTriage');
+    if (!db.canSuggest(user, f)) fail(409, 'an administrator has to set up AI triage first');
+    if (db.ai.usedToday >= db.ai.dailyLimit) fail(429, 'your organisation has asked AI as often as it may today; an administrator can raise the limit');
+    db.ai.usedToday++;
+    await new Promise((ok) => setTimeout(ok, 1200));
+    if (f.id % 5 === 4) fail(502, 'the AI gave no usable answer; ask again');
+    f.suggestion = {
+      verdict: ['likely_real', 'likely_not_a_problem', 'unclear'][f.id % 3], model: db.ai.model, createdBy: user.email, createdAt: now(), outdated: false,
+      reason: 'The code shown builds the call from a value that comes from the request, and nothing in these lines checks it. The rest of the function is not visible here.',
+      checks: ['Whether the caller validates the value before this line', 'Whether this route can be reached without signing in'],
+    };
+    return { json: f.suggestion };
+  }
   if ((r = m(/^\/findings\/(\d+)$/))) {
     const f = find(db.findings, r[1]);
     if (!db.visible(user).some((p) => p.id === f.projectId)) fail(404, 'not found');
@@ -168,7 +184,7 @@ async function handle(req, url, body) {
       f.history.unshift({ at: now(), actor: user.email, action: ignore ? 'ignored' : 'reopened', note: body.reason ?? '' });
       audit(ignore ? 'finding.ignore' : 'finding.reopen', `${f.ruleId} in ${f.projectName}`, body.reason);
     }
-    return { json: { ...db.issueFor(user, f), ticketTargets: db.ticketTargets(user, f) } };
+    return { json: { ...db.issueFor(user, f), ticketTargets: db.ticketTargets(user, f), suggestion: (db.features.aiTriage && f.suggestion) || null, canSuggest: db.canSuggest(user, f) } };
   }
   need('admin');
   const featureSettings = () => ({ ...db.features, slackConfigured: !process.env.MOCK_NO_SLACK });
@@ -280,6 +296,16 @@ async function handle(req, url, body) {
   if ((r = m(/^\/environments\/([\w-]+)$/)) && req.method === 'DELETE') {
     if ([...db.projects, ...db.grants, ...db.tokens].some((x) => x.environment === r[1])) fail(409, 'this environment is used by a project, a grant or an API token');
     db.environments.splice(db.environments.indexOf(r[1]), 1);
+    return { status: 204 };
+  }
+  if (is('GET', '/ai')) return { json: db.ai };
+  if (is('PUT', '/ai')) {
+    if (!body.key && !db.ai.keySet) fail(400, 'key is required');
+    if (body.key === 'wrong') fail(400, 'Anthropic refused the key');
+    return { json: Object.assign(db.ai, { configured: true, keySet: true, model: body.model, dailyLimit: body.dailyLimit }) };
+  }
+  if (is('DELETE', '/ai')) {
+    Object.assign(db.ai, { configured: false, keySet: false, model: 'claude-opus-5-6', dailyLimit: 50 });
     return { status: 204 };
   }
   if (is('GET', '/jira')) return { json: db.jira };

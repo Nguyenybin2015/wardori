@@ -248,8 +248,10 @@ func (s *server) getFinding(w http.ResponseWriter, r *http.Request, c *caller) e
 	}
 	out := struct {
 		issue
-		TicketTargets []string `json:"ticketTargets"`
-		History       []event  `json:"history"`
+		TicketTargets []string    `json:"ticketTargets"`
+		Suggestion    *suggestion `json:"suggestion"`
+		CanSuggest    bool        `json:"canSuggest"`
+		History       []event     `json:"history"`
 	}{History: []event{}}
 	ctx := r.Context()
 	err = s.db.readTx(ctx, func(tx pgx.Tx) error {
@@ -258,6 +260,9 @@ func (s *server) getFinding(w http.ResponseWriter, r *http.Request, c *caller) e
 			return err
 		}
 		if out.TicketTargets, err = s.ticketTargets(ctx, tx, c, &out.issue); err != nil {
+			return err
+		}
+		if out.Suggestion, out.CanSuggest, err = s.suggestionFor(ctx, tx, c, &out.issue); err != nil {
 			return err
 		}
 		rows, _ := tx.Query(ctx, "SELECT at, actor, action, note FROM finding_events WHERE finding_id = $1 ORDER BY id DESC LIMIT 200", id)

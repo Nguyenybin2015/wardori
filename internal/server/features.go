@@ -46,11 +46,12 @@ const (
 	flagUpgrades         flag = "upgrades"
 	flagWeeklyReport     flag = "weeklyReport"
 	flagAutomation       flag = "automation"
+	flagAITriage         flag = "aiTriage"
 )
 
 // flagDefaults has every flag, with its value until an administrator changes it.
 var flagDefaults = features{
-	flagSLA: false, flagSLASlack: false, flagTickets: false, flagScanHistory: false, flagCheckKeys: false, flagWeeklyReport: false, flagAutomation: false,
+	flagSLA: false, flagSLASlack: false, flagTickets: false, flagScanHistory: false, flagCheckKeys: false, flagWeeklyReport: false, flagAutomation: false, flagAITriage: false,
 	flagManualScan: true, flagScheduledScan: true, flagWebhookScan: true, flagReportUpload: true,
 	flagScanDependencies: true, flagScanCode: true, flagScanSecrets: true, flagScanConfig: true, flagScanLicenses: true,
 	flagIgnoreIssues: true, flagAIExport: true, flagPackages: true, flagTrends: true, flagSlackNew: true, flagRiskOwner: true, flagExport: true,

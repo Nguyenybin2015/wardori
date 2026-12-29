@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- AI triage: members can ask Claude whether an issue is likely a real problem, and get a reason and what to check first. It
+  is a suggestion only and changes nothing. It uses your own Anthropic API key, sends the details and the code of that one issue, never
+  leaked secrets, and has a daily limit. A feature flag, off at first; set it up under Settings, AI triage
 - Automation rules: administrators can add rules under Settings, Automation to temporarily ignore matching issues (1 to 365
   days, never permanent, never KEV or working leaked keys, once per issue) or queue tickets for newly opened or reopened issues
   on a project's main branch. Rules are a feature flag, off at first, and do not change `wardori scan` exit codes in CI

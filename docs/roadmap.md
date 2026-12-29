@@ -50,7 +50,8 @@ deliberately refuses to build:
   "Pro" tier.
 - **No opaque "AI magic score"**: every priority point (0–1000) must remain
   deterministic and explainable from CVSS, EPSS, CISA KEV, fixability, and
-  reachability.
+  reachability. AI triage, off at first, gives a second opinion on one issue
+  when a person asks, and changes no score.
 - **No silent fail-open mode**: a crashed scanner or missing binary will never
   be turned into a green `exit 0` check by default.
 - **No code-to-cloud / runtime platform bloat**: Wardori will not become a DAST
