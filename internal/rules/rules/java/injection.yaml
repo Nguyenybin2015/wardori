@@ -1,3 +1,4 @@
+# Write class names without their package: java_names.go adds the full names.
 # Data flow rules for servlets and Spring MVC. Numeric parameters are ignored
 # through taint_assume_safe_numbers.
 rules:
@@ -39,13 +40,13 @@ rules:
               - pattern: $R $M(..., @ModelAttribute $TYPE $ARG, ...) { ... }
               - pattern: $R $M(..., @QueryParam(...) $TYPE $ARG, ...) { ... }
               - pattern: $R $M(..., @PathParam(...) $TYPE $ARG, ...) { ... }
-          - metavariable-regex: {metavariable: $TYPE, regex: '^(?!(int|long|short|double|float|boolean|Integer|Long|Short|Double|Float|Boolean|BigDecimal|BigInteger|UUID|LocalDate|LocalDateTime|Instant)$)'}
+          - metavariable-regex: {metavariable: $TYPE, regex: '^(?!(java\.(lang|math|util|time)\.)?(int|long|short|double|float|boolean|Integer|Long|Short|Double|Float|Boolean|BigDecimal|BigInteger|UUID|LocalDate|LocalDateTime|Instant)$)'}
           - focus-metavariable: $ARG
     pattern-sanitizers:
       - &numeric
         patterns:
           - pattern: $TYPE.$FN(...)
-          - metavariable-regex: {metavariable: $TYPE, regex: '^(Integer|Long|Double|Float|Short|Boolean|UUID)$'}
+          - metavariable-regex: {metavariable: $TYPE, regex: '^(java\.(lang|util)\.)?(Integer|Long|Double|Float|Short|Boolean|UUID)$'}
           - metavariable-regex: {metavariable: $FN, regex: '^(parse\w*|valueOf|fromString)$'}
       - &allow-list-guard
         patterns:

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"gopkg.in/yaml.v3"
@@ -33,6 +34,11 @@ func Materialize(dir string) (path string, err error) {
 		data, err := files.ReadFile(name)
 		if err != nil {
 			return err
+		}
+		if strings.HasPrefix(name, "rules/java/") {
+			if data, err = addJavaPackages(data); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
 		}
 		return os.WriteFile(target, data, 0o644)
 	})
