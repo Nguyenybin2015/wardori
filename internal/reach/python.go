@@ -114,6 +114,9 @@ func pythonNames(pkg string) []string {
 	return []string{strings.ReplaceAll(name, "-", "_")}
 }
 
+// pythonFile has the names that a file uses, and its imports with their places.
+type pythonFile struct{ uses, imports []model.Use }
+
 // analyzePython only ever upgrades to "imported": distribution and module names
 // are unrelated in Python, so a missing import proves nothing.
 func analyzePython(ctx context.Context, t *tree, dirs map[string]bool, fs []*model.Finding) {
@@ -135,17 +138,55 @@ func analyzePython(ctx context.Context, t *tree, dirs map[string]bool, fs []*mod
 			imports[name] = pythonImports(string(src))
 		}
 	}
+	perFile := map[string]pythonFile{}
+	places := func(file string) pythonFile {
+		p, done := perFile[file]
+		if !done {
+			p.uses, p.imports = pythonUses(file, string(t.read(file)))
+			perFile[file] = p
+		}
+		return p
+	}
+	used := map[useKey][]model.Use{}
 	for _, f := range fs {
-		scope := scopeOf(f)
-		for _, module := range pythonNames(f.Package.Name) {
-			if top, _, _ := strings.Cut(module, "."); local[top] {
-				continue // ambiguous: may be the repo's own module
-			}
-			for file, names := range imports {
-				if names[module] && uses(dirs, scope, file) {
-					f.Reachability = model.ReachImported
+		k := useKey{scopeOf(f), f.Package.Name}
+		if _, done := used[k]; !done {
+			used[k] = nil
+			var all []model.Use
+			for _, module := range pythonNames(f.Package.Name) {
+				if top, _, _ := strings.Cut(module, "."); local[top] {
+					continue // ambiguous: may be the repo's own module
+				}
+				for file, names := range imports {
+					if ctx.Err() != nil {
+						return
+					}
+					if !names[module] || !uses(dirs, k.scope, file) {
+						continue
+					}
+					p := places(file)
+					for _, u := range p.uses {
+						if inModule(u.Name, module) {
+							all = append(all, u)
+						}
+					}
+					line := 0
+					for _, u := range p.imports {
+						if inModule(u.Name, module) {
+							line = u.Line
+							break
+						}
+					}
+					all = append(all, model.Use{File: file, Line: line})
 				}
 			}
+			if all != nil {
+				used[k] = firstUses(all)
+			}
+		}
+		if used[k] != nil {
+			f.Reachability = model.ReachImported
+			setUses(f, used[k], false)
 		}
 	}
 }

@@ -31,6 +31,8 @@ type jsFile struct {
 	name    string
 	imports map[string]bool
 	dynamic bool // loads a module whose name is computed
+	uses    map[string][]model.Use
+	loads   []jsLoad
 }
 
 func set(words string) map[string]bool {
@@ -61,8 +63,8 @@ func analyzeJS(ctx context.Context, t *tree, dirs map[string]bool, fs []*model.F
 			}
 		}
 	}
-	type key struct{ scope, name string }
-	absent := map[key]bool{}
+	absent := map[useKey]bool{}
+	used := map[useKey][]model.Use{}
 	for _, f := range fs {
 		name, scope := f.Package.Name, scopeOf(f)
 		if nodeBuiltins[name] {
@@ -70,12 +72,23 @@ func analyzeJS(ctx context.Context, t *tree, dirs map[string]bool, fs []*model.F
 		}
 		if importedJS(files, dirs, scope, name) {
 			f.Reachability = model.ReachImported
+			k := useKey{scope, name}
+			if _, done := used[k]; !done {
+				var all []model.Use
+				for _, file := range files {
+					if !isMinified(file.name) && uses(dirs, scope, file.name) {
+						all = append(all, file.uses[name]...)
+					}
+				}
+				used[k] = firstUses(all)
+			}
+			setUses(f, used[k], true)
 			continue
 		}
 		if !f.Package.Direct || f.Package.File == "" {
 			continue
 		}
-		k := key{scope, name}
+		k := useKey{scope, name}
 		if _, done := absent[k]; !done {
 			absent[k] = absentJS(ctx, t, files, scope, name)
 		}
@@ -227,20 +240,23 @@ func hasDependent(lockfile string, data []byte, name string) bool {
 }
 
 func parseJS(name, src string) jsFile {
-	f := jsFile{name: name, imports: map[string]bool{}}
+	f, code := jsFile{name: name, imports: map[string]bool{}}, src
 	if hasExt(name, ".vue", ".svelte", ".astro") {
-		var b strings.Builder
+		only := blankLines(src)                            // only scripts stay, in their place
 		if rest, ok := strings.CutPrefix(src, "---"); ok { // Astro front matter
 			front, _, _ := strings.Cut(rest, "\n---")
-			b.WriteString(front + "\n")
+			copy(only[len("---"):], front)
 		}
-		for _, m := range scriptTag.FindAllStringSubmatch(src, -1) {
-			b.WriteString(m[1] + "\n")
+		for _, m := range scriptTag.FindAllStringSubmatchIndex(src, -1) {
+			copy(only[m[2]:], src[m[2]:m[3]])
+			only[m[3]] = '\n' // ends a comment
 		}
 		f.dynamic = scriptSrc.MatchString(src) // the address may lead anywhere
-		src = b.String()
+		code = string(only)
 	}
-	f.scan(lexJS(src))
+	toks := lexJS(code)
+	f.scan(toks)
+	f.uses = jsUses(name, src, toks, f.loads)
 	return f
 }
 
@@ -256,6 +272,7 @@ func (f *jsFile) scan(toks []jsToken) {
 		for spec := range strings.SplitSeq(at(i).text, "!") { // webpack inline loaders
 			if name := npmName(spec); name != "" {
 				f.imports[name] = true
+				f.loads = append(f.loads, jsLoad{at(i).pos, name})
 			}
 		}
 	}
@@ -325,6 +342,17 @@ func (f *jsFile) scan(toks []jsToken) {
 			f.dynamic = true
 		}
 	}
+}
+
+// blankLines keeps the length and the line breaks of s, and nothing else.
+func blankLines(s string) []byte {
+	b := []byte(s)
+	for i := range b {
+		if b[i] != '\n' {
+			b[i] = ' '
+		}
+	}
+	return b
 }
 
 // npmName returns the package part of a module specifier, or "".

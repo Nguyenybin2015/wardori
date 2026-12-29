@@ -16,7 +16,7 @@ You can connect Wardori in three complementary ways:
 | `wardori_scan` | Scan a directory (supports `only`, `offline`, `untrusted`, `deep`, `limit`) and return findings ranked 0–1000 plus scanner completeness warnings. |
 | `wardori_diff` | Compare a baseline JSON report against a head JSON report or live directory scan so the agent fixes only newly introduced PR findings. |
 | `wardori_container_scan` | Scan a container image directly and return 0–1000 ranked findings with fix versions (rejects flag-like image refs starting with `-`). |
-| `wardori_explain` | Inspect a specific finding by `rule_id` or `fingerprint` (CVSS, EPSS, CISA KEV, reachability, aliases, remediation). |
+| `wardori_explain` | Inspect a specific finding by `rule_id` or `fingerprint` (CVSS, EPSS, CISA KEV, reachability, what your code uses of the package, aliases, remediation). |
 | `wardori_fix_plan` | Compute a read-only dependency upgrade plan (automatic and manual upgrades) without modifying files; fails closed to `Manual` when a package CLI is missing. |
 | `wardori_verify` | Fast fail-closed verification of git-changed files since the branch left the default branch (or `base`), committed or not, with optional `baseline` report diffing (`directory`, `base`, `baseline`, `only`, `offline`, `untrusted`, `limit`), returning token-minimal findings and setting `incomplete: true` if any scanner fails, a lockfile is missing or Maven repositories refuse to answer. |
 | `wardori_tools_status` | Report which pinned, SHA-256-verified scanners are installed locally. |

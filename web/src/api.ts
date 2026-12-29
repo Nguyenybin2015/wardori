@@ -169,6 +169,8 @@ export interface Issue {
   location: { file: string; startLine?: number; endLine?: number; snippet?: string; resource?: string; commit?: string };
   sources: string[] | null;
   reachability?: Reach;
+  /** What the code uses of an imported package; without a name it is an import. */
+  uses?: { name?: string; file: string; line: number; inAdvisory?: boolean }[];
   /** What the issuer of a leaked key said. */
   keyCheck?: { status: 'active' | 'refused'; host: string; at: string };
   score: number;

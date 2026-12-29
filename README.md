@@ -130,7 +130,7 @@ environment. See [Sign-in and access](docs/sign-in.md).
 ## Limits
 
 - Automatic fixes cover `package-lock.json` (npm), `pnpm-lock.yaml` (pnpm), `yarn.lock` (Classic v1 & Berry v2+), Go modules, pinned `requirements.txt`, `pyproject.toml`, `poetry.lock` (Poetry), and `uv.lock` (uv). Bun lockfiles (`bun.lock`/`bun.lockb`) and other ecosystems get a `Manual` recommendation only. Missing ecosystem CLIs fail closed to `Manual`.
-- Reachability: call graph for Go only (`--deep` via `govulncheck`); import-level analysis for JS/TS and Python; other languages report `unknown`.
+- Reachability: call graph for Go only (`--deep` via `govulncheck`); import-level analysis for JS/TS and Python, with a list of the names your code uses of the package (no advisory database says which npm or PyPI function is vulnerable); other languages report `unknown`.
 - Code analysis follows data across files for ES modules and Python imports, but not through CommonJS `require` with destructuring.
 - Dependencies without a lockfile or exact version are not checked, only reported as `WARNING` (or exit `2` with `--strict`).
 - When a Maven repository refuses requests, versions set by a parent POM may be missing. This is a `WARNING` too, and `wardori verify` exits with `2`.

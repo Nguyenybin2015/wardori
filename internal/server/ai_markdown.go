@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Nguyenybin2015/wardori/internal/keycheck"
+	"github.com/Nguyenybin2015/wardori/internal/model"
 )
 
 const (
@@ -163,6 +164,9 @@ func formatAIIssue(n int, i issue) string {
 	}
 	if i.Reachability != "" {
 		fmt.Fprintf(&b, "- Reachability: %s\n", aiMarkdownText(string(i.Reachability), 40))
+	}
+	if len(i.Uses) > 0 {
+		fmt.Fprintf(&b, "- Used in code: %s\n", model.UsesText(i.Uses, func(s string) string { return aiMarkdownText(s, 300) }))
 	}
 	for _, ref := range i.References[:min(len(i.References), aiMarkdownMaxRefs)] {
 		fmt.Fprintf(&b, "- Reference: %s\n", aiMarkdownText(ref, 300))

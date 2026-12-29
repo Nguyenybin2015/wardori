@@ -3,6 +3,8 @@ package model
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -94,6 +96,7 @@ type Finding struct {
 	Location     Location     `json:"location"`
 	Sources      []string     `json:"sources"` // scanners that reported it
 	Reachability Reachability `json:"reachability,omitempty"`
+	Uses         []Use        `json:"uses,omitempty"`     // what the code uses of an imported package, at most 10
 	Score        int          `json:"score"`              // priority 0..1000
 	Test         bool         `json:"test,omitempty"`     // code or infrastructure finding that is in test code, or needs it
 	KeyCheck     *KeyCheck    `json:"keyCheck,omitempty"` // of a secret, when somebody asked for it
@@ -103,6 +106,33 @@ type Finding struct {
 	Related      []string     `json:"-"` // CVEs that an advisory calls related, but not the same flaw
 	SecretTag    string       `json:"-"` // tells secrets in the same place apart; part of the fingerprint
 	SecretSum    [32]byte     `json:"-"` // hash of the whole secret, to compare secrets within one scan; never written anywhere
+}
+
+// Use is a place in first-party code that uses a package.
+type Use struct {
+	Name       string `json:"name,omitempty"` // as the package calls it; empty for an import
+	File       string `json:"file"`
+	Line       int    `json:"line"`
+	InAdvisory bool   `json:"inAdvisory,omitempty"` // the advisory mentions the name, which proves nothing
+}
+
+// UsesText lists uses in one line. text makes names and paths safe for the output.
+func UsesText(uses []Use, text func(string) string) string {
+	parts := make([]string, 0, len(uses))
+	for _, u := range uses {
+		name, place := "imported", text(u.File)
+		if u.Name != "" {
+			name = text(u.Name)
+		}
+		if u.Line > 0 {
+			place += ":" + strconv.Itoa(u.Line)
+		}
+		if u.InAdvisory {
+			place += ", named in the advisory"
+		}
+		parts = append(parts, name+" ("+place+")")
+	}
+	return strings.Join(parts, ", ")
 }
 
 // KeyCheck is what the issuer of a leaked key said about it.

@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- Used in your code: for a vulnerable npm or PyPI package that your code imports, the issue lists which of its functions and
+  classes the code uses, in which file and line, and which of those the advisory mentions. "Copy for AI", `--format agent` and
+  `wardori_explain` have it too. It changes no score and no gate, because public advisories do not say in a reliable way
+  which function is vulnerable
 - Weekly report: a Slack message with the number of open, new and fixed issues, once a week at a time you choose. It has
   numbers and a link only. An administrator turns it on under Settings, Feature flags; it starts off
 - Download report: the overview saves a summary of the last 7, 30 or 90 days as an HTML file, with numbers for each
