@@ -123,6 +123,7 @@ func (j *job) parseHistory(leaks []gitleak, prefix string) {
 		f.Remediation = "Revoke or rotate the credential. Then ignore this issue: the secret stays in the history, but is worthless. Rewriting the history does not help on its own, because copies of the repository keep it."
 		f.Location.Commit = l.Commit
 		j.findings = append(j.findings, f)
+		j.keepSecret(l.Secret)
 	}
 }
 

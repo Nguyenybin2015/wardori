@@ -42,6 +42,7 @@ const GROUPS: { title: string; flags: [Flag, string, string][] }[] = [
       ['scanCode', 'Code', 'Dangerous code, such as SQL injection.'],
       ['scanSecrets', 'Secrets', 'Passwords and keys in the repository. While this is off, they are still hidden in code excerpts.'],
       ['scanSecretHistory', 'Secrets in git history', 'Also looks for secrets that were removed from the code but are still in earlier commits. Needs “Secrets” to be on. Scans take longer, because the whole history is downloaded.'],
+      ['checkKeys', 'Check leaked keys', 'Asks GitHub, GitLab, Slack, Stripe and other services whether the keys that a scan finds still work. This sends each key to the service that issued it, and can show up in its log. Needs “Secrets” to be on.'],
       ['scanConfig', 'Infrastructure', 'Insecure settings in Terraform, Kubernetes, Docker and similar files.'],
       ['scanLicenses', 'Licences', 'Packages with a licence that your policy does not allow.'],
     ],

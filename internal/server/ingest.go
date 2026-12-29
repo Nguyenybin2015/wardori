@@ -461,6 +461,13 @@ func loadKnown(ctx context.Context, tx pgx.Tx, projectID int64) (map[string]know
 	return old, err
 }
 
+// keepKeyCheck is an SQL condition: the key worked lately, and this report does
+// not say anything about it, because it was not checked or gave no answer.
+const keepKeyCheck = `(findings.kind = 'secret' AND findings.data->'keyCheck'->>'status' = 'active' AND NOT excluded.data ? 'keyCheck'
+	AND (findings.data->'keyCheck'->>'at')::timestamptz BETWEEN now() - interval '30 days' AND now() + interval '1 day')`
+
+const keptScore = "least(1000, excluded.score + 300)" // as the engine does
+
 func queueUpsert(b *pgx.Batch, org, projectID int64, f *model.Finding, n known) {
 	words := append([]string{f.Title, f.RuleID, f.Location.File}, f.Aliases...)
 	fixable := false
@@ -472,8 +479,9 @@ func queueUpsert(b *pgx.Batch, org, projectID int64, f *model.Finding, n known) 
 			search, data, status, ignored_by, ignore_reason, ignore_until, closed_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, CASE WHEN $13 = 'open' THEN NULL ELSE now() END)
 		ON CONFLICT (project_id, fingerprint) DO UPDATE SET
-			kind = excluded.kind, severity = excluded.severity, severity_rank = excluded.severity_rank, score = excluded.score,
-			reachability = excluded.reachability, kev = excluded.kev, fixable = excluded.fixable, search = excluded.search, data = excluded.data,
+			kind = excluded.kind, severity = excluded.severity, severity_rank = excluded.severity_rank, score = CASE WHEN `+keepKeyCheck+` THEN `+keptScore+` ELSE excluded.score END,
+			reachability = excluded.reachability, kev = excluded.kev, fixable = excluded.fixable, search = excluded.search, 
+			data = CASE WHEN `+keepKeyCheck+` THEN excluded.data || jsonb_build_object('keyCheck', findings.data->'keyCheck', 'score', `+keptScore+`) ELSE excluded.data END,
 			status = excluded.status, ignored_by = excluded.ignored_by,
 			ignore_owner = CASE WHEN excluded.ignored_by = 'user' THEN findings.ignore_owner END, ignore_reason = excluded.ignore_reason, ignore_until = excluded.ignore_until,
 			last_seen = now(), fixed_at = NULL,

@@ -72,7 +72,7 @@ users whose organisation role is admin (emergency access).
     GET    /api/tokens -> adds project|null, environment|null, expiresAt|null     POST {name,project,environment,expiresInDays|null}
 
     GET    /api/features -> every flag as true or false, and slackConfigured     PATCH with the flags to change -> same as GET
-                     flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanSecretHistory, scanConfig,
+                     flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanSecretHistory, checkKeys, scanConfig,
                      scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew, riskOwner, export, tickets,
                      staleProjects, upgrades
                      409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on

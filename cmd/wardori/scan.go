@@ -26,7 +26,7 @@ type scanFlags struct {
 	project, branch, config, env string
 	policyRef                    string
 	offline, deep, partial, push bool
-	strict, untrusted            bool
+	strict, untrusted, checkKeys bool
 	verbose, noColor, noFail     bool
 	jobs, limit                  int
 }
@@ -76,6 +76,7 @@ func scanCmd() *cobra.Command {
 	c.Flags().StringSliceVar(&f.exclude, "exclude", nil, "glob to skip, relative to the directory (repeatable)")
 	c.Flags().StringVar(&f.policyRef, "policy-ref", "", "read .wardori.yml from this git commit or branch, so that a change cannot relax its own check")
 	c.Flags().BoolVar(&f.untrusted, "untrusted", false, "never contact hosts named by the scanned code (Maven repositories)")
+	c.Flags().BoolVar(&f.checkKeys, "check-keys", false, "ask GitHub, GitLab, Slack, Stripe and others whether the keys found still work; sends each key to the service that issued it")
 	c.MarkFlagsMutuallyExclusive("policy-dir", "policy-ref")
 	c.Flags().BoolVar(&f.deep, "deep", false, "call-graph reachability for Go (needs govulncheck)")
 	return c
@@ -210,6 +211,7 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 	}
 	cfg.Exclude = append(cfg.Exclude, f.exclude...)
 	cfg.Offline, cfg.Jobs, cfg.DeepReach = f.offline, f.jobs, f.deep
+	cfg.CheckKeys = f.checkKeys
 	describe(ctx, &cfg, f)
 
 	// Fail before a long scan, not after it.

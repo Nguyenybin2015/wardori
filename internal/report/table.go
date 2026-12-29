@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/Nguyenybin2015/wardori/internal/keycheck"
 	"github.com/Nguyenybin2015/wardori/internal/model"
 )
 
@@ -141,6 +142,12 @@ func writeTableFinding(line func(string, ...any), p painter, f *model.Finding, v
 			reach = p.paint("1;33", reach)
 		}
 		facts = append(facts, reach)
+	}
+	if k := keyText(f.KeyCheck); k != "" {
+		if f.KeyCheck.Status == keycheck.Active {
+			k = p.paint("1;31", k)
+		}
+		facts = append(facts, k)
 	}
 	if f.Package != nil && f.Package.Dev {
 		facts = append(facts, "dev dependency")

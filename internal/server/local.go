@@ -230,6 +230,7 @@ func newLocalHandler(r *model.Report, log *slog.Logger) http.Handler {
 	for f := range flagDefaults {
 		flags[f] = f == flagAIExport || f == flagPackages || f == flagTrends // the rest needs PostgreSQL
 	}
+	flags[flagCheckKeys] = slices.ContainsFunc(ls.issues, func(i issue) bool { return i.KeyCheck != nil })
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, _ *http.Request) {
 		_ = writeJSON(w, http.StatusOK, profile{
 			user:     user{ID: 1, Email: "local@wardori", Role: "viewer", Org: "local"},
@@ -396,6 +397,7 @@ func (ls *localState) handleListFindings(w http.ResponseWriter, r *http.Request)
 	sevs := q.list("severity", severities)
 	kds := q.list("kind", kinds)
 	rchs := q.list("reach", reaches)
+	key := q.keyStatus()
 	kevOnly := q.flag("kev")
 	fixOnly := q.flag("fixable")
 	overdue, expiring := q.flag("overdue"), q.expiring()
@@ -428,6 +430,9 @@ func (ls *localState) handleListFindings(w http.ResponseWriter, r *http.Request)
 				continue
 			}
 			if len(rchs) > 0 && !slices.Contains(rchs, string(it.Reachability)) {
+				continue
+			}
+			if key != "" && (it.KeyCheck == nil || it.KeyCheck.Status != key) {
 				continue
 			}
 			if kevOnly && !it.KEV {

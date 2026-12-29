@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Nguyenybin2015/wardori/internal/keycheck"
 	"github.com/Nguyenybin2015/wardori/internal/model"
 )
 
@@ -96,6 +97,15 @@ func (c *caller) scanIssue(row pgx.CollectableRow) (i issue, err error) {
 	return i, err
 }
 
+// keyStatus reads the filter for what the check of a leaked key found.
+func (q *query) keyStatus() string {
+	v := q.Get("key")
+	if v != "" && v != keycheck.Active && v != keycheck.Refused {
+		q.reject("key")
+	}
+	return v
+}
+
 // likePattern matches lower-case text that contains s literally.
 func likePattern(s string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(strings.TrimSpace(s))) + "%"
@@ -136,6 +146,9 @@ func (c *caller) findings(q *query, a *args) (where, order string, needs []flag)
 	}
 	if v := q.list("reach", reaches); v != nil {
 		and("f.reachability = ANY(%s)", v)
+	}
+	if v := q.keyStatus(); v != "" {
+		and("f.kind = 'secret' AND f.data->'keyCheck'->>'status' = %s", v)
 	}
 	if q.flag("kev") {
 		where += " AND f.kev"

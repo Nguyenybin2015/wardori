@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Nguyenybin2015/wardori/internal/keycheck"
 	"github.com/Nguyenybin2015/wardori/internal/model"
 )
 
@@ -260,6 +261,12 @@ func (c *reportCheck) validPackage(p *model.Package) bool {
 		len(p.FixedVersion) <= 500 && len(p.File) <= 4096
 }
 
+func validKeyCheck(f *model.Finding) bool {
+	k := f.KeyCheck
+	return f.Kind == model.KindSecret && (k.Status == keycheck.Active || k.Status == keycheck.Refused) &&
+		len(k.Host) <= 100 && hostPattern.MatchString(k.Host)
+}
+
 // finding returns false for a repeated fingerprint.
 func (c *reportCheck) finding(i int, f *model.Finding) (bool, error) {
 	if f.Reachability == "" {
@@ -278,6 +285,8 @@ func (c *reportCheck) finding(i int, f *model.Finding) (bool, error) {
 		return false, badReport("finding %d has a cvss, epss or score out of range", i)
 	case f.RuleID == "" || len(f.RuleID) > 500 || len(f.Location.File) > 4096 || len(f.Location.Resource) > 2000:
 		return false, badReport("finding %d has a missing or oversized ruleId or location", i)
+	case f.KeyCheck != nil && !validKeyCheck(f):
+		return false, badReport("finding %d has an invalid keyCheck", i)
 	case f.Package != nil && !c.validPackage(f.Package):
 		return false, badReport("finding %d has an invalid package", i)
 	}

@@ -64,6 +64,8 @@ export function IssueList({ projectId }: { projectId?: string }) {
   const project = projectId ?? search.get('project') ?? '';
   const q = search.get('q') ?? '';
   const kev = search.get('kev') === '1';
+  const keys = search.get('key') === 'active';
+  const checksKeys = useFlag('checkKeys') || keys;
   const fixable = search.get('fixable') === '1';
   const deadlines = useFlag('sla') && status === 'open';
   const overdue = deadlines && search.get('overdue') === '1';
@@ -79,11 +81,11 @@ export function IssueList({ projectId }: { projectId?: string }) {
   const toggle = (k: string, current: string[], v: string) => set({ [k]: (current.includes(v) ? current.filter((x) => x !== v) : [...current, v]).join(',') });
 
   const query = new URLSearchParams({ status, sort });
-  for (const [k, v] of Object.entries({ project, environment, severity: severity.join(), kind: kind.join(), reach, q, kev: kev ? '1' : '', fixable: fixable ? '1' : '', overdue: overdue ? '1' : '', expiring })) if (v) query.set(k, v);
+  for (const [k, v] of Object.entries({ project, environment, severity: severity.join(), kind: kind.join(), reach, q, kev: kev ? '1' : '', key: keys ? 'active' : '', fixable: fixable ? '1' : '', overdue: overdue ? '1' : '', expiring })) if (v) query.set(k, v);
   const data = useApi<Page<Issue>>(`/findings?${query}&limit=${LIMIT}&offset=${(page - 1) * LIMIT}`);
 
   const [showMore, setShowMore] = useState(false);
-  const active = severity.length + kind.length + Number(kev) + Number(fixable) + Number(overdue) + Number(Boolean(expiring)) + Number(Boolean(reach));
+  const active = severity.length + kind.length + Number(kev) + Number(keys) + Number(fixable) + Number(overdue) + Number(Boolean(expiring)) + Number(Boolean(reach));
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
   useEffect(() => {
@@ -91,7 +93,7 @@ export function IssueList({ projectId }: { projectId?: string }) {
     const t = setTimeout(() => set({ q: text.trim() }, true), 300);
     return () => clearTimeout(t);
   });
-  const filtered = severity.length + kind.length > 0 || Boolean(reach || q || kev || fixable || overdue || expiring || (!projectId && project));
+  const filtered = severity.length + kind.length > 0 || Boolean(reach || q || kev || keys || fixable || overdue || expiring || (!projectId && project));
   const clear = () => {
     setText('');
     navigate(withEnv(path + (status === 'open' ? '' : `?status=${status}`), environment), { keepScroll: true });
@@ -189,6 +191,11 @@ export function IssueList({ projectId }: { projectId?: string }) {
           <button className="chip" aria-pressed={kev} onClick={() => set({ kev: kev ? '' : '1' })}>
             Known exploited
           </button>
+          {checksKeys && (
+            <button className="chip" aria-pressed={keys} onClick={() => set({ key: keys ? '' : 'active' })}>
+              Keys that still work
+            </button>
+          )}
           <button className="chip" aria-pressed={fixable} onClick={() => set({ fixable: fixable ? '' : '1' })}>
             Fix available
           </button>
@@ -314,6 +321,7 @@ function IssueRow({ i, project, deadline, owner }: { i: Issue; project: boolean;
       </td>
       <td className="signals">
         {i.kev && <span className="tag kev">Known exploited</span>}
+        {i.keyCheck?.status === 'active' && <span className="tag kev">Key still works</span>}
         {reach && (
           <span className="tag" title={reach.help}>
             {reach.label}

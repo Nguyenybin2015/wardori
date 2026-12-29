@@ -5,9 +5,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Nguyenybin2015/wardori/internal/keycheck"
 )
 
 const (
@@ -151,6 +154,13 @@ func formatAIIssue(n int, i issue) string {
 	if i.KEV {
 		b.WriteString("- Known exploited: yes\n")
 	}
+	if k := i.KeyCheck; k != nil {
+		answer := "still works"
+		if k.Status != keycheck.Active {
+			answer = "refused"
+		}
+		fmt.Fprintf(&b, "- Key check: %s, asked %s on %s\n", answer, aiMarkdownText(k.Host, 100), k.At.Format(time.DateOnly))
+	}
 	if i.Reachability != "" {
 		fmt.Fprintf(&b, "- Reachability: %s\n", aiMarkdownText(string(i.Reachability), 40))
 	}
@@ -162,9 +172,13 @@ func formatAIIssue(n int, i issue) string {
 }
 
 func (s *server) aiMarkdown(w http.ResponseWriter, r *http.Request, c *caller) error {
-	q := r.URL.Query()
+	q := newQuery(r)
 	project := q.Get("project")
 	environment := q.Get("environment")
+	key := q.keyStatus()
+	if q.err != nil {
+		return q.err
+	}
 
 	var projectID int64
 	if project != "" {
@@ -193,6 +207,9 @@ func (s *server) aiMarkdown(w http.ResponseWriter, r *http.Request, c *caller) e
 		where += " AND " + effectiveOpenF
 		if projectID > 0 {
 			where += " AND f.project_id = " + a.add(projectID)
+		}
+		if key != "" {
+			where += " AND f.kind = 'secret' AND f.data->'keyCheck'->>'status' = " + a.add(key)
 		}
 		if err := tx.QueryRow(r.Context(), "SELECT count(*) FROM findings f "+where, a...).Scan(&total); err != nil {
 			return err

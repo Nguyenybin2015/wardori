@@ -276,6 +276,9 @@ func newSARIFResult(r *model.Report, id string, index int, f *model.Finding) sar
 	if f.Reachability != "" {
 		res.Properties["reachability"] = f.Reachability
 	}
+	if f.KeyCheck != nil {
+		res.Properties["keyCheck"] = f.KeyCheck.Status
+	}
 	if f.EPSS > 0 {
 		res.Properties["epss"] = f.EPSS
 	}

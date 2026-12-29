@@ -76,6 +76,7 @@ const R = [
   [4, 'code', 'medium', 'wardori.go.tls-insecure-skip-verify', 'TLS certificate checks are turned off', 'internal/upstream/client.go', 52, '\ttr := &http.Transport{\n\t\tTLSClientConfig: &tls.Config{InsecureSkipVerify: true},\n\t}', 'Add the internal CA to RootCAs and remove InsecureSkipVerify.', '', ['CWE-295']],
   [3, 'code', 'medium', 'wardori.java.weak-hash', 'MD5 used to hash a password', 'src/main/java/com/acme/billing/Users.java', 140, 'MessageDigest md = MessageDigest.getInstance("MD5");\nbyte[] digest = md.digest(password.getBytes(UTF_8));', 'Use a password hash such as Argon2id or bcrypt.', '', ['CWE-328']],
   [2, 'secret', 'critical', 'aws-access-token', 'AWS access key committed to the repository', 'scripts/backup.sh', 4, 'export AWS_ACCESS_KEY_ID=AKIA****************', 'Revoke the key in AWS first. Then remove it from the file and load it from the environment. Rewriting history does not make a leaked key safe.', '', ['CWE-798']],
+  [2, 'secret', 'high', 'github-pat', 'Hard-coded secret: github pat', 'scripts/release.sh', 9, 'export GITHUB_TOKEN=REDACTED', 'Revoke or rotate the credential, then load it from the environment or a secret manager.', '', ['CWE-798']],
   [3, 'secret', 'high', 'private-key', 'Private key committed to the repository', 'config/keys/partner.pem', 1, '-----BEGIN RSA PRIVATE KEY-----\n[redacted]', 'Replace the key pair with the partner, then remove the file.', '', ['CWE-321']],
   [6, 'iac', 'critical', 'AWS-0107', 'Security group allows SSH from the whole internet', 'modules/bastion/main.tf', 23, '  ingress {\n    from_port   = 22\n    to_port     = 22\n    protocol    = "tcp"\n    cidr_blocks = ["0.0.0.0/0"]\n  }', 'Set cidr_blocks to the office or VPN range.', 'aws_security_group.bastion', []],
   [6, 'iac', 'high', 'AVD-KSV-0017', 'Container runs in privileged mode', 'k8s/agents/daemonset.yaml', 41, '          securityContext:\n            privileged: true', 'Set privileged to false and add only the capabilities the agent needs.', 'DaemonSet/node-agent', []],
@@ -96,7 +97,7 @@ const RESIDUAL = [
 
 const score = (f) => {
   let s = f.cvss ? f.cvss * 70 : { critical: 680, high: 540, medium: 350, low: 150 }[f.severity];
-  s += (f.kev ? 150 : 0) + 150 * (f.epss ?? 0) + (f.package?.fixedVersion ? 50 : 0) + (f.reachability === 'called' ? 100 : f.reachability === 'imported' ? 40 : 0);
+  s += (f.kev ? 150 : 0) + 150 * (f.epss ?? 0) + (f.package?.fixedVersion ? 50 : 0) + (f.reachability === 'called' ? 100 : f.reachability === 'imported' ? 40 : 0) + (f.keyCheck?.status === 'active' ? 300 : 0);
   s *= f.reachability === 'not_called' ? 0.5 : f.reachability === 'not_imported' ? 0.7 : 1;
   return Math.round(Math.min(1000, s * (f.package?.dev ? 0.6 : 1)));
 };
@@ -113,7 +114,7 @@ function push(f, seen) {
 for (const [projectId, ruleId, title, name, version, fixedVersion, ecosystem, cvss, epss, kev, reachability, direct, parents, file, x] of V)
   push({ projectId, kind: ecosystem === 'deb' ? 'container' : 'sca', ruleId, aliases: x.aliases, title, description: x.description ?? `${title}. Versions of ${name} before ${fixedVersion} are affected.`, severity: sevOf(cvss), cvss, epss, kev: !!kev, cwe: x.cwe, references: [...nvd(ruleId), ...(x.refs ?? [])], package: { name, version, ecosystem, fixedVersion, direct: !!direct, dev: !!x.dev, path: [...parents, `${name}@${version}`], file }, location: { file }, sources: ecosystem === 'deb' ? ['trivy'] : ['osv-scanner', 'trivy'], reachability }, 2 + rnd() * 26);
 for (const [projectId, kind, severity, ruleId, title, file, line, snippet, remediation, resource, cwe] of R)
-  push({ projectId, kind, ruleId, title, severity, cwe, remediation, references: [], location: { file, startLine: line, endLine: line + snippet.split('\n').length - 1, snippet, resource }, sources: [{ code: 'opengrep', secret: 'gitleaks', iac: 'trivy' }[kind]], reachability: 'unknown' }, 1 + rnd() * 40);
+  push({ projectId, kind, ruleId, title, severity, cwe, remediation, references: [], location: { file, startLine: line, endLine: line + snippet.split('\n').length - 1, snippet, resource }, sources: [{ code: 'opengrep', secret: 'gitleaks', iac: 'trivy' }[kind]], reachability: 'unknown', keyCheck: /^(github|slack|stripe)/.test(ruleId) ? { status: findings.some((f) => f.keyCheck) ? 'refused' : 'active', host: 'api.github.com', at: ago(0.2) } : undefined }, 1 + rnd() * 40);
 push({ projectId: 7, kind: 'license', ruleId: 'license/AGPL-3.0-only', title: 'AGPL-3.0-only licence is denied by policy', severity: 'medium', references: [], package: { name: 'mermaid-server', version: '0.4.2', ecosystem: 'npm', direct: true, dev: false, licenses: ['AGPL-3.0-only'], path: ['mermaid-server@0.4.2'], file: 'package-lock.json' }, location: { file: 'package-lock.json' }, sources: ['policy'], reachability: 'unknown' }, 9);
 for (let k = 0; k < 118; k++) {
   const [title, name, version, ecosystem] = pick(RESIDUAL);
@@ -159,7 +160,7 @@ export function access(user, name, env) {
 export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
-  scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, staleProjects: true, upgrades: true, scanConfig: true, scanLicenses: true,
+  scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, checkKeys: true, staleProjects: true, upgrades: true, scanConfig: true, scanLicenses: true,
   ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false,
 };
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
@@ -188,7 +189,7 @@ export function query(q, seen) {
   const [sev, kind, s] = [list('severity'), list('kind'), q.get('q')?.toLowerCase()];
   const sort = { severity: (a, b) => SEV.indexOf(a.severity) - SEV.indexOf(b.severity) || b.score - a.score, newest: (a, b) => b.firstSeen.localeCompare(a.firstSeen), expiry: (a, b) => (a.ignoreUntil ?? '9').localeCompare(b.ignoreUntil ?? '9') }[q.get('sort') ?? (q.get('expiring') ? 'expiry' : '')] ?? ((a, b) => b.score - a.score);
   return findings
-    .filter((f) => seen.has(f.projectId) && (!q.get('status') || f.status === q.get('status')) && (!q.get('project') || String(f.projectId) === q.get('project')) && (!sev || sev.includes(f.severity)) && (!kind || kind.includes(f.kind)) && (!q.get('reach') || f.reachability === q.get('reach')) && (!q.get('kev') || f.kev) && (q.get('overdue') !== '1' || isOverdue(f)) && (!q.get('expiring') || (q.get('expiring') === 'never' ? !f.ignoreUntil : f.ignoreUntil && f.ignoreUntil <= ago(-q.get('expiring')))) && (!q.get('fixable') || f.package?.fixedVersion) && (!s || `${f.ruleId} ${f.title} ${f.package?.name} ${f.location.file}`.toLowerCase().includes(s)))
+    .filter((f) => seen.has(f.projectId) && (!q.get('status') || f.status === q.get('status')) && (!q.get('project') || String(f.projectId) === q.get('project')) && (!sev || sev.includes(f.severity)) && (!kind || kind.includes(f.kind)) && (!q.get('reach') || f.reachability === q.get('reach')) && (!q.get('kev') || f.kev) && (!q.get('key') || f.keyCheck?.status === q.get('key')) && (q.get('overdue') !== '1' || isOverdue(f)) && (!q.get('expiring') || (q.get('expiring') === 'never' ? !f.ignoreUntil : f.ignoreUntil && f.ignoreUntil <= ago(-q.get('expiring')))) && (!q.get('fixable') || f.package?.fixedVersion) && (!s || `${f.ruleId} ${f.title} ${f.package?.name} ${f.location.file}`.toLowerCase().includes(s)))
     .sort(sort);
 }
 export function overview(user, env) {

@@ -56,6 +56,7 @@ type ScanRequest struct {
 	Project, Branch, Commit, SourceRepo string
 	Skip                                []model.Kind // kinds that the organisation turned off
 	History                             bool         // also look for secrets in earlier commits
+	CheckKeys                           bool         // ask who issued a leaked key whether it still works
 }
 
 type server struct {

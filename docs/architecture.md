@@ -84,7 +84,7 @@ tracks it over time in a self-hosted dashboard.
 ## Priority score (engine)
 
     base = CVSS*70, or critical 680 / high 540 / medium 350 / low 150 / unknown 200
-    +150 KEV, +150*EPSS, +50 fix available, +100 called, +40 imported
+    +150 KEV, +150*EPSS, +50 fix available, +100 called, +40 imported, +300 leaked key that still works
     then x0.5 not_called, x0.7 not_imported, x0.6 dev dependency, x0.5 test code; clamp 0..1000
 
 ## REST API
@@ -105,7 +105,7 @@ Roles: viewer (read), developer (+start a scan), member (+triage, scan, projects
     POST   /api/projects/{id}/scan -> 202 {scanId}            (409 if no repoUrl)
     GET    /api/projects/{id}/scans -> [Scan{id,status:queued|running|done|failed,trigger,branch,commit,error,createdAt,finishedAt|null,counts:{critical,..},scanners:[ScannerRun]}]
     GET    /api/projects/{id}/packages?q=&limit=&offset= -> {total,items:[Package]}
-    GET    /api/findings?project=&status=open|fixed|ignored&severity=a,b&kind=a,b&reach=&kev=1&fixable=1&q=&sort=score|severity|newest&limit=50&offset=0
+    GET    /api/findings?project=&status=open|fixed|ignored&severity=a,b&kind=a,b&reach=&kev=1&key=active|refused&fixable=1&q=&sort=score|severity|newest&limit=50&offset=0
                    -> {total, items:[Issue]}
              Issue = model.Finding + {id,projectId,projectName,status,firstSeen,lastSeen,fixedAt|null,ignoreUntil|null}
     GET    /api/findings/{id} -> Issue + {history:[{at,actor,action,note}]}

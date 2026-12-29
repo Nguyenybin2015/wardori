@@ -94,14 +94,22 @@ type Finding struct {
 	Location     Location     `json:"location"`
 	Sources      []string     `json:"sources"` // scanners that reported it
 	Reachability Reachability `json:"reachability,omitempty"`
-	Score        int          `json:"score"`          // priority 0..1000
-	Test         bool         `json:"test,omitempty"` // code or infrastructure finding that is in test code, or needs it
+	Score        int          `json:"score"`              // priority 0..1000
+	Test         bool         `json:"test,omitempty"`     // code or infrastructure finding that is in test code, or needs it
+	KeyCheck     *KeyCheck    `json:"keyCheck,omitempty"` // of a secret, when somebody asked for it
 	Ignored      bool         `json:"ignored,omitempty"`
 	IgnoreReason string       `json:"ignoreReason,omitempty"`
 	IgnoreUntil  *time.Time   `json:"ignoreUntil,omitempty"`
 	Related      []string     `json:"-"` // CVEs that an advisory calls related, but not the same flaw
 	SecretTag    string       `json:"-"` // tells secrets in the same place apart; part of the fingerprint
 	SecretSum    [32]byte     `json:"-"` // hash of the whole secret, to compare secrets within one scan; never written anywhere
+}
+
+// KeyCheck is what the issuer of a leaked key said about it.
+type KeyCheck struct {
+	Status string    `json:"status"` // keycheck.Active or keycheck.Refused
+	Host   string    `json:"host"`   // who was asked
+	At     time.Time `json:"at"`
 }
 
 // HistoryScanner looks for secrets in earlier commits.
@@ -121,7 +129,7 @@ type ScannerRun struct {
 // IsEnrichment reports whether this run is a ranking/enrichment helper whose
 // failure degrades priority scoring but hides no findings.
 func (s ScannerRun) IsEnrichment() bool {
-	return len(s.Kinds) == 0 && (s.Name == "intel" || s.Name == "reach")
+	return len(s.Kinds) == 0 && (s.Name == "intel" || s.Name == "reach" || s.Name == "key-check")
 }
 
 // NoiseSummary records how raw scanner findings were narrowed to actionable ones.

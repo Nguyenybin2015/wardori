@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- Check leaked keys: `wardori scan . --check-keys` asks GitHub, GitLab, Slack, Stripe, npm, OpenAI and other services whether
+  the keys it finds still work. A key that does gets 300 points more, a label and a filter. This sends each key to the service
+  that issued it, so it is off until you ask for it: in the CLI and the GitHub Action per run, on the server under Settings,
+  Feature flags. A repository cannot turn it on
 - One pull request with dependency upgrades that stays up to date: `wardori fix --pr --update`, or `fix-pull-request: "true"` in
   the GitHub Action. Branches that somebody else changed are left alone, and a closed pull request is not opened again for
   the same upgrades
