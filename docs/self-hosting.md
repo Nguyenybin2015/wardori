@@ -196,7 +196,7 @@ Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
 ## Feature flags
 
 Under **Settings, Feature flags** an administrator turns features on and off for the whole organisation. Everything is on after
-an installation or upgrade, except secrets in git history, the check of leaked keys, tickets, fix deadlines, the Slack message about those and the weekly report. Turning a feature off deletes no issues.
+an installation or upgrade, except secrets in git history, the check of leaked keys, tickets, fix deadlines, the Slack message about those, the weekly report and automation rules. Turning a feature off deletes no issues.
 
 | Flag | While it is off |
 |---|---|
@@ -215,9 +215,25 @@ an installation or upgrade, except secrets in git history, the check of leaked k
 | Tickets | No tickets are created. The links to existing ones are hidden, and come back with the flag |
 | Message about new issues | Slack hears nothing about new issues |
 | Weekly report (off at first) | Slack gets no weekly summary. It needs `WARDORI_SLACK_WEBHOOK`. The day and the hour, in UTC, are set below the flags. If the server is down for more than a day after that time, that week has no report |
+| Automation rules (off at first) | Scans apply no rules and queue no tickets. Waiting tickets are dropped during maintenance. Issues already ignored by a rule stay ignored until their end date |
 
 At least one kind of issue must stay on. To stop scanning, turn off the flags that start scans. Single sign-on has its own
 switch on its settings page. Users, access, tokens and the audit log have no flag, and neither has the `wardori` command line.
+
+## Automation rules
+
+An administrator turns them on under **Settings, Feature flags** and manages them under **Settings, Automation**. Up to 50 rules
+per organisation run on reports of each project's main branch:
+
+- **Ignore temporarily** (needs **Ignore issues in the dashboard**): ignores matching open issues for 1 to 365 days with a required
+  reason. Known exploited issues (CISA KEV) and leaked keys that still work are never ignored, and are reopened at once if a later
+  scan marks them that way. A rule acts on an issue only once, and `.wardori.yml` policy overrides a rule. Rule ignores give no
+  extra time towards fix deadlines.
+- **Create a ticket** (needs **Tickets**): queues tickets for newly opened or reopened issues that stay open. Maintenance sends at
+  most 10 tickets per minute across the server and 20 per rule per day, trying definite failures up to 3 times with a 15-minute
+  delay between tries. It uses the same tracker settings, private-repository checks and safety rules as manual tickets.
+
+Dashboard automation rules do not affect `wardori scan` exit codes in CI.
 
 ## Fix deadlines
 

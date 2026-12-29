@@ -42,7 +42,7 @@ type issue struct {
 	CanTriage   bool       `json:"canTriage"`
 	DueAt       *time.Time `json:"dueAt"`
 	Overdue     bool       `json:"overdue"`
-	IgnoredBy   string     `json:"ignoredBy"` // user, policy, or empty when it is not ignored
+	IgnoredBy   string     `json:"ignoredBy"` // user, policy, rule, or empty when it is not ignored
 	Owner       *owner     `json:"owner"`
 	Ticket      *ticket    `json:"ticket"`
 }
@@ -357,7 +357,7 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 			action, note := "ignored", in.Reason
 			if in.Status == statusOpen {
 				action = "reopened"
-				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'open', ignored_by = '', ignore_owner = NULL, ignore_reason = '', ignore_until = NULL, closed_at = NULL,
+				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'open', ignored_by = '', ignore_owner = NULL, ignore_reason = '', ignore_until = NULL, rule_id = NULL, rule_done = true, closed_at = NULL,
 					`+restartSLA+` WHERE id = $1 AND org_id = $2`, id, c.org)
 			} else {
 				var owner *int64
@@ -372,7 +372,7 @@ func (s *server) triage(w http.ResponseWriter, r *http.Request, c *caller) error
 					}
 					note += " (owner: " + email + ")"
 				}
-				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'ignored', ignored_by = 'user', ignore_owner = $5, ignore_reason = $3, ignore_until = $4,
+				_, err = tx.Exec(ctx, `UPDATE findings SET status = 'ignored', ignored_by = 'user', ignore_owner = $5, ignore_reason = $3, ignore_until = $4, rule_id = NULL, rule_done = true,
 					closed_at = coalesce(closed_at, now()), `+restartSLA+` WHERE id = $1 AND org_id = $2`, id, c.org, in.Reason, until, owner)
 			}
 			if err != nil {

@@ -191,6 +191,40 @@ async function handle(req, url, body) {
     needFlag('weeklyReport');
     return { status: 204 };
   }
+  if (is('GET', '/automation/rules')) {
+    needFlag('automation');
+    return { json: db.automationRules };
+  }
+  if (is('POST', '/automation/rules/preview')) {
+    needFlag('automation');
+    const open = db.findings.filter((f) => f.status === 'open');
+    return { json: { matches: open.length, examples: open.slice(0, 5).map(({ id, title, projectName }) => ({ id, title, projectName })) } };
+  }
+  if (is('POST', '/automation/rules')) {
+    needFlag('automation');
+    if (body.action?.type === 'ticket') needFlag('tickets');
+    if (body.action?.type === 'ignore') needFlag('ignoreIssues');
+    const next = { id: Math.max(0, ...db.automationRules.map((x) => x.id)) + 1, name: body.name, enabled: body.enabled ?? true, action: body.action, conditions: body.conditions, createdAt: now(), createdBy: user.email, ignoring: 0, waiting: 0, lastError: '', lastErrorAt: null };
+    db.automationRules.push(next);
+    audit('automation.create', next.name);
+    return { status: 201, json: next };
+  }
+  if ((r = m(/^\/automation\/rules\/(\d+)$/))) {
+    needFlag('automation');
+    const rule = find(db.automationRules, r[1]);
+    if (req.method === 'PUT') {
+      if (body.action?.type === 'ticket') needFlag('tickets');
+      if (body.action?.type === 'ignore') needFlag('ignoreIssues');
+      Object.assign(rule, { name: body.name, enabled: Boolean(body.enabled), action: body.action, conditions: body.conditions });
+      audit('automation.update', rule.name);
+      return { json: rule };
+    }
+    if (req.method === 'DELETE') {
+      db.automationRules.splice(db.automationRules.indexOf(rule), 1);
+      audit('automation.delete', rule.name);
+      return { status: 204 };
+    }
+  }
   if (is('GET', '/sla')) return { json: db.slaDays };
   if (is('PUT', '/sla')) {
     Object.assign(db.slaDays, body);

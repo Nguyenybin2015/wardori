@@ -101,6 +101,7 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
             <b>Ignored</b> {i.ignoreUntil ? <>until <Time at={i.ignoreUntil} date /></> : 'with no end date'}
             {i.ignoreReason && <>: {i.ignoreReason}</>}
             {i.ignoredBy === 'policy' && ' The policy file of the project ignores it, so change it there.'}
+            {i.ignoredBy === 'rule' && ' A rule of your organisation ignores it.'}
           </p>
         </div>
       )}

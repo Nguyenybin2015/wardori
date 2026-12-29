@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Nguyenybin2015/wardori/internal/keycheck"
 	"github.com/Nguyenybin2015/wardori/internal/model"
 )
 
@@ -134,14 +135,23 @@ func ingestTarget(ctx context.Context, tx pgx.Tx, c *caller, rep *model.Report) 
 const projectLock = 0x70726f6a // first key of the per-project advisory lock
 
 type known struct {
-	id      int64
-	kind    model.Kind
-	sources []string
-	status  string
-	by      string // who ignored it: user, policy or empty
-	reason  string
-	until   *time.Time
-	restart bool // the time to fix it starts again
+	id            int64
+	kind          model.Kind
+	sources       []string
+	status        string
+	by            string // who ignored it: user, policy, rule or empty
+	reason        string
+	until         *time.Time
+	ruleID        *int64
+	ruleDone      bool
+	keptActiveKey bool
+	restart       bool // the time to fix it starts again
+}
+
+type queuedTicket struct {
+	fingerprint string
+	ruleID      int64
+	target      string
 }
 
 type findingEvent struct{ fingerprint, actor, action, note string }
@@ -225,9 +235,9 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		return res, err
 	}
 	var org int64
-	var branch string
+	var projName, projEnv, branch string
 	state := map[string]time.Time{}
-	if err := tx.QueryRow(ctx, "SELECT org_id, branch, state FROM projects WHERE id = $1", projectID).Scan(&org, &branch, &state); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT org_id, name, environment, branch, state FROM projects WHERE id = $1", projectID).Scan(&org, &projName, &projEnv, &branch, &state); err != nil {
 		return res, err
 	}
 	countOpen := func() error {
@@ -245,6 +255,26 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		return res, err
 	}
 
+	settings, err := loadSettings(ctx, tx, org)
+	if err != nil {
+		return res, err
+	}
+	var rules []storedRule
+	if settings.features[flagAutomation] {
+		// Lock rules before findings to match deleteAutomationRule's lock order.
+		rows, err := tx.Query(ctx, "SELECT id, name, action, conditions FROM automation_rules WHERE org_id = $1 AND enabled ORDER BY id FOR KEY SHARE", org)
+		if err != nil {
+			return res, err
+		}
+		var sr storedRule
+		if _, err := pgx.ForEachRow(rows, []any{&sr.id, &sr.name, &sr.action, &sr.conditions}, func() error {
+			rules = append(rules, sr)
+			sr = storedRule{}
+			return nil
+		}); err != nil {
+			return res, err
+		}
+	}
 	old, err := loadKnown(ctx, tx, projectID)
 	if err != nil {
 		return res, err
@@ -318,13 +348,10 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		}
 	}
 
-	settings, err := loadSettings(ctx, tx, org)
-	if err != nil {
-		return res, err
-	}
 	now := time.Now()
 	note := fmt.Sprintf("scan %d", res.ScanID)
 	var events []findingEvent
+	var ticketQueue []queuedTicket
 	batch := &pgx.Batch{}
 	for i := range r.Findings {
 		f := &r.Findings[i]
@@ -333,12 +360,31 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		if !isFreshFor(r, origState, f.Sources, f.Kind) || (existed && !isFreshFor(r, origState, e.sources, e.kind)) {
 			continue
 		}
-		next, evs := transition(e, existed, f, now, note)
+		activeKey := f.Kind == model.KindSecret && ((f.KeyCheck != nil && f.KeyCheck.Status == keycheck.Active) || (f.KeyCheck == nil && existed && e.keptActiveKey))
+		next, evs := transition(e, existed, f, activeKey, now, note)
 		events = append(events, evs...)
+		if settings.features[flagAutomation] && settings.features[flagIgnoreIssues] && next.status == statusOpen && !next.ruleDone && !f.KEV && !activeKey {
+			if rule := firstMatchingRule(rules, "ignore", projName, projEnv, f); rule != nil {
+				until := now.Add(time.Duration(rule.action.Days) * 24 * time.Hour)
+				ruleID := rule.id
+				next.status = statusIgnored
+				next.by = "rule"
+				next.reason = rule.action.Reason
+				next.until = &until
+				next.ruleID = &ruleID
+				next.ruleDone = true
+				events = append(events, findingEvent{f.Fingerprint, "rule", "ignored", rule.action.Reason + " (rule: " + rule.name + ")"})
+			}
+		}
 		if next.status == statusOpen && (!existed || e.status == statusFixed) {
 			res.New++
 			if settings.features[flagSlackNew] {
 				res.urgent.add(f.Severity)
+			}
+			if settings.features[flagAutomation] && settings.features[flagTickets] {
+				if rule := firstMatchingRule(rules, "ticket", projName, projEnv, f); rule != nil {
+					ticketQueue = append(ticketQueue, queuedTicket{f.Fingerprint, rule.id, rule.action.Target})
+				}
 			}
 		}
 		data := *f                                                         // the report must stay as it is, for another attempt
@@ -371,6 +417,14 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 		WHERE project_id = $1 AND id = ANY($2)`, projectID, gone); err != nil {
 		return res, err
 	}
+	if len(gone) > 0 {
+		if _, err := tx.Exec(ctx, "DELETE FROM automation_ticket_queue WHERE finding_id = ANY($1)", gone); err != nil {
+			return res, err
+		}
+	}
+	if err := saveTicketQueue(ctx, tx, org, projectID, ticketQueue); err != nil {
+		return res, err
+	}
 	if err := saveEvents(ctx, tx, projectID, events); err != nil {
 		return res, err
 	}
@@ -381,18 +435,34 @@ func (s *server) apply(ctx context.Context, tx pgx.Tx, projectID int64, r *model
 }
 
 // transition decides the new state of a finding that is in the report.
-func transition(e known, existed bool, f *model.Finding, now time.Time, note string) (known, []findingEvent) {
+func transition(e known, existed bool, f *model.Finding, activeKey bool, now time.Time, note string) (known, []findingEvent) {
 	var evs []findingEvent
 	add := func(actor, action, note string) {
 		evs = append(evs, findingEvent{f.Fingerprint, actor, action, note})
 	}
-	expired := (e.by == "user" || e.by == "policy") && e.until != nil && !e.until.After(now)
-	next := known{status: statusOpen}
+	expired := (e.by == "user" || e.by == "policy" || e.by == "rule") && e.until != nil && !e.until.After(now)
+	ruleDone := e.ruleDone
+	if e.status == statusFixed {
+		ruleDone = false
+	}
+	next := known{status: statusOpen, ruleDone: ruleDone}
+	reopenedBySafety := ""
 	switch {
 	case e.by == "user" && !expired:
-		next = known{status: statusIgnored, by: "user", reason: e.reason, until: e.until}
+		next = known{status: statusIgnored, by: "user", reason: e.reason, until: e.until, ruleDone: true}
 	case activelyIgnored(f, now):
-		next = known{status: statusIgnored, by: "policy", reason: f.IgnoreReason, until: f.IgnoreUntil}
+		next = known{status: statusIgnored, by: "policy", reason: f.IgnoreReason, until: f.IgnoreUntil, ruleDone: ruleDone}
+	case e.status == statusIgnored && e.by == "rule" && !expired:
+		switch {
+		case f.KEV:
+			reopenedBySafety = "now known to be exploited"
+			next.ruleDone = true
+		case activeKey:
+			reopenedBySafety = "the key still works"
+			next.ruleDone = true
+		default:
+			next = known{status: statusIgnored, by: "rule", reason: e.reason, until: e.until, ruleID: e.ruleID, ruleDone: true}
+		}
 	}
 
 	// A user who ignores and reopens a finding gains no time to fix it.
@@ -407,6 +477,8 @@ func transition(e known, existed bool, f *model.Finding, now time.Time, note str
 		add("scan", "reopened", note)
 	case expired:
 		add("system", "reopened", "ignore expired")
+	case reopenedBySafety != "":
+		add("rule", "reopened", reopenedBySafety)
 	case e.status == statusIgnored && next.status == statusOpen:
 		add("policy", "reopened", "no longer ignored by policy")
 	}
@@ -448,14 +520,17 @@ func saveScan(ctx context.Context, tx pgx.Tx, projectID int64, r *model.Report, 
 
 func loadKnown(ctx context.Context, tx pgx.Tx, projectID int64) (map[string]known, error) {
 	// Locked so that a concurrent triage is not overwritten.
-	rows, _ := tx.Query(ctx, `SELECT fingerprint, id, kind, coalesce(data->'sources', '[]'::jsonb), status, ignored_by, ignore_reason, ignore_until
+	rows, _ := tx.Query(ctx, `SELECT fingerprint, id, kind, coalesce(data->'sources', '[]'::jsonb), status, ignored_by, ignore_reason, ignore_until,
+			rule_id, rule_done,
+			coalesce(kind = 'secret' AND data->'keyCheck'->>'status' = 'active'
+				AND (data->'keyCheck'->>'at')::timestamptz BETWEEN now() - interval '30 days' AND now() + interval '1 day', false)
 		FROM findings WHERE project_id = $1 ORDER BY id FOR UPDATE`, projectID)
 	old := map[string]known{}
 	var fp string
 	var e known
-	_, err := pgx.ForEachRow(rows, []any{&fp, &e.id, &e.kind, &e.sources, &e.status, &e.by, &e.reason, &e.until}, func() error {
+	_, err := pgx.ForEachRow(rows, []any{&fp, &e.id, &e.kind, &e.sources, &e.status, &e.by, &e.reason, &e.until, &e.ruleID, &e.ruleDone, &e.keptActiveKey}, func() error {
 		old[fp] = e
-		e.sources, e.until = nil, nil
+		e.sources, e.until, e.ruleID = nil, nil, nil
 		return nil
 	})
 	return old, err
@@ -476,20 +551,41 @@ func queueUpsert(b *pgx.Batch, org, projectID int64, f *model.Finding, n known) 
 		fixable = f.Package.FixedVersion != ""
 	}
 	b.Queue(`INSERT INTO findings (org_id, project_id, fingerprint, kind, severity, severity_rank, score, reachability, kev, fixable,
-			search, data, status, ignored_by, ignore_reason, ignore_until, closed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, CASE WHEN $13 = 'open' THEN NULL ELSE now() END)
+			search, data, status, ignored_by, ignore_reason, ignore_until, rule_id, rule_done, closed_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $18, $19, CASE WHEN $13 = 'open' THEN NULL ELSE now() END)
 		ON CONFLICT (project_id, fingerprint) DO UPDATE SET
 			kind = excluded.kind, severity = excluded.severity, severity_rank = excluded.severity_rank, score = CASE WHEN `+keepKeyCheck+` THEN `+keptScore+` ELSE excluded.score END,
 			reachability = excluded.reachability, kev = excluded.kev, fixable = excluded.fixable, search = excluded.search, 
 			data = CASE WHEN `+keepKeyCheck+` THEN excluded.data || jsonb_build_object('keyCheck', findings.data->'keyCheck', 'score', `+keptScore+`) ELSE excluded.data END,
 			status = excluded.status, ignored_by = excluded.ignored_by,
 			ignore_owner = CASE WHEN excluded.ignored_by = 'user' THEN findings.ignore_owner END, ignore_reason = excluded.ignore_reason, ignore_until = excluded.ignore_until,
+			rule_id = excluded.rule_id, rule_done = excluded.rule_done,
 			last_seen = now(), fixed_at = NULL,
 			closed_at = CASE WHEN excluded.status = 'open' THEN NULL ELSE coalesce(findings.closed_at, now()) END,
 			sla_start = CASE WHEN `+policyEnded+` THEN findings.ignore_until WHEN $17 THEN now() ELSE findings.sla_start END,
 			overdue_notified_at = CASE WHEN $17 OR `+policyEnded+` THEN NULL ELSE findings.overdue_notified_at END`,
 		org, projectID, f.Fingerprint, string(f.Kind), string(f.Severity), f.Severity.Rank(), f.Score, string(f.Reachability), f.KEV, fixable,
-		strings.ToLower(strings.Join(words, "\n")), f, n.status, n.by, n.reason, n.until, n.restart)
+		strings.ToLower(strings.Join(words, "\n")), f, n.status, n.by, n.reason, n.until, n.restart, n.ruleID, n.ruleDone)
+}
+
+func saveTicketQueue(ctx context.Context, tx pgx.Tx, org, projectID int64, items []queuedTicket) error {
+	for chunk := range slices.Chunk(items, 5000) {
+		fps := make([]string, len(chunk))
+		ruleIDs := make([]int64, len(chunk))
+		targets := make([]string, len(chunk))
+		for i, item := range chunk {
+			fps[i], ruleIDs[i], targets[i] = item.fingerprint, item.ruleID, item.target
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO automation_ticket_queue (org_id, finding_id, rule_id, target)
+			SELECT $1, f.id, q.rule_id, q.target
+			FROM unnest($3::text[], $4::bigint[], $5::text[]) AS q (fingerprint, rule_id, target)
+			JOIN findings f ON f.project_id = $2 AND f.fingerprint = q.fingerprint
+			WHERE NOT EXISTS (SELECT 1 FROM tickets t WHERE t.finding_id = f.id)
+			ON CONFLICT (finding_id) DO NOTHING`, org, projectID, fps, ruleIDs, targets); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func saveEvents(ctx context.Context, tx pgx.Tx, projectID int64, events []findingEvent) error {
