@@ -325,7 +325,7 @@ func FilterAvailableTools(p Plan) Plan {
 	manual := slices.Clone(p.Manual)
 	for _, u := range p.Upgrades {
 		if tool := RequiredTool(u); tool != "" {
-			if _, err := lookPath(tool); err != nil {
+			if _, err := resolveTool(tool); err != nil {
 				u.Reason = fmt.Sprintf("%s is not installed on PATH", tool)
 				manual = append(manual, u)
 				continue

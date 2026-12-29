@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -143,7 +144,7 @@ func (r *fixRepo) push(ctx context.Context, baseSHA, branch, lease string, p fix
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		_, rmErr := g.run(ctx, "worktree", "remove", "--force", tree)
-		if osErr := os.RemoveAll(tmp); osErr != nil {
+		if osErr := removeTempTree(tmp); osErr != nil {
 			err = errors.Join(err, osErr)
 		}
 		if rmErr != nil {
@@ -333,10 +334,29 @@ var keptGitEnv = []string{"GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_
 var urlUserRE = regexp.MustCompile(`://[^/@\s]+@`)
 
 var allowedGitEnv = []string{
-	"PATH", "HOME", "USER", "LOGNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "COMSPEC", "PATHEXT",
+	"PATH", "HOME", "USER", "LOGNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+	"SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH", "SYSTEMDRIVE", "PROGRAMFILES", "PROGRAMDATA",
 	"TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "TZ", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
 	"SSH_AUTH_SOCK", "SSH_AGENT_PID",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+}
+
+func removeTempTree(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
+		if d == nil || d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		if d.IsDir() {
+			_ = os.Chmod(name, 0o700)
+		} else {
+			_ = os.Chmod(name, 0o600)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
 }
 
 func (g *git) run(ctx context.Context, args ...string) (string, error) {

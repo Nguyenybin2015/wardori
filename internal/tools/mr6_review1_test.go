@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -56,7 +55,7 @@ func TestV22_InstallFixesBinaryPermissions(t *testing.T) {
 		if !st.Mode().IsRegular() {
 			t.Errorf("%s is not a regular file: mode=%v", path, st.Mode())
 		}
-		if st.Mode().Perm() != 0o755 {
+		if runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
 			t.Errorf("%s perm = %o, want 755", path, st.Mode().Perm())
 		}
 		got, err := os.ReadFile(path)
@@ -82,14 +81,16 @@ func TestV22_InstallFixesBinaryPermissions(t *testing.T) {
 			}
 			assertProgram(t, tool.path())
 
-			for _, mode := range []os.FileMode{0o644, 0o777} {
-				if err := os.Chmod(tool.path(), mode); err != nil {
-					t.Fatalf("Chmod(%o): %v", mode, err)
+			if runtime.GOOS != "windows" {
+				for _, mode := range []os.FileMode{0o644, 0o777} {
+					if err := os.Chmod(tool.path(), mode); err != nil {
+						t.Fatalf("Chmod(%o): %v", mode, err)
+					}
+					if err := Install(ctx, tool); err != nil {
+						t.Errorf("Install after Chmod(%o): %v", mode, err)
+					}
+					assertProgram(t, tool.path())
 				}
-				if err := Install(ctx, tool); err != nil {
-					t.Errorf("Install after Chmod(%o): %v", mode, err)
-				}
-				assertProgram(t, tool.path())
 			}
 		})
 	}
@@ -154,7 +155,7 @@ func TestV22_InstallRejectsArchiveSymlinkAndFIFO(t *testing.T) {
 		if !st.Mode().IsRegular() {
 			t.Errorf("%s is not a regular file: mode=%v", path, st.Mode())
 		}
-		if st.Mode().Perm() != 0o755 {
+		if runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
 			t.Errorf("%s perm = %o, want 755", path, st.Mode().Perm())
 		}
 		got, err := os.ReadFile(path)
@@ -178,6 +179,9 @@ func TestV22_InstallRejectsArchiveSymlinkAndFIFO(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(evilArchive, tool.archivePath()); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlink creation unavailable on Windows: %v", err)
+		}
 		t.Fatal(err)
 	}
 	if err := os.Remove(tool.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -196,45 +200,43 @@ func TestV22_InstallRejectsArchiveSymlinkAndFIFO(t *testing.T) {
 	}
 
 	// 2. Replace cached archive with a FIFO and remove tool binary while HTTP returns 500.
-	if err := os.Remove(tool.archivePath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(tool.archivePath(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(tool.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
-	err, timedOut = installWithTimeout(t, 3*time.Second)
-	if timedOut {
-		t.Fatalf("Install with archive FIFO timed out after 3s")
-	}
-	if err == nil {
-		t.Errorf("Install with archive FIFO and HTTP 500 succeeded, want error")
-	}
-	if _, err := os.Lstat(tool.path()); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("tool binary exists after FIFO archive failure: Lstat err = %v, want fs.ErrNotExist", err)
-	}
+	t.Run("fifo", func(t *testing.T) {
+		if err := os.Remove(tool.archivePath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		createFIFO(t, tool.archivePath())
+		if err := os.Remove(tool.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		err, timedOut := installWithTimeout(t, 3*time.Second)
+		if timedOut {
+			t.Fatalf("Install with archive FIFO timed out after 3s")
+		}
+		if err == nil {
+			t.Errorf("Install with archive FIFO and HTTP 500 succeeded, want error")
+		}
+		if _, err := os.Lstat(tool.path()); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("tool binary exists after FIFO archive failure: Lstat err = %v, want fs.ErrNotExist", err)
+		}
 
-	// 3. With HTTP healthy and cached archive replaced by a FIFO, Install must replace/remove FIFO and reinstall "program" (0755).
-	if err := os.Remove(tool.archivePath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(tool.archivePath(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failHTTP.Store(false)
-	err, timedOut = installWithTimeout(t, 3*time.Second)
-	if timedOut {
-		t.Fatalf("Install recovering from archive FIFO timed out after 3s")
-	}
-	if err != nil {
-		t.Errorf("Install recovering from archive FIFO: %v", err)
-	}
-	if st, err := os.Lstat(tool.archivePath()); err == nil && !st.Mode().IsRegular() {
-		t.Errorf("archive path after FIFO recovery is not a regular file: mode=%v", st.Mode())
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("Lstat(%s): %v", tool.archivePath(), err)
-	}
-	assertProgram(t, tool.path())
+		// 3. With HTTP healthy and cached archive replaced by a FIFO, Install must replace/remove FIFO and reinstall "program" (0755).
+		if err := os.Remove(tool.archivePath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		createFIFO(t, tool.archivePath())
+		failHTTP.Store(false)
+		err, timedOut = installWithTimeout(t, 3*time.Second)
+		if timedOut {
+			t.Fatalf("Install recovering from archive FIFO timed out after 3s")
+		}
+		if err != nil {
+			t.Errorf("Install recovering from archive FIFO: %v", err)
+		}
+		if st, err := os.Lstat(tool.archivePath()); err == nil && !st.Mode().IsRegular() {
+			t.Errorf("archive path after FIFO recovery is not a regular file: mode=%v", st.Mode())
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Lstat(%s): %v", tool.archivePath(), err)
+		}
+		assertProgram(t, tool.path())
+	})
 }

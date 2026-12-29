@@ -7,7 +7,7 @@ permissions: {}
 jobs:
   # The release is published last, so its notes never point to an image that does not exist.
   release:
-    needs: image
+    needs: [image, windows-test]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -24,12 +24,67 @@ jobs:
       - run: npm ci --ignore-scripts && npm run build
         working-directory: web
       - run: scripts/release.sh "$GITHUB_REF_NAME"
+      - name: Verify release archives and checksums
+        run: |
+          cd dist
+          sha256sum -c checksums.txt
+          for f in \
+            wardori_linux_amd64.tar.gz \
+            wardori_linux_arm64.tar.gz \
+            wardori_darwin_amd64.tar.gz \
+            wardori_darwin_arm64.tar.gz \
+            wardori_windows_amd64.zip \
+            wardori_windows_arm64.zip; do
+            test -f "$f"
+          done
+          unzip -l wardori_windows_amd64.zip | grep -Fq "wardori.exe"
+          unzip -l wardori_windows_arm64.zip | grep -Fq "wardori.exe"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/wardori_*.tar.gz
+          subject-path: |
+            dist/wardori_*.tar.gz
+            dist/wardori_*.zip
       - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes dist/*
         env:
           GH_TOKEN: ${{ github.token }}
+
+  windows-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod, cache: false}
+      - name: Build and smoke-test Windows binaries
+        shell: pwsh
+        run: |
+          $ver = $env:GITHUB_REF_NAME -replace '^v', ''
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $env:CGO_ENABLED = '0'
+          $env:GOOS = 'windows'
+          foreach ($arch in @('amd64', 'arm64')) {
+            $env:GOARCH = $arch
+            $out = "dist/wardori_windows_$arch.exe"
+            go build -trimpath -ldflags "-s -w -X main.version=$ver" -o $out ./cmd/wardori
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $h = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($h -notmatch '^[0-9a-f]{64}$') { throw "invalid checksum for $out" }
+          }
+          ./dist/wardori_windows_amd64.exe --version
+          ./dist/wardori_windows_amd64.exe tools list
+      - name: Validate install.ps1 syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path install.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }
 
   # Each platform is built on its own hardware: the arm64 build hung under QEMU in 0.3.0 and 0.4.0.
   image-build:

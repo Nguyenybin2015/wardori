@@ -361,3 +361,59 @@ func TestClaudeHookUpgradesOldCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestGitBashPath(t *testing.T) {
+	for in, want := range map[string]string{
+		`C:\Users\dev\wardori.exe`:             `/c/Users/dev/wardori.exe`,
+		`D:/Program Files/Wardori/wardori.exe`: `/d/Program Files/Wardori/wardori.exe`,
+		`\\server\share\wardori.exe`:           `//server/share/wardori.exe`,
+		`c:\bin\wardori.exe`:                   `/c/bin/wardori.exe`,
+		`/usr/local/bin/wardori`:               `/usr/local/bin/wardori`,
+	} {
+		if got := gitBashPath(in); got != want {
+			t.Errorf("gitBashPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestGitPreCommitSnippetWindows(t *testing.T) {
+	cmdStr := verifyCommandString("origin/main", true)
+	exe := `C:\Users\dev\AppData\Local\Programs\Wardori Dir\wardori.exe`
+	snippet := gitPreCommitSnippetFor(cmdStr, "windows", exe)
+
+	if strings.Contains(snippet, "\r") {
+		t.Errorf("Windows hook snippet must use LF line endings only:\n%q", snippet)
+	}
+	for _, want := range []string{
+		gitHookStartMarker,
+		"command -v wardori >/dev/null 2>&1",
+		"command -v wardori.exe >/dev/null 2>&1",
+		"wardori.exe verify --staged --base 'origin/main' --format agent",
+		"'/c/Users/dev/AppData/Local/Programs/Wardori Dir/wardori.exe' verify --staged --base 'origin/main' --format agent",
+		"exit 2",
+		gitHookEndMarker,
+	} {
+		if !strings.Contains(snippet, want) {
+			t.Errorf("Windows hook snippet missing %q:\n%s", want, snippet)
+		}
+	}
+	if strings.Contains(snippet, `\`) {
+		t.Errorf("Windows hook snippet should not contain backslashes:\n%s", snippet)
+	}
+
+	// Test binaries (*.test.exe) must not be embedded into hooks.
+	testSnippet := gitPreCommitSnippetFor(cmdStr, "windows", `C:\tmp\wardori.test.exe`)
+	if strings.Contains(testSnippet, "wardori.test.exe") {
+		t.Errorf("snippet embedded test binary path:\n%s", testSnippet)
+	}
+
+	// Idempotent replacement of an existing block (including CRLF block).
+	existingCRLF := "#!/bin/sh\r\necho user\r\n\r\n" + strings.ReplaceAll(snippet, "\n", "\r\n")
+	updated, err := withGitHookSnippet(existingCRLF, snippet)
+	if err != nil {
+		t.Fatalf("withGitHookSnippet failed: %v", err)
+	}
+	if strings.Count(updated, gitHookStartMarker) != 1 || strings.Contains(updated[strings.Index(updated, gitHookStartMarker):], "\r") {
+		t.Errorf("updated hook block duplicated or retained CRLF:\n%q", updated)
+	}
+}

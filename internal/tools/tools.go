@@ -3,6 +3,7 @@ package tools
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -16,13 +17,16 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
-	"syscall"
+	"strings"
 )
 
 //go:embed manifest.json
 var manifestJSON []byte
+
+const maxExtractedFile = 512 << 20 // 512 MiB cap per extracted binary or DLL
 
 type Asset struct {
 	URL    string `json:"url"`
@@ -53,6 +57,11 @@ func Dir() string {
 	if h := os.Getenv("WARDORI_HOME"); h != "" {
 		return filepath.Join(h, "tools")
 	}
+	if runtime.GOOS == "windows" {
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			return filepath.Join(local, "wardori", "tools")
+		}
+	}
 	base, err := os.UserHomeDir()
 	if err != nil {
 		base = os.TempDir()
@@ -60,29 +69,64 @@ func Dir() string {
 	return filepath.Join(base, ".local", "share", "wardori", "tools")
 }
 
+func binaryName(name, goos string) string {
+	if goos == "windows" && !strings.HasSuffix(strings.ToLower(name), ".exe") {
+		return name + ".exe"
+	}
+	return name
+}
+
+func archiveKind(rawURL string) string {
+	clean, _, _ := strings.Cut(strings.ToLower(rawURL), "?")
+	clean, _, _ = strings.Cut(clean, "#")
+	switch {
+	case strings.HasSuffix(clean, ".tar.gz"), strings.HasSuffix(clean, ".tgz"):
+		return "tar.gz"
+	case strings.HasSuffix(clean, ".zip"):
+		return "zip"
+	default:
+		return ""
+	}
+}
+
+func (t Tool) binName() string {
+	return binaryName(t.Name, runtime.GOOS)
+}
+
 func (t Tool) path() string {
-	return filepath.Join(Dir(), t.Name+"-"+t.Version, t.Name)
+	return filepath.Join(Dir(), t.Name+"-"+t.Version, t.binName())
 }
 
 func (t Tool) archivePath() string {
-	return filepath.Join(filepath.Dir(t.path()), t.Name+".tar.gz")
+	dir := filepath.Dir(t.path())
+	if a, ok := t.Assets[runtime.GOOS+"/"+runtime.GOARCH]; ok && archiveKind(a.URL) == "zip" {
+		return filepath.Join(dir, t.Name+".zip")
+	}
+	return filepath.Join(dir, t.Name+".tar.gz")
 }
 
-func openRegularRead(p string) (*os.File, fs.FileInfo, error) {
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, nil, err
+func ensureExecutable(f *os.File, info fs.FileInfo) error {
+	if runtime.GOOS == "windows" {
+		return nil
 	}
-	info, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return nil, nil, err
+	if info.Mode().Perm() != 0o755 {
+		return f.Chmod(0o755)
 	}
-	if !info.Mode().IsRegular() {
-		f.Close()
-		return nil, nil, fmt.Errorf("%s is not a regular file", p)
+	return nil
+}
+
+func chmodExecutable(p string) error {
+	if runtime.GOOS == "windows" {
+		return nil
 	}
-	return f, info, nil
+	return os.Chmod(p, 0o755)
+}
+
+func chmodFile(p string, mode fs.FileMode) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	return os.Chmod(p, mode)
 }
 
 func sha256Reader(r io.Reader) (string, error) {
@@ -94,7 +138,8 @@ func sha256Reader(r io.Reader) (string, error) {
 }
 
 func verifyAndRepair(t Tool, a Asset, dir string) bool {
-	if filepath.Ext(a.URL) != ".gz" {
+	kind := archiveKind(a.URL)
+	if kind == "" {
 		bf, info, err := openRegularRead(t.path())
 		if err != nil {
 			return false
@@ -104,17 +149,12 @@ func verifyAndRepair(t Tool, a Asset, dir string) bool {
 		if err != nil || sum != a.SHA256 {
 			return false
 		}
-		if info.Mode().Perm() != 0o755 {
-			if err := bf.Chmod(0o755); err != nil {
-				return false
-			}
-		}
-		return true
+		return ensureExecutable(bf, info) == nil
 	}
 
 	// Open the cached archive once (no symlink following, non-blocking) so
 	// verification, comparison and extraction all read the same file descriptor.
-	af, _, err := openRegularRead(t.archivePath())
+	af, archInfo, err := openRegularRead(t.archivePath())
 	if err != nil {
 		return false
 	}
@@ -126,7 +166,37 @@ func verifyAndRepair(t Tool, a Asset, dir string) bool {
 	if _, err := af.Seek(0, io.SeekStart); err != nil {
 		return false
 	}
-	src, err := binaryFromTar(af, t.Name)
+
+	if kind == "zip" {
+		zr, err := zip.NewReader(af, archInfo.Size())
+		if err != nil {
+			return false
+		}
+		exe, dlls, err := zipToolEntries(zr, t.binName())
+		if err != nil {
+			return false
+		}
+		allOK := verifyZipEntry(t.path(), exe, true)
+		for _, dll := range dlls {
+			if !allOK {
+				break
+			}
+			dllName, ok := safeZipBaseName(dll.Name)
+			if !ok || !verifyZipEntry(filepath.Join(dir, dllName), dll, false) {
+				allOK = false
+				break
+			}
+		}
+		if allOK {
+			return true
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return false
+		}
+		return extractZipFiles(dir, t.path(), exe, dlls) == nil
+	}
+
+	src, err := binaryFromTar(af, t.binName())
 	if err != nil {
 		return false
 	}
@@ -136,14 +206,9 @@ func verifyAndRepair(t Tool, a Asset, dir string) bool {
 		if berr == nil {
 			gotBinSum, serr := sha256Reader(bf)
 			if serr == nil && gotBinSum == wantBinSum {
-				if info.Mode().Perm() != 0o755 {
-					err = bf.Chmod(0o755)
-					bf.Close()
-					if err == nil {
-						return true
-					}
-				} else {
-					bf.Close()
+				cerr := ensureExecutable(bf, info)
+				bf.Close()
+				if cerr == nil {
 					return true
 				}
 			} else {
@@ -157,7 +222,44 @@ func verifyAndRepair(t Tool, a Asset, dir string) bool {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false
 	}
-	return extractTo(dir, t.path(), t.Name, af) == nil
+	return extractTo(dir, t.path(), t.binName(), af) == nil
+}
+
+func verifyZipEntry(dst string, zf *zip.File, exec bool) bool {
+	rc, err := zf.Open()
+	if err != nil {
+		return false
+	}
+	defer rc.Close()
+	wantSum, err := sha256Limited(rc, maxExtractedFile)
+	if err != nil {
+		return false
+	}
+	bf, info, err := openRegularRead(dst)
+	if err != nil {
+		return false
+	}
+	defer bf.Close()
+	gotSum, err := sha256Reader(bf)
+	if err != nil || gotSum != wantSum {
+		return false
+	}
+	if exec {
+		return ensureExecutable(bf, info) == nil
+	}
+	return true
+}
+
+func sha256Limited(r io.Reader, limit int64) (string, error) {
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(r, limit+1))
+	if err != nil {
+		return "", err
+	}
+	if n > limit {
+		return "", fmt.Errorf("archive entry exceeds %d bytes", limit)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func extractTo(dir, dst, name string, r io.Reader) error {
@@ -170,17 +272,163 @@ func extractTo(dir, dst, name string, r io.Reader) error {
 		return err
 	}
 	defer os.Remove(out.Name())
-	if _, err := io.Copy(out, src); err != nil {
+	if err := copyLimited(out, src, maxExtractedFile); err != nil {
 		out.Close()
 		return err
 	}
 	if err := out.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(out.Name(), 0o755); err != nil {
+	if err := chmodExecutable(out.Name()); err != nil {
 		return err
 	}
 	return os.Rename(out.Name(), dst)
+}
+
+func safeZipBaseName(entryName string) (string, bool) {
+	slash := strings.ReplaceAll(entryName, "\\", "/")
+	clean := path.Clean(slash)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "../") {
+		return "", false
+	}
+	base := filepath.Base(clean)
+	if base == "." || base == ".." || !filepath.IsLocal(base) {
+		return "", false
+	}
+	return base, true
+}
+
+func zipToolEntries(zr *zip.Reader, binName string) (exe *zip.File, dlls []*zip.File, err error) {
+	caseInsensitive := strings.HasSuffix(strings.ToLower(binName), ".exe")
+	seenDLL := map[string]bool{}
+	for _, zf := range zr.File {
+		if !zf.Mode().IsRegular() {
+			continue
+		}
+		base, ok := safeZipBaseName(zf.Name)
+		if !ok {
+			continue
+		}
+		if exe == nil && (base == binName || (caseInsensitive && strings.EqualFold(base, binName))) {
+			exe = zf
+			continue
+		}
+		if strings.ToLower(filepath.Ext(base)) == ".dll" {
+			key := strings.ToLower(base)
+			if seenDLL[key] {
+				return nil, nil, fmt.Errorf("duplicate DLL %s in archive", base)
+			}
+			seenDLL[key] = true
+			dlls = append(dlls, zf)
+		}
+	}
+	if exe == nil {
+		return nil, nil, fmt.Errorf("%s not found in archive", binName)
+	}
+	return exe, dlls, nil
+}
+
+func copyLimited(dst io.Writer, src io.Reader, limit int64) error {
+	n, err := io.Copy(dst, io.LimitReader(src, limit+1))
+	if err != nil {
+		return err
+	}
+	if n > limit {
+		return fmt.Errorf("archive entry exceeds %d bytes", limit)
+	}
+	return nil
+}
+
+func writeZipEntryTemp(dir, pattern string, zf *zip.File, mode fs.FileMode, exec bool) (string, error) {
+	rc, err := zf.Open()
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	out, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	tmpName := out.Name()
+	cleanup := func() {
+		_ = out.Close()
+		_ = os.Remove(tmpName)
+	}
+	if err := copyLimited(out, rc, maxExtractedFile); err != nil {
+		cleanup()
+		return "", err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return "", err
+	}
+	if exec {
+		err = chmodExecutable(tmpName)
+	} else {
+		err = chmodFile(tmpName, mode)
+	}
+	if err != nil {
+		_ = os.Remove(tmpName)
+		return "", err
+	}
+	return tmpName, nil
+}
+
+func extractZipFiles(dir, binDst string, exe *zip.File, dlls []*zip.File) error {
+	type stagedFile struct {
+		tmp string
+		dst string
+	}
+	var staged []stagedFile
+	defer func() {
+		for _, sf := range staged {
+			_ = os.Remove(sf.tmp)
+		}
+	}()
+
+	binTmp, err := writeZipEntryTemp(dir, ".bin-*", exe, 0o755, true)
+	if err != nil {
+		return err
+	}
+	staged = append(staged, stagedFile{tmp: binTmp, dst: binDst})
+
+	for _, dll := range dlls {
+		base, ok := safeZipBaseName(dll.Name)
+		if !ok {
+			return fmt.Errorf("unsafe DLL path %q in archive", dll.Name)
+		}
+		tmpName, err := writeZipEntryTemp(dir, ".dll-*", dll, 0o644, false)
+		if err != nil {
+			return err
+		}
+		staged = append(staged, stagedFile{tmp: tmpName, dst: filepath.Join(dir, base)})
+	}
+
+	// Move companion DLLs into place first, then the executable last.
+	for _, sf := range staged[1:] {
+		if err := os.Rename(sf.tmp, sf.dst); err != nil {
+			return err
+		}
+	}
+	return os.Rename(staged[0].tmp, staged[0].dst)
+}
+
+func removeDLLs(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	for _, e := range entries {
+		if strings.ToLower(filepath.Ext(e.Name())) == ".dll" {
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Find returns the pinned binary, falling back to PATH.
@@ -199,7 +447,7 @@ func Find(name string) (path string, pinned bool, err error) {
 }
 
 // Install downloads one tool and verifies its checksum before it is made executable.
-// Cached binaries (and cached archives for .gz tools) are verified against the
+// Cached binaries (and cached archives for .tar.gz/.zip tools) are verified against the
 // pinned SHA-256 before reuse; tampered entries are removed before re-downloading.
 func Install(ctx context.Context, t Tool) error {
 	a, ok := t.Assets[runtime.GOOS+"/"+runtime.GOARCH]
@@ -210,13 +458,19 @@ func Install(ctx context.Context, t Tool) error {
 	if verifyAndRepair(t, a, dir) {
 		return nil
 	}
+	kind := archiveKind(a.URL)
+	isArchive := kind != ""
 	// Fail closed: remove untrusted cached artifacts before trying to re-download.
 	if err := os.Remove(t.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	isArchive := filepath.Ext(a.URL) == ".gz"
 	if isArchive {
 		if err := os.Remove(t.archivePath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if kind == "zip" {
+		if err := removeDLLs(dir); err != nil {
 			return err
 		}
 	}
@@ -227,8 +481,14 @@ func Install(ctx context.Context, t Tool) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
+	tmpName := tmp.Name()
+	tmpClosed := false
+	defer func() {
+		if !tmpClosed {
+			_ = tmp.Close()
+		}
+		_ = os.Remove(tmpName)
+	}()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL, nil)
 	if err != nil {
@@ -252,9 +512,50 @@ func Install(ctx context.Context, t Tool) error {
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
+
+	if kind == "zip" {
+		st, err := tmp.Stat()
+		if err != nil {
+			return err
+		}
+		zr, err := zip.NewReader(tmp, st.Size())
+		if err != nil {
+			return err
+		}
+		exe, dlls, err := zipToolEntries(zr, t.binName())
+		if err != nil {
+			return err
+		}
+		archTmp, err := os.CreateTemp(dir, ".archive-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(archTmp.Name())
+		if _, err := io.Copy(archTmp, tmp); err != nil {
+			archTmp.Close()
+			return err
+		}
+		if err := archTmp.Close(); err != nil {
+			return err
+		}
+		if err := chmodFile(archTmp.Name(), 0o644); err != nil {
+			return err
+		}
+		if err := os.Rename(archTmp.Name(), t.archivePath()); err != nil {
+			return err
+		}
+		if err := extractZipFiles(dir, t.path(), exe, dlls); err != nil {
+			_ = os.Remove(t.archivePath())
+			_ = removeDLLs(dir)
+			return err
+		}
+		tmpClosed = true
+		return tmp.Close()
+	}
+
 	var src io.Reader = tmp
-	if isArchive {
-		if src, err = binaryFromTar(tmp, t.Name); err != nil {
+	if kind == "tar.gz" {
+		if src, err = binaryFromTar(tmp, t.binName()); err != nil {
 			return err
 		}
 	}
@@ -270,7 +571,7 @@ func Install(ctx context.Context, t Tool) error {
 	if err := out.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(out.Name(), 0o755); err != nil {
+	if err := chmodExecutable(out.Name()); err != nil {
 		return err
 	}
 	if isArchive {
@@ -289,7 +590,7 @@ func Install(ctx context.Context, t Tool) error {
 		if err := archTmp.Close(); err != nil {
 			return err
 		}
-		if err := os.Chmod(archTmp.Name(), 0o644); err != nil {
+		if err := chmodFile(archTmp.Name(), 0o644); err != nil {
 			return err
 		}
 		if err := os.Rename(archTmp.Name(), t.archivePath()); err != nil {
@@ -302,7 +603,8 @@ func Install(ctx context.Context, t Tool) error {
 		}
 		return err
 	}
-	return nil
+	tmpClosed = true
+	return tmp.Close()
 }
 
 func binaryFromTar(r io.Reader, name string) (io.Reader, error) {
@@ -316,7 +618,7 @@ func binaryFromTar(r io.Reader, name string) (io.Reader, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s not found in archive: %w", name, err)
 		}
-		if h.Typeflag == tar.TypeReg && filepath.Base(h.Name) == name {
+		if h.Typeflag == tar.TypeReg && path.Base(strings.ReplaceAll(h.Name, "\\", "/")) == name {
 			return tr, nil
 		}
 	}

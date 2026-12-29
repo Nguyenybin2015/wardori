@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -54,6 +55,7 @@ func (j *job) gitleaksHistory(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	gitDir = filepath.FromSlash(gitDir)
 	prefix, err := j.git(ctx, "rev-parse", "--show-prefix") // of the target in the repository
 	if err != nil {
 		return err
@@ -111,7 +113,7 @@ func (j *job) parseHistory(leaks []gitleak, prefix string) {
 	})
 	seen := map[[2]string]bool{}
 	for _, l := range leaks {
-		file, below := strings.CutPrefix(l.File, prefix)
+		file, below := strings.CutPrefix(slashPath(l.File), prefix)
 		key := [2]string{l.RuleID, l.Secret}
 		if !below || seen[key] || j.exclude.match(file) {
 			continue
@@ -143,5 +145,5 @@ func (j *job) git(ctx context.Context, args ...string) (string, error) {
 		return "", j.failExit(out)
 	}
 	b, err := os.ReadFile(out.stdout)
-	return string(bytes.TrimSuffix(b, []byte("\n"))), err
+	return string(bytes.TrimRight(b, "\r\n")), err
 }

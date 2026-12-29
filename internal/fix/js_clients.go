@@ -38,7 +38,7 @@ func otherJSLock(dir, base, activeLock string) string {
 // applyPNPM updates package.json (direct dependencies or pnpm.overrides) and
 // refreshes pnpm-lock.yaml inside an isolated staging directory via pnpm.
 func applyPNPM(ctx context.Context, dir, file string, ups []Upgrade) ([]string, error) {
-	if _, err := lookPath("pnpm"); err != nil {
+	if _, err := resolveTool("pnpm"); err != nil {
 		return nil, errors.New("pnpm is not installed on PATH; upgrade manually")
 	}
 	base := path.Dir(file)
@@ -81,7 +81,7 @@ func applyPNPM(ctx context.Context, dir, file string, ups []Upgrade) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { _ = removeAll(stage) }()
 
 	if err := os.WriteFile(filepath.Join(stage, npmManifest), manifestAfter, 0o600); err != nil {
 		return nil, err
@@ -114,7 +114,7 @@ func applyPNPM(ctx context.Context, dir, file string, ups []Upgrade) ([]string, 
 // applyYarn updates package.json (direct dependencies or resolutions) and
 // refreshes yarn.lock inside an isolated staging directory via yarn.
 func applyYarn(ctx context.Context, dir, file string, ups []Upgrade) ([]string, error) {
-	if _, err := lookPath("yarn"); err != nil {
+	if _, err := resolveTool("yarn"); err != nil {
 		return nil, errors.New("yarn is not installed on PATH; upgrade manually")
 	}
 	base := path.Dir(file)
@@ -157,7 +157,7 @@ func applyYarn(ctx context.Context, dir, file string, ups []Upgrade) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { _ = removeAll(stage) }()
 
 	if err := os.WriteFile(filepath.Join(stage, npmManifest), manifestAfter, 0o600); err != nil {
 		return nil, err

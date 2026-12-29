@@ -11,9 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/Nguyenybin2015/wardori/internal/model"
 )
@@ -52,9 +52,33 @@ func runGitleaks(ctx context.Context, j *job) error {
 
 // gitleaksConfig skips the globs, which are relative to root.
 func gitleaksConfig(root string, exclude ...[]string) string {
+	win := runtime.GOOS == "windows" || strings.Contains(root, `\`)
 	var paths []string
-	for _, p := range slices.Concat(exclude...) {
-		paths = append(paths, `^`+regexp.QuoteMeta(root)+globExpr(p)+`$`)
+	if win {
+		norm := slashPath(root)
+		hasTrail := strings.HasSuffix(norm, "/")
+		trimmed := strings.Trim(norm, "/")
+		rootExpr := ""
+		if trimmed != "" {
+			segs := strings.Split(trimmed, "/")
+			for i, seg := range segs {
+				segs[i] = regexp.QuoteMeta(seg)
+			}
+			rootExpr = strings.Join(segs, `[\\/]`)
+			if hasTrail {
+				rootExpr += `[\\/]`
+			}
+		} else if hasTrail {
+			rootExpr = `[\\/]`
+		}
+		for _, p := range slices.Concat(exclude...) {
+			expr := strings.ReplaceAll(globExpr(p), "/", `[\\/]`)
+			paths = append(paths, `^`+rootExpr+expr+`$`)
+		}
+	} else {
+		for _, p := range slices.Concat(exclude...) {
+			paths = append(paths, `^`+regexp.QuoteMeta(root)+globExpr(p)+`$`)
+		}
 	}
 	list, _ := json.Marshal(paths) // a JSON string list is also valid TOML
 	return "[extend]\nuseDefault = true\n\n[[allowlists]]\ndescription = \"excluded paths\"\npaths = " + string(list) + "\n"
@@ -92,7 +116,7 @@ func checkGitleaksIgnore(target string) error {
 	if info.Size() > maxGitleaksIgnore {
 		return fmt.Errorf(".gitleaksignore is larger than %d bytes", maxGitleaksIgnore)
 	}
-	f, err := root.OpenFile(".gitleaksignore", os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	f, err := openRootRegularNoFollow(root, ".gitleaksignore")
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil

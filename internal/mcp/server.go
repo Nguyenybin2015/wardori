@@ -18,6 +18,8 @@ const (
 	maxMessageBytes        = 16 << 20 // 16 MiB safety cap per JSON-RPC frame
 )
 
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
 // Tool describes an MCP tool exposed by the server.
 type Tool struct {
 	Name        string         `json:"name"`
@@ -89,11 +91,11 @@ type callToolResult struct {
 }
 
 // Serve reads JSON-RPC 2.0 requests line-by-line from r and writes responses
-// to w until EOF or ctx cancellation.
+// to w until EOF or ctx cancellation. Output frames are strictly terminated with
+// a single raw '\n' (LF) byte without CRLF corruption.
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	br := bufio.NewReaderSize(r, 64*1024)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
+	first := true
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -109,6 +111,10 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 				return err
 			}
 		}
+		if first {
+			first = false
+			line = bytes.TrimPrefix(line, utf8BOM)
+		}
 
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) == 0 {
@@ -120,7 +126,7 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 
 		resp := s.handleFrame(ctx, trimmed)
 		if resp != nil {
-			if encErr := enc.Encode(resp); encErr != nil {
+			if encErr := writeFrame(w, resp); encErr != nil {
 				return encErr
 			}
 		}
@@ -128,6 +134,22 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			return nil
 		}
 	}
+}
+
+func writeFrame(w io.Writer, resp *rpcResponse) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(resp); err != nil {
+		return err
+	}
+	frame := bytes.TrimRight(buf.Bytes(), "\r\n")
+	if bytes.ContainsAny(frame, "\r\n") {
+		return errors.New("json-rpc response frame contains raw newline")
+	}
+	frame = append(frame, '\n')
+	_, err := w.Write(frame)
+	return err
 }
 
 func readLineLimited(br *bufio.Reader, limit int) ([]byte, error) {

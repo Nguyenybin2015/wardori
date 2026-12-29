@@ -175,7 +175,7 @@ func writeFileAtomic(dst string, data []byte, mode fs.FileMode) (err error) {
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, dst)
+	return moveFile(tmpName, dst, mode)
 }
 
 // writeFiles replaces existing files atomically while preserving file modes. If
@@ -220,7 +220,9 @@ func writeFiles(dir string, before, after map[string][]byte) (changed []string, 
 // allowedEnv is what package managers may see. The repository can choose which
 // registry is contacted, so credentials of the environment must stay out.
 var allowedEnv = []string{
-	"PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "COMSPEC", "PATHEXT",
+	"PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "HOMEDRIVE", "HOMEPATH",
+	"COMSPEC", "PATHEXT", "OS", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES",
+	"NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
 	"TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
 	"NPM_CONFIG_REGISTRY", "NPM_CONFIG_CACHE", "NPM_CONFIG_USERCONFIG",
@@ -232,22 +234,43 @@ var allowedEnv = []string{
 
 func sanitizedEnv(extraEnv []string) []string {
 	var env []string
-	for _, kv := range os.Environ() {
+	index := make(map[string]int)
+	set := func(kv string) {
 		key, _, _ := strings.Cut(kv, "=")
-		if slices.Contains(allowedEnv, strings.ToUpper(key)) {
+		upper := strings.ToUpper(key)
+		if i, ok := index[upper]; ok {
+			env[i] = kv
+		} else {
+			index[upper] = len(env)
 			env = append(env, kv)
 		}
 	}
-	env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:ssh")
-	env = append(env, extraEnv...)
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if slices.Contains(allowedEnv, strings.ToUpper(key)) {
+			set(kv)
+		}
+	}
+	set("GIT_TERMINAL_PROMPT=0")
+	set("GIT_ALLOW_PROTOCOL=https:ssh")
+	for _, kv := range extraEnv {
+		set(kv)
+	}
 	return env
 }
 
 func run(ctx context.Context, dir string, extraEnv []string, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	execName := name
+	if !filepath.IsAbs(name) {
+		if p, err := resolveTool(name); err == nil {
+			execName = p
+		}
+	}
+	cmd := exec.CommandContext(ctx, execName, args...)
 	cmd.Dir = dir
+	configureProcess(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = sanitizedEnv(extraEnv)
 	var stdout, stderr bytes.Buffer
@@ -257,7 +280,11 @@ func run(ctx context.Context, dir string, extraEnv []string, name string, args .
 			err = ctx.Err()
 		}
 		msg := strings.TrimSpace(cmp.Or(stderr.String(), stdout.String()))
-		return nil, fmt.Errorf("%s %s: %w: %s", name, args[0], err, msg[max(0, len(msg)-2000):])
+		sub := ""
+		if len(args) > 0 {
+			sub = " " + args[0]
+		}
+		return nil, fmt.Errorf("%s%s: %w: %s", name, sub, err, msg[max(0, len(msg)-2000):])
 	}
 	return stdout.Bytes(), nil
 }

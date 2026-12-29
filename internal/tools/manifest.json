@@ -21,6 +21,14 @@
       "darwin/arm64": {
         "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-ARM64.tar.gz",
         "sha256": "83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5"
+      },
+      "windows/amd64": {
+        "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_windows-64bit.zip",
+        "sha256": "a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb"
+      },
+      "windows/arm64": {
+        "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_windows-64bit.zip",
+        "sha256": "a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb"
       }
     }
   },
@@ -46,6 +54,14 @@
       "darwin/arm64": {
         "url": "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_arm64",
         "sha256": "93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5"
+      },
+      "windows/amd64": {
+        "url": "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_windows_amd64.exe",
+        "sha256": "aa70d283726977941ff7a0f227601f763b359b68d81f24e8514e7fe7b90809af"
+      },
+      "windows/arm64": {
+        "url": "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_windows_arm64.exe",
+        "sha256": "b69ad6146847a06e01047dd1f67512745fd725289b67394235608943f6a087d9"
       }
     }
   },
@@ -71,6 +87,14 @@
       "darwin/arm64": {
         "url": "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_osx_arm64",
         "sha256": "d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618"
+      },
+      "windows/amd64": {
+        "url": "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_windows_x86.zip",
+        "sha256": "2e48572b683226f2ee4aa76dfc00e58118499e133a595c8bd2dd86c7aeac940c"
+      },
+      "windows/arm64": {
+        "url": "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_windows_x86.zip",
+        "sha256": "2e48572b683226f2ee4aa76dfc00e58118499e133a595c8bd2dd86c7aeac940c"
       }
     }
   },
@@ -96,6 +120,14 @@
       "darwin/arm64": {
         "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz",
         "sha256": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"
+      },
+      "windows/amd64": {
+        "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip",
+        "sha256": "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e"
+      },
+      "windows/arm64": {
+        "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_arm64.zip",
+        "sha256": "b95f5e4f5c425cedca7ee203d9afd29597e692c4924a12ed42f970537c72cc0f"
       }
     }
   },
@@ -121,6 +153,14 @@
       "darwin/arm64": {
         "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_darwin_arm64.tar.gz",
         "sha256": "24818be31c9473ad791e80802412e0942da8a2747facb53432b0c3053a699053"
+      },
+      "windows/amd64": {
+        "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_windows_amd64.zip",
+        "sha256": "ded1dc54ffa38b527ec49d075ae3725ed1b772582c0388a848cfdaebbae73d5f"
+      },
+      "windows/arm64": {
+        "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_windows_arm64.zip",
+        "sha256": "3e22ca65ced65243dcad2002f8e2b80b705aa8666c80d22fde418c83fe179254"
       }
     }
   },
@@ -146,6 +186,14 @@
       "darwin/arm64": {
         "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_darwin_arm64.tar.gz",
         "sha256": "0b7a3ebc5060c8b5d45c3f888c8d51c7d07b722326618c4bd3b1cfcffc5ed2e8"
+      },
+      "windows/amd64": {
+        "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_windows_amd64.zip",
+        "sha256": "e9d699622f579ee1b0d59b2bac2a1acdde839a47f7fe38226310c694c278bcbb"
+      },
+      "windows/arm64": {
+        "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_windows_amd64.zip",
+        "sha256": "e9d699622f579ee1b0d59b2bac2a1acdde839a47f7fe38226310c694c278bcbb"
       }
     }
   }

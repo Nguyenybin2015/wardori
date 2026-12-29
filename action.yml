@@ -35,11 +35,15 @@ runs:
         path: |
           ~/.local/share/wardori
           ~/.cache/trivy
+          ~/AppData/Local/wardori
+          ~/AppData/Local/trivy
         key: wardori-${{ runner.os }}-${{ runner.arch }}-${{ steps.manifest.outputs.hash }}
     - shell: bash
       run: |
-        cd "$GITHUB_ACTION_PATH" && go build -o "$RUNNER_TEMP/wardori" ./cmd/wardori
-        "$RUNNER_TEMP/wardori" tools install
+        ext=""
+        [ "${RUNNER_OS:-}" = "Windows" ] && ext=".exe"
+        cd "$GITHUB_ACTION_PATH" && go build -o "$RUNNER_TEMP/wardori$ext" ./cmd/wardori
+        "$RUNNER_TEMP/wardori$ext" tools install
     - id: scan
       shell: bash
       env:
@@ -61,7 +65,8 @@ runs:
         STRICT: ${{ inputs.strict }}
         REPO: ${{ github.server_url }}/${{ github.repository }}
       run: |
-        ws="$RUNNER_TEMP/wardori"; out="$RUNNER_TEMP/wardori-report"
+        ws="$RUNNER_TEMP/wardori"; [ "${RUNNER_OS:-}" = "Windows" ] && ws="$RUNNER_TEMP/wardori.exe"
+        out="$RUNNER_TEMP/wardori-report"
         rm -f "$out.json" "$out.sarif" "$out.md"
         args=(-o "json=$out.json" -o "sarif=$out.sarif" -o "markdown=$out.md")
         [ -n "$FAIL_ON" ] && args+=(--fail-on "$FAIL_ON")
