@@ -34,7 +34,8 @@ export type Flag =
   | 'riskOwner'
   | 'export'
   | 'tickets'
-  | 'staleProjects';
+  | 'staleProjects'
+  | 'upgrades';
 export type Features = Record<Flag, boolean>;
 export interface FeatureSettings extends Features {
   slackConfigured: boolean;
@@ -103,6 +104,34 @@ export interface Package {
   licenses?: string[];
   path?: string[];
   file?: string;
+}
+/** One change of a dependency, and the open issues that it ends. */
+export interface Upgrade {
+  projectId: Id;
+  projectName: string;
+  environment: string;
+  kind: Kind;
+  ecosystem: string;
+  name: string;
+  version: string;
+  file: string;
+  direct: boolean;
+  /** "" when no single version is known to fix all issues. */
+  fixedVersion: string;
+  major: boolean;
+  counts: Counts;
+  issues: number;
+  score: number;
+  kev: boolean;
+  path?: string[];
+  findings: { id: Id; ruleId: string; severity: Severity; title: string }[];
+}
+export interface UpgradeList {
+  items: Upgrade[];
+  total: number;
+  issues: number;
+  /** Open issues in packages for which no fix exists. */
+  unfixable: number;
 }
 export interface Issue {
   id: Id;

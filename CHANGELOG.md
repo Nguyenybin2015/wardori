@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- Upgrades: a page that groups the open issues of dependencies and images by the upgrade that ends them. It
+  picks the version as `wardori fix` does. "Copy for AI" there fits far more issues than on the Issues page
 - Projects without a complete scan for 14 days are marked in the list and on their page, and counted on the overview. An
   administrator changes the number of days or turns this off under Settings, Feature flags
 - Secrets in git history: `wardori scan . --with gitleaks-history` finds passwords and keys that were removed from the code but

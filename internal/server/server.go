@@ -234,6 +234,8 @@ func (s *server) routes() []route {
 		{"GET /api/findings", person, s.listFindings},
 		{"GET /api/findings/export", person, s.exportFindings},
 		{"GET /api/findings/ai-markdown", person, s.aiMarkdown},
+		{"GET /api/upgrades", person, s.listUpgrades},
+		{"GET /api/upgrades/ai-markdown", person, s.upgradesAIMarkdown},
 		{"GET /api/findings/{id}", person, s.getFinding},
 		{"PATCH /api/findings/{id}", person, s.triage},
 		{"POST /api/findings/{id}/ticket", person, s.createTicket},

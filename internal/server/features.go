@@ -42,6 +42,7 @@ const (
 	flagExport           flag = "export"
 	flagTickets          flag = "tickets"
 	flagStaleProjects    flag = "staleProjects"
+	flagUpgrades         flag = "upgrades"
 )
 
 // flagDefaults has every flag, with its value until an administrator changes it.
@@ -50,7 +51,7 @@ var flagDefaults = features{
 	flagManualScan: true, flagScheduledScan: true, flagWebhookScan: true, flagReportUpload: true,
 	flagScanDependencies: true, flagScanCode: true, flagScanSecrets: true, flagScanConfig: true, flagScanLicenses: true,
 	flagIgnoreIssues: true, flagAIExport: true, flagPackages: true, flagTrends: true, flagSlackNew: true, flagRiskOwner: true, flagExport: true,
-	flagStaleProjects: true,
+	flagStaleProjects: true, flagUpgrades: true,
 }
 
 // scanFlags are the kinds that scans on the server look for.

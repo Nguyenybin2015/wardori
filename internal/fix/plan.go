@@ -185,6 +185,17 @@ func (g *group) resolve() (Upgrade, bool) {
 	return u, true
 }
 
+// Target picks the version that a plan would upgrade a package to, given the
+// FixedVersion of each of its findings. ok is false when none can be trusted.
+func Target(ecosystem, name, from string, fixes []string) (to string, major, ok bool) {
+	g := group{Upgrade: Upgrade{Ecosystem: ecosystem, Name: name, From: from}}
+	for _, f := range fixes {
+		g.findings = append(g.findings, fixable{fixed: f})
+	}
+	u, ok := g.resolve()
+	return u.To, u.Major, ok
+}
+
 // parseFixes returns the sorted versions in a comma-separated list.
 func parseFixes(ecosystem, list string) []version {
 	var fixes []version

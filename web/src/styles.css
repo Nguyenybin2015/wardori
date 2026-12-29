@@ -359,6 +359,10 @@ details[open] > summary::before { transform: rotate(45deg); }
 summary:hover { background: var(--raised); }
 .scan-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--ink-2); margin-right: auto; }
 details > :is(.notice, .muted) { margin: 0 16px 14px; }
+details.inline { margin-top: 4px; }
+details.inline > summary { display: inline-flex; padding: 2px 6px 2px 0; }
+details.inline > ul { display: grid; gap: 6px; padding: 6px 0 6px 14px; }
+details.inline li { overflow-wrap: anywhere; }
 .runs { padding: 0 16px 12px; }
 .runs li { display: grid; grid-template-columns: 120px minmax(140px, 1fr) minmax(120px, 1.4fr) 80px; gap: 4px 12px; padding: 8px 10px; border-top: 1px solid var(--line); }
 .runs li.bad { background: var(--bad-wash); }
@@ -430,6 +434,7 @@ details > :is(.notice, .muted) { margin: 0 16px 14px; }
   .login-form { align-self: start; }
 }
 @media (max-width: 560px) {
+  .side nav .icon { display: none; } /* five entries do not fit with them */
   .hero { grid-template-columns: minmax(0, 1fr); padding: 18px 16px; }
   .facts { grid-template-columns: 1fr 1fr; justify-content: stretch; }
   .filters .searchbox { flex-basis: 100%; max-width: none; order: -1; }

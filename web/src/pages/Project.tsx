@@ -25,6 +25,7 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
   const tickets = useFlag('tickets') && atLeast(role, 'member');
   const canScan = useFlag('manualScan');
   const packages = useFlag('packages');
+  const upgrades = useFlag('upgrades');
   const latest = scans.data?.[0];
   const busy = latest?.status === 'queued' || latest?.status === 'running';
   const { reload } = scans;
@@ -111,6 +112,7 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
                 {l}
               </Link>
             ))}
+            {upgrades && <Link to={`/upgrades?project=${encodeURIComponent(id)}`}>Upgrades</Link>}
           </nav>
           {tab === 'scans' ? <Scans scans={scans} project={p} /> : tab === 'packages' && packages ? <Packages base={base} /> : tab === 'keys' && admin ? <Keys p={p} created={key} onSeen={() => setKey(undefined)} /> : <IssueList projectId={id} />}
           {keying && (
