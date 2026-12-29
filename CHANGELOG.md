@@ -2,6 +2,12 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+- Java rules missed code that writes a class name with its package, such as `new java.io.FileInputStream(name)` or a
+  `jakarta.servlet.http.HttpServletRequest` parameter
+
 ## 0.4.5 - 2026-12-28
 
 ### Added
