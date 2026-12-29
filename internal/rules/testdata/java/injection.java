@@ -174,3 +174,24 @@ class ColumnsController {
         jdbc.query("SELECT * FROM t ORDER BY " + other, mapper);
     }
 }
+
+class DirectoryServlet extends HttpServlet {
+    protected void doGet(HttpServletRequest r, HttpServletResponse s) throws Exception {
+        String name = r.getParameter("name");
+        DirContext ctx = connect();
+        // ruleid: wdr-java-ldap-injection
+        ctx.search("ou=users", "(uid=" + name + ")", controls);
+        // ok: wdr-java-ldap-injection
+        ctx.search("ou=users", "(uid={0})", new Object[]{name}, controls);
+        XPath xp = factory.newXPath();
+        // ruleid: wdr-java-xpath-injection
+        xp.evaluate("//user[@name='" + name + "']", doc);
+        // ok: wdr-java-xpath-injection
+        xp.evaluate("//user[@name=$name]", doc);
+        String weak = Double.toString(Math.random());
+        // ruleid: wdr-java-random-session-value
+        s.addCookie(new Cookie("rememberMe", weak));
+        // ok: wdr-java-random-session-value
+        s.addCookie(new Cookie("rememberMe", Long.toString(new SecureRandom().nextLong())));
+    }
+}

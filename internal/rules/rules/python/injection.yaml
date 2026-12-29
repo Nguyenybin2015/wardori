@@ -542,6 +542,10 @@ rules:
       - *allow-list-guard
       - *lookup
       - pattern: os.path.basename(...)
+      - pattern: pathlib.Path(...).name
+      - pattern: pathlib.Path(...).stem
+      - pattern: pathlib.PurePath(...).name
+      - pattern: pathlib.PurePath(...).stem
       - pattern: werkzeug.utils.secure_filename(...)
       - pattern: secure_filename(...)
       - pattern: werkzeug.utils.safe_join(...)
@@ -603,6 +607,36 @@ rules:
       - patterns:
           - pattern: $X
           - pattern-either:
+              - pattern-inside: |
+                  if <... $X.parent != $ROOT ...>:
+                      ...
+                      return ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.parent != $ROOT ...>:
+                      ...
+                      raise ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.parent != $ROOT ...>:
+                      ...
+                      abort(...)
+                  ...
+              - pattern-inside: |
+                  if <... $X.$ABS().parent != $ROOT ...>:
+                      ...
+                      return ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.$ABS().parent != $ROOT ...>:
+                      ...
+                      raise ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.$ABS().parent != $ROOT ...>:
+                      ...
+                      abort(...)
+                  ...
               - pattern-inside: |
                   if <... os.path.commonpath([..., <... $X ...>, ...]) != $ROOT ...>:
                       ...
@@ -687,6 +721,7 @@ rules:
           - pattern-either:
               - pattern: open($PATH, ...)
               - pattern: io.open($PATH, ...)
+              - pattern: codecs.open($PATH, ...)
               - pattern: os.remove($PATH)
               - pattern: os.unlink($PATH)
               - pattern: os.listdir($PATH)
@@ -698,6 +733,25 @@ rules:
           - focus-metavariable: $PATH
       - patterns:
           - pattern-either:
+              # Uploads, archives and many other objects also have open().
+              - patterns:
+                  - pattern: $FILE.open(...)
+                  - pattern-either:
+                      - pattern: ($DIR / $NAME).open(...)
+                      - pattern: $DIR.joinpath(...).open(...)
+                      - pattern: pathlib.Path(...).open(...)
+                      - pattern-inside: |
+                          $FILE = $DIR / $NAME
+                          ...
+                      - pattern-inside: |
+                          $FILE = ($DIR / $NAME).$FN(...)
+                          ...
+                      - pattern-inside: |
+                          $FILE = $DIR.joinpath(...)
+                          ...
+                      - pattern-inside: |
+                          $FILE = pathlib.Path(...)
+                          ...
               - pattern: $FILE.read_text(...)
               - pattern: $FILE.read_bytes(...)
               - pattern: $FILE.write_text(...)
@@ -828,6 +882,16 @@ rules:
               def $F(...): ...
           - pattern: return $HTML
           - metavariable-regex: {metavariable: $HTML, regex: '(?s)^[fF]?["''].*<[a-zA-Z]'}
+          - focus-metavariable: $HTML
+      # The same, built in steps. Flask sends a string as text/html.
+      - patterns:
+          - pattern-inside: |
+              @$APP.route(...)
+              def $F(...):
+                  ...
+                  return $OUT
+          - pattern: $OUT += $HTML
+          - metavariable-regex: {metavariable: $HTML, regex: '(?s)^\(?\s*[fF]?["'']|.*["'']\s*\+|.*\+\s*[fF]?["'']'}
           - focus-metavariable: $HTML
 
 
@@ -1558,3 +1622,128 @@ rules:
       - pattern: lxml.etree.XMLParser(..., no_network=False, ...)
       - pattern: lxml.etree.XMLParser(..., load_dtd=True, ...)
       - pattern: $PARSER.setFeature(xml.sax.handler.feature_external_ges, True)
+
+
+  - id: wdr-py-ldap-injection
+    languages: [python]
+    severity: ERROR
+    message: "Request data is built into an LDAP filter. An attacker can change the filter to log in as someone else or to list every entry."
+    metadata:
+      title: "LDAP injection"
+      cwe: ["CWE-90"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Escape the value with ldap3.utils.conv.escape_filter_chars or ldap.filter.escape_filter_chars."
+      references:
+        - https://cwe.mitre.org/data/definitions/90.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *comparison
+      - *typed-argument
+      - *typed-route
+      - *allow-list-guard
+      - *lookup
+      - pattern: ldap3.utils.conv.escape_filter_chars(...)
+      - pattern: ldap.filter.escape_filter_chars(...)
+      - pattern: ldap.filter.filter_format(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $LDAP.search(..., search_filter=$FILTER, ...)
+              - pattern: $LDAP.search($BASE, $FILTER, ..., attributes=$ATTRS, ...)
+              - pattern: $LDAP.search($BASE, $FILTER, ..., search_scope=$SCOPE, ...)
+              - patterns:
+                  - pattern: $LDAP.search($BASE, $FILTER, ...)
+                  - pattern-inside: |
+                      $LDAP = ldap3.Connection(...)
+                      ...
+              - patterns:
+                  - pattern: $LDAP.search($BASE, $FILTER, ...)
+                  - pattern-inside: |
+                      with ldap3.Connection(...) as $LDAP:
+                          ...
+              - patterns:
+                  - pattern: $LDAP.$FN($BASE, $SCOPE, $FILTER, ...)
+                  - metavariable-regex: {metavariable: $FN, regex: '^search(_s|_st|_ext|_ext_s)$'}
+          - focus-metavariable: $FILTER
+
+
+  - id: wdr-py-xpath-injection
+    languages: [python]
+    severity: ERROR
+    message: "Request data is built into an XPath expression. An attacker can change the expression to skip a check or to read the whole document."
+    metadata:
+      title: "XPath injection"
+      cwe: ["CWE-643"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Keep the expression constant and pass the value as a variable: root.xpath(\"//user[@name=$name]\", name=value)."
+      references:
+        - https://cwe.mitre.org/data/definitions/643.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/XML_Security_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *comparison
+      - *typed-argument
+      - *typed-route
+      - *allow-list-guard
+      - *lookup
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $TREE.xpath($QUERY, ...)
+              - pattern: lxml.etree.XPath($QUERY, ...)
+              - pattern: lxml.etree.ETXPath($QUERY, ...)
+              - pattern: elementpath.select($TREE, $QUERY, ...)
+          - focus-metavariable: $QUERY
+
+
+  - id: wdr-py-random-session-value
+    languages: [python]
+    severity: WARNING
+    message: "A session or cookie value comes from a generator whose output can be predicted from earlier values. An attacker can guess the value of another user."
+    metadata:
+      title: "Predictable session or cookie value"
+      cwe: ["CWE-338"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: MEDIUM
+      severity: medium
+      remediation: "Use secrets.token_urlsafe() or another function of the secrets module."
+      references:
+        - https://cwe.mitre.org/data/definitions/338.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+    pattern-sources:
+      - patterns:
+          - pattern: random.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(random|randint|randrange|choice|choices|sample|getrandbits|randbytes|uniform|triangular|\w+variate|gauss)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $SESSION[$KEY] = $VALUE
+                  - metavariable-regex: {metavariable: $SESSION, regex: '^((flask|request|self\.request)\.)?session$'}
+              - pattern: $RESP.set_cookie($NAME, $VALUE, ...)
+              - pattern: $RESP.set_cookie(..., value=$VALUE, ...)
+          - focus-metavariable: $VALUE

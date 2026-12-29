@@ -196,14 +196,14 @@ rules:
   - id: wdr-py-cookie-flag-disabled
     languages: [python]
     severity: WARNING
-    message: "The session cookie is configured without the Secure or HttpOnly flag. Script or a network attacker can then read the session identifier."
+    message: "A cookie is configured without the Secure or HttpOnly flag. Script or a network attacker can then read it."
     metadata:
-      title: "Session cookie protection disabled in settings"
+      title: "Cookie protection disabled"
       cwe: ["CWE-614"]
       owasp: "A02:2025 - Security Misconfiguration"
       confidence: HIGH
       severity: medium
-      remediation: "Set SESSION_COOKIE_SECURE and SESSION_COOKIE_HTTPONLY to True in production settings."
+      remediation: "Set SESSION_COOKIE_SECURE and SESSION_COOKIE_HTTPONLY to True in production settings, and pass secure=True to set_cookie."
       references:
         - https://cwe.mitre.org/data/definitions/614.html
         - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
@@ -215,7 +215,7 @@ rules:
               - pattern: $APP.config.update(..., $SETTING=False, ...)
           - metavariable-regex: {metavariable: $SETTING, regex: '^(SESSION_COOKIE_SECURE|SESSION_COOKIE_HTTPONLY|CSRF_COOKIE_SECURE)$'}
       - pattern: $RESP.set_cookie("=~/(?i)(sess|token|jwt|auth)/", ..., httponly=False, ...)
-      - pattern: $RESP.set_cookie("=~/(?i)(sess|token|jwt|auth)/", ..., secure=False, ...)
+      - pattern: $RESP.set_cookie(..., secure=False, ...)
 
 
   - id: wdr-py-cors-any-origin-credentials

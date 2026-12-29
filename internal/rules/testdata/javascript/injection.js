@@ -857,3 +857,22 @@ app.post('/stored-code', (req, res) => {
   // ruleid: wdr-js-code-injection
   eval(req.body.expr);
 });
+
+app.get('/directory', (req, res) => {
+  // ruleid: wdr-js-ldap-injection
+  client.search('ou=users', { filter: '(uid=' + req.query.name + ')', scope: 'sub' }, done);
+  // ok: wdr-js-ldap-injection
+  client.search('ou=users', { filter: new EqualityFilter({ attribute: 'uid', value: req.query.name }) }, done);
+  // ruleid: wdr-js-xpath-injection
+  xpath.select("//user[@name='" + req.query.name + "']", doc);
+  // ok: wdr-js-xpath-injection
+  xpath.select('//user', doc);
+});
+
+function stockAbove(limit) {
+  // ruleid: wdr-js-nosql-where
+  const slow = { $where: `this.stock > ${limit}` };
+  // ok: wdr-js-nosql-where
+  const fast = { $where: `this.stock > ${Number(limit)}` };
+  return [slow, fast];
+}

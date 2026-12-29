@@ -26,7 +26,7 @@ rules:
     pattern-sources: &request-data
       - patterns:
           - pattern: (HttpServletRequest $REQ).$GET(...)
-          - metavariable-regex: {metavariable: $GET, regex: '^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getRequestURI|getRequestURL|getPathInfo|getPart|getParts)$'}
+          - metavariable-regex: {metavariable: $GET, regex: '^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getRequestURI|getRequestURL|getPathInfo|getPart|getParts)$'}
       - patterns:
           - pattern-either:
               - pattern: $R $M(..., @RequestParam $TYPE $ARG, ...) { ... }
@@ -151,6 +151,11 @@ rules:
         patterns:
           - pattern: $REPO.$FN(...)
           - metavariable-regex: {metavariable: $FN, regex: '^((find|load|lookup|fetch|select|query)\w*|get\w*By\w*)$'}
+      # An environment variable with a fixed name that does not decide what runs.
+      - patterns:
+          - pattern: '"=~/^(?!(PATH|ENV|IFS|SHELL|CLASSPATH|BASH_ENV|LD_|DYLD_|GIT_|JAVA_|JDK_|NODE_|PYTHON|PERL|RUBY))\w+=$/" + $VALUE'
+          - pattern-inside: $RT.exec($ARGS, new String[]{..., "..." + $VALUE, ...}, ...)
+          - pattern-not-inside: $RT.exec(<... "..." + $VALUE ...>, ...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -158,8 +163,21 @@ rules:
               - pattern: (Runtime $RT).exec($CMD, ...)
               - pattern: new ProcessBuilder($CMD)
               - pattern: new ProcessBuilder($CMD, ...)
-              - pattern: new ProcessBuilder("=~/^(\/(usr\/)?bin\/)?(sh|bash|cmd|cmd\.exe|powershell)$/", $FLAG, $CMD, ...)
+              - pattern: new ProcessBuilder("=~/^(.*\W)?((ba|z|da|k|c|tc|fi|a)?sh|cmd|powershell|pwsh)(\.exe)?$/", $FLAG, $CMD, ...)
+              - pattern: (ProcessBuilder $PB).command($CMD, ...)
+              - pattern: (ProcessBuilder $PB).command("=~/^(.*\W)?((ba|z|da|k|c|tc|fi|a)?sh|cmd|powershell|pwsh)(\.exe)?$/", $FLAG, $CMD, ...)
+          # A list that starts with a fixed program, not a shell: separate arguments.
+          - pattern-not-inside: |
+              $TYPE $CMD = new $LIST(...);
+              $CMD.add("=~/^(?!(.*\W)?((ba|z|da|k|c|tc|fi|a)?sh|cmd|powershell|pwsh|busybox|env|sudo|xargs|python[\d.]*|perl|ruby|node|php)(\.exe)?$)/");
+              ...
           - focus-metavariable: $CMD
+      # With LD_PRELOAD or PATH, the environment also decides what runs.
+      - patterns:
+          - pattern-either:
+              - pattern: Runtime.getRuntime().exec($CMD, $ENV, ...)
+              - pattern: (Runtime $RT).exec($CMD, $ENV, ...)
+          - focus-metavariable: $ENV
 
 
   - id: wdr-java-path-traversal
@@ -527,3 +545,128 @@ rules:
               - pattern: Files.newOutputStream($PATH, ...)
               - pattern: Files.createDirectories($PATH, ...)
           - focus-metavariable: $PATH
+
+
+  - id: wdr-java-ldap-injection
+    languages: [java]
+    severity: ERROR
+    message: "Request data is built into an LDAP filter. An attacker can change the filter to log in as someone else or to list every entry."
+    metadata:
+      title: "LDAP injection"
+      cwe: ["CWE-90"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Pass the value as an argument: ctx.search(base, \"(uid={0})\", new Object[]{name}, controls). Or encode it with LdapEncoder.filterEncode."
+      references:
+        - https://cwe.mitre.org/data/definitions/90.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - patterns:
+          - pattern: $LIB.$FN(...)
+          - metavariable-regex: {metavariable: $FN, regex: '^(filterEncode|encodeForLDAP|encodeFilterValue|escapeLdapFilter\w*|escapeLDAPFilter\w*|escapeLDAPSearchFilter)$'}
+      # These classes encode their value. HardcodedFilter does not.
+      - patterns:
+          - pattern: new $CLASS(...)
+          - metavariable-regex: {metavariable: $CLASS, regex: '^([\w.]*\.)?(EqualsFilter|LikeFilter|WhitespaceWildcardsFilter|GreaterThanOrEqualsFilter|LessThanOrEqualsFilter|BasicAttributes?)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (DirContext $LDAP).search($BASE, $FILTER, ...)
+              - pattern: (InitialDirContext $LDAP).search($BASE, $FILTER, ...)
+              - pattern: (LdapContext $LDAP).search($BASE, $FILTER, ...)
+              - pattern: (InitialLdapContext $LDAP).search($BASE, $FILTER, ...)
+              - pattern: (LdapTemplate $LDAP).search($BASE, $FILTER, ...)
+              - pattern: (LdapTemplate $LDAP).authenticate($BASE, $FILTER, ...)
+          - focus-metavariable: $FILTER
+
+
+  - id: wdr-java-xpath-injection
+    languages: [java]
+    severity: ERROR
+    message: "Request data is built into an XPath expression. An attacker can change the expression to skip a check or to read the whole document."
+    metadata:
+      title: "XPath injection"
+      cwe: ["CWE-643"]
+      owasp: "A05:2025 - Injection"
+      confidence: HIGH
+      severity: high
+      remediation: "Keep the expression constant and give it the value with XPath.setXPathVariableResolver, for example //user[@name=$name]."
+      references:
+        - https://cwe.mitre.org/data/definitions/643.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/XML_Security_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+    pattern-sources: *request-data
+    pattern-sanitizers:
+      - *numeric
+      - *allow-list-guard
+      - *lookup
+      - pattern: $LIB.encodeForXPath(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (XPath $XP).evaluate($QUERY, ...)
+              - pattern: (XPath $XP).evaluateExpression($QUERY, ...)
+              - pattern: (XPath $XP).compile($QUERY)
+              - pattern: XPathFactory.newInstance().newXPath().evaluate($QUERY, ...)
+              - pattern: XPathFactory.newInstance().newXPath().compile($QUERY)
+          - focus-metavariable: $QUERY
+
+
+  - id: wdr-java-random-session-value
+    languages: [java]
+    severity: WARNING
+    message: "A session or cookie value comes from a generator whose output can be predicted from earlier values. An attacker can guess the value of another user."
+    metadata:
+      title: "Predictable session or cookie value"
+      cwe: ["CWE-338"]
+      owasp: "A04:2025 - Cryptographic Failures"
+      confidence: MEDIUM
+      severity: medium
+      remediation: "Use java.security.SecureRandom with at least 16 random bytes."
+      references:
+        - https://cwe.mitre.org/data/definitions/338.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html
+    mode: taint
+    options:
+      interfile: true
+      taint_intrafile: true
+      taint_assume_safe_indexes: true
+    pattern-sources:
+      # Where the generator is made: a Random parameter can hold a SecureRandom.
+      - pattern: new Random(...)
+      - pattern: Math.random()
+      - pattern: ThreadLocalRandom.current()
+      - patterns:
+          - pattern: $RND.$FN(...)
+          - pattern-inside: |
+              class $C { ... Random $RND = new Random(...); ... }
+    pattern-propagators:
+      - pattern: $RND.nextBytes($BYTES)
+        from: $RND
+        to: $BYTES
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new Cookie($NAME, $VALUE)
+              - pattern: (HttpSession $SESSION).setAttribute($NAME, $VALUE)
+              - pattern: $REQ.getSession(...).setAttribute($NAME, $VALUE)
+              - pattern: $REQ.getSession(...).putValue($NAME, $VALUE)
+          - focus-metavariable: $VALUE
