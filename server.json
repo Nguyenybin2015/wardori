@@ -7,11 +7,11 @@
     "url": "https://github.com/Nguyenybin2015/wardori",
     "source": "github"
   },
-  "version": "0.4.5",
+  "version": "0.5.0",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/nguyenybin2015/wardori:v0.4.5",
+      "identifier": "ghcr.io/nguyenybin2015/wardori:v0.5.0",
       "transport": {
         "type": "stdio"
       },

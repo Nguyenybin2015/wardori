@@ -1,7 +1,7 @@
 # Installs the wardori command and its pinned scanners on Windows:
 #   irm https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.ps1 | iex
 # Optional environment variables:
-#   WARDORI_VERSION  Release tag such as v0.4.5 (default: latest)
+#   WARDORI_VERSION  Release tag such as v0.5.0 (default: latest)
 #   WARDORI_BIN      Install directory (default: $env:LOCALAPPDATA\wardori\bin)
 
 Set-StrictMode -Version Latest
