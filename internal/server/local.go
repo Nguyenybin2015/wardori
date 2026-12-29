@@ -317,9 +317,13 @@ func (ls *localState) handleOverview(w http.ResponseWriter, r *http.Request) {
 
 func (ls *localState) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	q := newQuery(r)
-	env := q.environment()
+	env, stale := q.environment(), q.flag("stale")
 	if q.err != nil {
 		_ = writeJSON(w, http.StatusBadRequest, map[string]string{"error": q.err.Error()})
+		return
+	}
+	if stale {
+		_ = writeJSON(w, http.StatusConflict, map[string]string{"error": errFeatureOff.Error()})
 		return
 	}
 	if !ls.matchesEnv(env) {

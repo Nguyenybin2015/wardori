@@ -38,7 +38,7 @@ const gh = (n) => `https://github.com/acme/${n}`;
 export const projects = [
   { id: 1, name: 'storefront', environment: 'production', targetType: 'directory', repoUrl: gh('storefront'), branch: 'main', lastScanAt: ago(0.08), lastScanStatus: 'done' },
   { id: 2, name: 'payments-api', environment: 'production', targetType: 'directory', repoUrl: gh('payments-api'), branch: 'main', lastScanAt: ago(1.2), lastScanStatus: 'done' },
-  { id: 3, name: 'legacy-billing', environment: 'production', targetType: 'directory', repoUrl: gh('legacy-billing'), branch: 'master', lastScanAt: ago(6), lastScanStatus: 'failed' },
+  { id: 3, name: 'legacy-billing', environment: 'production', targetType: 'directory', repoUrl: gh('legacy-billing'), branch: 'master', lastScanAt: ago(23), lastScanStatus: 'failed' },
   { id: 4, name: 'edge-proxy', environment: 'staging', targetType: 'directory', repoUrl: gh('edge-proxy'), branch: 'main', lastScanAt: ago(0.4), lastScanStatus: 'done' },
   { id: 5, name: 'registry.acme.dev/web:2.14', environment: 'production', targetType: 'image', repoUrl: '', branch: '', lastScanAt: ago(0.3), lastScanStatus: 'done' },
   { id: 6, name: 'infra-live', environment: 'production', targetType: 'directory', repoUrl: gh('infra-live'), branch: 'main', lastScanAt: ago(2), lastScanStatus: 'done' },
@@ -127,9 +127,11 @@ for (let k = 0; k < 118; k++) {
 
 const SEV = ['critical', 'high', 'medium', 'low', 'unknown'];
 const count = (fs) => Object.fromEntries(SEV.map((s) => [s, fs.filter((f) => f.severity === s).length]));
+export const stale = { days: 14 };
+const isStale = (p) => features.staleProjects && (!p.lastScanAt || Date.now() - new Date(p.lastScanAt).getTime() > stale.days * DAY);
 export const withCounts = (p) => {
   const open = findings.filter((f) => f.projectId === p.id && f.status === 'open');
-  return { ...p, githubIssues: p.id === 7 || !p.repoUrl ? '' : p.githubIssues ? 'confirmed' : 'unconfirmed', open: count(open), score: Math.max(0, ...open.map((f) => f.score)) };
+  return { ...p, stale: isStale(p), githubIssues: p.id === 7 || !p.repoUrl ? '' : p.githubIssues ? 'confirmed' : 'unconfirmed', open: count(open), score: Math.max(0, ...open.map((f) => f.score)) };
 };
 const RANK = ['none', 'viewer', 'developer', 'member', 'admin'];
 export const covers = (s, name, env) => (s.project === null || (s.project.endsWith('*') ? name.startsWith(s.project.slice(0, -1)) : name === s.project)) && (s.environment === null || s.environment === env);
@@ -142,7 +144,7 @@ export function access(user, name, env) {
 export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
-  scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, scanConfig: true, scanLicenses: true,
+  scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, staleProjects: true, scanConfig: true, scanLicenses: true,
   ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false,
 };
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
@@ -186,7 +188,7 @@ export function overview(user, env) {
   });
   const byKind = {};
   for (const f of open) byKind[f.kind] = (byKind[f.kind] ?? 0) + 1;
-  return { projects: mine.length, open: count(open), byKind, kev: open.filter((f) => f.kev).length, fixable: open.filter((f) => f.package?.fixedVersion).length, fixedLast30d: own.filter((f) => f.fixedAt).length, mttrDays: features.trends ? 11.4 : null, trend: features.trends ? trend : null, topProjects: mine.map(withCounts).sort((a, b) => b.score - a.score).slice(0, 5) };
+  return { projects: mine.length, staleProjects: mine.filter(isStale).length, open: count(open), byKind, kev: open.filter((f) => f.kev).length, fixable: open.filter((f) => f.package?.fixedVersion).length, fixedLast30d: own.filter((f) => f.fixedAt).length, mttrDays: features.trends ? 11.4 : null, trend: features.trends ? trend : null, topProjects: mine.map(withCounts).sort((a, b) => b.score - a.score).slice(0, 5) };
 }
 
 export const runs = (bad) => [

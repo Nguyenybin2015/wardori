@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- Projects without a complete scan for 14 days are marked in the list and on their page, and counted on the overview. An
+  administrator changes the number of days or turns this off under Settings, Feature flags
 - Secrets in git history: `wardori scan . --with gitleaks-history` finds passwords and keys that were removed from the code but
   are still in an earlier commit. Each secret is reported once, with the oldest commit that has it. On the server an
   administrator turns it on under Settings, Feature flags; it starts off

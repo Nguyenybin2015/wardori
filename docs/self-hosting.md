@@ -206,6 +206,7 @@ an installation or upgrade, except secrets in git history, tickets, fix deadline
 | Reports from CI | `wardori scan --push` fails with "this feature is turned off", and so do CI jobs that use it |
 | Secrets in git history (off at first) | Scans on the server do not look at earlier commits. Issues already found there stay open |
 | Dependencies, Code, Secrets, Infrastructure, Licences | Scans on the server leave that kind out. Its known issues stay open. Reports from CI still have every kind |
+| Projects not scanned lately | Projects that were not scanned for long are not marked. The number of days is kept |
 | Ignore issues in the dashboard | Only `.wardori.yml` can ignore issues. Ignored issues stay ignored and can be reopened |
 | Owner of ignored issues | Nobody is named when an issue is ignored. Owners named before are hidden, and gone if somebody ignores the issue again |
 | Export to CSV and HTML, Copy for AI, Package list, Trends and time to fix | The dashboard and the API do not offer them |
