@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.5.0 - 2026-12-29
 
 ### Added
 - Native Windows support (`windows/amd64` and `windows/arm64` binaries): `install.ps1` PowerShell installer, Git Bash support in
