@@ -241,6 +241,7 @@ func (s *server) routes() []route {
 		{"PATCH /api/findings/{id}", person, s.triage},
 		{"POST /api/findings/{id}/ticket", person, s.createTicket},
 		{"PUT /api/findings/{id}/ticket", person, s.linkTicket},
+		{"GET /api/report", person, s.downloadReport},
 		{"POST /api/ingest", tokenOnly, s.ingest},
 
 		{"GET /api/features", adminOnly, s.getFeatures},
@@ -249,6 +250,9 @@ func (s *server) routes() []route {
 		{"PUT /api/sla", adminOnly, s.putSLA},
 		{"GET /api/stale-projects", adminOnly, s.getStaleDays},
 		{"PUT /api/stale-projects", adminOnly, s.putStaleDays},
+		{"GET /api/report-schedule", adminOnly, s.getReportSchedule},
+		{"PUT /api/report-schedule", adminOnly, s.putReportSchedule},
+		{"POST /api/report-schedule/test", adminOnly, s.testReport},
 		{"GET /api/jira", adminOnly, s.getJira},
 		{"PUT /api/jira", adminOnly, s.putJira},
 		{"DELETE /api/jira", adminOnly, s.deleteJira},

@@ -99,6 +99,7 @@ func (s *server) exportFindings(w http.ResponseWriter, r *http.Request, c *calle
 		if format == "csv" {
 			out.WriteString(csvHead)
 		} else {
+			out.WriteString(htmlStart("Wardori issues", exportStyle))
 			fmt.Fprintf(&out, htmlHead, total, now.Format("2006-01-02 15:04"))
 		}
 		rows, _ := tx.Query(ctx, exportQuery+where+" ORDER BY "+order, a...)
@@ -168,22 +169,26 @@ func csvRow(b *bytes.Buffer, e *exportRow) {
 	b.WriteString("\r\n")
 }
 
-const htmlHead = `<!DOCTYPE html>
+const exportStyle = `td:is(:nth-child(2), :nth-child(8), :nth-child(9), :nth-child(10)) { overflow-wrap: normal; }
+td:is(:nth-child(2), :nth-child(9), :nth-child(10)) { white-space: nowrap; }
+`
+
+// htmlStart is the start of every HTML file, up to its first heading. The files load nothing and run no scripts.
+func htmlStart(title, css string) string {
+	return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Wardori issues</title>
+<title>` + title + `</title>
 <style>
 body { font: 14px/1.45 system-ui, sans-serif; color: #14282e; margin: 32px; }
 h1 { font-size: 22px; margin: 0 0 4px; }
 p { margin: 0 0 20px; color: #4c6067; }
-table { border-collapse: collapse; width: 100%%; }
+table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid #d5dddf; overflow-wrap: anywhere; }
 th { font-size: 12px; color: #4c6067; white-space: nowrap; }
-td:is(:nth-child(2), :nth-child(8), :nth-child(9), :nth-child(10)) { overflow-wrap: normal; }
-td:is(:nth-child(2), :nth-child(9), :nth-child(10)) { white-space: nowrap; }
 small { overflow-wrap: anywhere; }
 thead { display: table-header-group; }
 tr { break-inside: avoid; }
@@ -191,10 +196,13 @@ small { display: block; color: #4c6067; }
 .critical, .overdue { color: #a5002b; font-weight: 600; }
 .high { color: #b33c00; font-weight: 600; }
 @media print { body { margin: 0; font-size: 11px; } }
-</style>
+` + css + `</style>
 </head>
 <body>
-<h1>Wardori issues</h1>
+`
+}
+
+const htmlHead = `<h1>Wardori issues</h1>
 <p>Issues: %d. Exported on %s UTC.</p>
 <table>
 <thead><tr><th>ID</th><th>Severity</th><th>Score</th><th>Issue</th><th>Package</th><th>Place</th><th>Project</th><th>Status</th><th>First seen</th><th>Fix by</th></tr></thead>

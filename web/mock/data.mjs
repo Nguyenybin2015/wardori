@@ -129,6 +129,7 @@ for (let k = 0; k < 118; k++) {
 const SEV = ['critical', 'high', 'medium', 'low', 'unknown'];
 const count = (fs) => Object.fromEntries(SEV.map((s) => [s, fs.filter((f) => f.severity === s).length]));
 export const stale = { days: 14 };
+export const schedule = { day: 1, hour: 8 };
 const isStale = (p) => features.staleProjects && (!p.lastScanAt || Date.now() - new Date(p.lastScanAt).getTime() > stale.days * DAY);
 export const withCounts = (p) => {
   const open = findings.filter((f) => f.projectId === p.id && f.status === 'open');
@@ -161,7 +162,7 @@ export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
   scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, checkKeys: true, staleProjects: true, upgrades: true, scanConfig: true, scanLicenses: true,
-  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false,
+  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false, weeklyReport: !process.env.MOCK_NO_SLACK,
 };
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
 const dueAt = (f) => (features.sla && f.status === 'open' && slaDays[f.severity] ? new Date(new Date(f.firstSeen).getTime() + slaDays[f.severity] * 86_400_000).toISOString() : null);

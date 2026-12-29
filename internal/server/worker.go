@@ -128,6 +128,9 @@ func (s *server) maintain(ctx context.Context) {
 	if err := s.notifyOverdue(ctx); err != nil && ctx.Err() == nil {
 		s.log.Error("maintenance failed", "step", "report overdue findings", "err", err)
 	}
+	if err := s.sendWeeklyReports(ctx); err != nil && ctx.Err() == nil {
+		s.log.Error("maintenance failed", "step", "send weekly reports", "err", err)
+	}
 	if s.cfg.Scan == nil {
 		return
 	}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { api, useApi, type Features, type FeatureSettings, type Flag, type SlaDays, type SsoConfig } from '../../api';
 import { Link } from '../../router';
 import { useSession } from '../../session';
@@ -8,6 +8,7 @@ export function FeatureFlags() {
   const settings = useApi<FeatureSettings>('/features');
   const sla = useApi<SlaDays>('/sla');
   const stale = useApi<{ days: number }>('/stale-projects');
+  const report = useApi<Schedule>('/report-schedule');
   return (
     <>
       <p className="intro">A feature flag turns a feature on or off for everyone in your organisation. A change works at once, and turning a feature off deletes no issues.</p>
@@ -19,6 +20,9 @@ export function FeatureFlags() {
       </Load>
       <Load of={stale} rows={2}>
         {(d) => <StaleForm days={d.days} on={settings.data?.staleProjects ?? false} />}
+      </Load>
+      <Load of={report} rows={2}>
+        {(d) => <ReportForm d={d} on={settings.data?.weeklyReport ?? false} slack={settings.data?.slackConfigured ?? false} />}
       </Load>
       <SsoState />
     </>
@@ -52,7 +56,7 @@ const GROUPS: { title: string; flags: [Flag, string, string][] }[] = [
     flags: [
       ['ignoreIssues', 'Ignore issues in the dashboard', 'While this is off, a .wardori.yml file in a repository can still ignore issues, and ignored issues can be reopened.'],
       ['riskOwner', 'Owner of ignored issues', 'Names who answers for ignoring an issue, and lists ignored issues that open again soon or never.'],
-      ['export', 'Export to CSV and HTML', 'Saves the list of issues, with its filters, as a file. It has no code and no secrets.'],
+      ['export', 'Export to CSV and HTML', 'Saves the list of issues, with its filters, or a summary from the overview as a file. Neither has code or secrets.'],
       ['aiExport', 'Copy for AI', 'Copies open issues as text for a coding assistant.'],
       ['packages', 'Package list', 'The packages and licences of each project.'],
       ['trends', 'Trends and time to fix', 'The 30-day chart and the average time to fix on the overview.'],
@@ -67,6 +71,7 @@ const GROUPS: { title: string; flags: [Flag, string, string][] }[] = [
     flags: [
       ['slackNew', 'Message about new issues', 'Sent after a scan that finds new critical or high issues, with numbers and a link only.'],
       ['slaSlack', 'Message about overdue issues', 'At most one a day, with numbers and a link only.'],
+      ['weeklyReport', 'Weekly report', 'Once a week, how many issues are open, new and fixed, with numbers and a link only. You set the day and the hour below.'],
     ],
   },
 ];
@@ -88,7 +93,7 @@ function SwitchList({ f, onSaved }: { f: FeatureSettings; onSaved: (f: FeatureSe
     }
   };
   const slackMissing = !f.slackConfigured && 'Nothing is sent until WARDORI_SLACK_WEBHOOK is set on the server.';
-  const missing: Partial<Record<Flag, string | false>> = { slackNew: slackMissing, slaSlack: slackMissing || (!f.sla && 'Turn on fix deadlines first.') };
+  const missing: Partial<Record<Flag, string | false>> = { slackNew: slackMissing, slaSlack: slackMissing || (!f.sla && 'Turn on fix deadlines first.'), weeklyReport: slackMissing };
   return (
     <>
       {GROUPS.map(({ title, flags }) => (
@@ -99,7 +104,7 @@ function SwitchList({ f, onSaved }: { f: FeatureSettings; onSaved: (f: FeatureSe
               <input
                 type="checkbox"
                 checked={f[flag]}
-                disabled={busy || (flag === 'slaSlack' && Boolean(missing.slaSlack) && !f.slaSlack)}
+                disabled={busy || ((flag === 'slaSlack' || flag === 'weeklyReport') && Boolean(missing[flag]) && !f[flag])}
                 onChange={(e) => void change(title, { [flag]: e.target.checked })}
               />
               <span>
@@ -207,6 +212,73 @@ function StaleForm({ days, on }: { days: number; on: boolean }) {
         <button className="btn primary" disabled={busy}>
           Save
         </button>
+      </div>
+    </form>
+  );
+}
+
+interface Schedule {
+  day: number;
+  hour: number;
+}
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function ReportForm({ d, on, slack }: { d: Schedule; on: boolean; slack: boolean }) {
+  const [state, setState] = useState<{ busy?: boolean; done?: string; error?: Error }>({});
+  const { busy, done, error } = state;
+  const run = async (what: () => Promise<unknown>, done: string) => {
+    setState({ busy: true });
+    try {
+      await what();
+      setState({ done });
+    } catch (e) {
+      setState({ error: e instanceof Error ? e : new Error('Something went wrong.') });
+    }
+  };
+  const save = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    void run(() => api('/report-schedule', { method: 'PUT', body: { day: Number(f.get('day')), hour: Number(f.get('hour')) } }), 'Saved.');
+  };
+  return (
+    <form className="card" onSubmit={save} onChange={() => setState((s) => ({ ...s, done: undefined }))}>
+      <h3>When the weekly report is sent</h3>
+      <p className="muted">
+        The hour is in UTC. After a change, the first report comes at the next chosen time.
+        {!on && ' This is used once “Weekly report” is on.'}
+      </p>
+      <div className="pair">
+        <Field label="Day">
+          {(id) => (
+            <select id={id} name="day" defaultValue={d.day}>
+              {DAYS.map((name, i) => (
+                <option key={name} value={i + 1}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Hour (UTC)">{(id) => <input id={id} name="hour" type="number" min={0} max={23} step={1} required defaultValue={d.hour} />}</Field>
+      </div>
+      {error && <ErrorBox error={error} />}
+      <div role="status" className={done ? 'state ok' : undefined}>
+        {done && (
+          <>
+            <Icon name="ok" />
+            {done}
+          </>
+        )}
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={busy}>
+          Save
+        </button>
+        {on && slack && (
+          <button type="button" className="btn" disabled={busy} onClick={() => void run(() => api('/report-schedule/test', { method: 'POST' }), 'Sent to Slack.')}>
+            Send one now
+          </button>
+        )}
       </div>
     </form>
   );

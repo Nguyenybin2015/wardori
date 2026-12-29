@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- Weekly report: a Slack message with the number of open, new and fixed issues, once a week at a time you choose. It has
+  numbers and a link only. An administrator turns it on under Settings, Feature flags; it starts off
+- Download report: the overview saves a summary of the last 7, 30 or 90 days as an HTML file, with numbers for each
+  severity and project, to send or print. It names no issues. It needs the flag "Export to CSV and HTML"
 - Check leaked keys: `wardori scan . --check-keys` asks GitHub, GitLab, Slack, Stripe, npm, OpenAI and other services whether
   the keys it finds still work. A key that does gets 300 points more, a label and a filter. This sends each key to the service
   that issued it, so it is off until you ask for it: in the CLI and the GitHub Action per run, on the server under Settings,

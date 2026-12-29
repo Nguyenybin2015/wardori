@@ -73,6 +73,7 @@ var matrix = map[string]spec{
 	"GET /api/findings/ai-markdown": {person: 200},
 	"GET /api/findings/export":      {person: 200, path: "/api/findings/export?format=csv"},
 	"GET /api/upgrades":             {person: 200},
+	"GET /api/report":               {person: 200},
 	"GET /api/upgrades/ai-markdown": {person: 200},
 	"POST /api/projects":            {list: true, body: "checked in TestMatrix"},
 	"GET /api/projects/{id}":        {need: 'v', ok: 200}, "PATCH /api/projects/{id}": {need: 'm', ok: 200, body: `{"branch":"dev"}`},
@@ -117,6 +118,9 @@ var matrix = map[string]spec{
 	"PUT /api/sla":                    {admin: 400, body: `{}`},
 	"GET /api/stale-projects":         {admin: 200},
 	"PUT /api/stale-projects":         {admin: 400, body: `{}`},
+	"GET /api/report-schedule":        {admin: 200},
+	"PUT /api/report-schedule":        {admin: 400, body: `{}`},
+	"POST /api/report-schedule/test":  {admin: 409},
 }
 
 var testKey = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))

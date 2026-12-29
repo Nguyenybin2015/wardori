@@ -1,17 +1,19 @@
 import { withEnv } from '../access';
-import { KINDS, SEVERITIES, useApi, type Overview } from '../api';
+import { download, KINDS, SEVERITIES, useApi, type Overview } from '../api';
 import { SeverityBar, Trend } from '../charts';
 import { Link, useLocation } from '../router';
 import { useFlag, useSession } from '../session';
-import { cap, Empty, Env, EnvPicker, kindLabel, Load, n, PageHead, Icon, plural, SevCounts, SevGlyph, Time } from '../ui';
+import { cap, Empty, Env, EnvPicker, ErrorBox, kindLabel, Load, n, PageHead, Icon, plural, SevCounts, SevGlyph, Time, useSubmit } from '../ui';
 
 export function OverviewPage() {
   const { user } = useSession();
   const env = useLocation().search.get('environment') ?? '';
   const data = useApi<Overview>(withEnv('/overview', env));
+  const canExport = useFlag('export');
   return (
     <>
       <PageHead title="Overview">
+        {canExport && Boolean(data.data?.projects) && <Report key={env} env={env} />}
         <EnvPicker />
       </PageHead>
       <Load of={data} rows={10}>
@@ -40,6 +42,25 @@ export function OverviewPage() {
         }
       </Load>
     </>
+  );
+}
+
+/** Saves a summary to send to people who do not use the dashboard. */
+function Report({ env }: { env: string }) {
+  const { busy, error, onSubmit } = useSubmit(async (f) => download(withEnv(`/report?days=${f.get('days')}`, env)));
+  return (
+    <div className="report" role="group" aria-label="Download report">
+      <span>Download report</span>
+      {[7, 30, 90].map((days) => (
+        <form key={days} onSubmit={onSubmit}>
+          <input type="hidden" name="days" value={days} />
+          <button className="link-btn" disabled={busy}>
+            {`${days} days`}
+          </button>
+        </form>
+      ))}
+      {error && <ErrorBox error={error} />}
+    </div>
   );
 }
 

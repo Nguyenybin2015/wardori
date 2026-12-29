@@ -117,6 +117,10 @@ async function handle(req, url, body) {
       return { status: 202, json: { scanId: s.id } };
     }
   }
+  if (is('GET', '/report')) {
+    needFlag('export');
+    return { file: 'wardori-report-2026-12-29.html', body: `<h1>Wardori report, ${q.get('days')} days</h1>` };
+  }
   if (is('GET', '/findings/export')) {
     needFlag('export');
     if (q.get('q') === 'toomany') fail(413, 'too many issues for one file, narrow the filters');
@@ -173,6 +177,7 @@ async function handle(req, url, body) {
     const next = { ...db.features, ...(body.sla === false && { slaSlack: false }), ...body };
     if (next.slaSlack && !next.sla) fail(409, 'the Slack message needs fix deadlines to be on');
     if (next.slaSlack && process.env.MOCK_NO_SLACK) fail(409, 'the Slack message needs WARDORI_SLACK_WEBHOOK to be set on the server');
+    if (next.weeklyReport && !db.features.weeklyReport && process.env.MOCK_NO_SLACK) fail(409, 'the weekly report needs WARDORI_SLACK_WEBHOOK to be set on the server');
     if (!['scanDependencies', 'scanCode', 'scanSecrets', 'scanConfig', 'scanLicenses'].some((k) => next[k])) fail(409, 'scans must look for at least one kind of issue; to stop scanning, turn off the flags that start scans');
     Object.assign(db.features, next);
     audit('features.update', '', JSON.stringify(body));
@@ -180,6 +185,12 @@ async function handle(req, url, body) {
   }
   if (is('GET', '/stale-projects')) return { json: db.stale };
   if (is('PUT', '/stale-projects')) return { json: Object.assign(db.stale, body) };
+  if (is('GET', '/report-schedule')) return { json: db.schedule };
+  if (is('PUT', '/report-schedule')) return { json: Object.assign(db.schedule, body) };
+  if (is('POST', '/report-schedule/test')) {
+    needFlag('weeklyReport');
+    return { status: 204 };
+  }
   if (is('GET', '/sla')) return { json: db.slaDays };
   if (is('PUT', '/sla')) {
     Object.assign(db.slaDays, body);

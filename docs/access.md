@@ -74,11 +74,14 @@ users whose organisation role is admin (emergency access).
     GET    /api/features -> every flag as true or false, and slackConfigured     PATCH with the flags to change -> same as GET
                      flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanSecretHistory, checkKeys, scanConfig,
                      scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew, riskOwner, export, tickets,
-                     staleProjects, upgrades
-                     409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on
+                     staleProjects, upgrades, weeklyReport
+                     409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; weeklyReport needs WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on
                      the routes of a feature that is off answer 409 "this feature is turned off", after the permission checks
     GET    /api/sla -> {critical,high,medium,low}: days 1-3650, or null for no deadline     PUT with all four -> same as GET
     GET    /api/stale-projects -> {days}: days 1-365     PUT {days} -> same as GET
+    GET    /api/report-schedule -> {day,hour}: day 1 (Monday) to 7, hour 0-23 in UTC     PUT {day,hour} -> same as GET
+    POST   /api/report-schedule/test -> 204, sends the weekly report to Slack now
+                     409 while weeklyReport is off or without WARDORI_SLACK_WEBHOOK; 429 after 5 in 15 minutes; 502 when Slack refuses it
     GET    /api/upgrades?project=&environment=&severity=&kind=sca,container&kev=1&q=&limit=&offset= (any user)
                      -> {items,total,issues,unfixable}; an item has all open issues of one package version in one file
     GET    /api/upgrades/ai-markdown?project=&environment= (any user) -> text for an assistant; needs aiExport too
@@ -87,6 +90,8 @@ users whose organisation role is admin (emergency access).
     GET    /api/findings?status=ignored&expiring=1-365|never (any user): ignores that end within that many days, or never; sort=expiry
     GET    /api/findings/export?format=csv|html&(filters of /api/findings) (any user) -> file, status open unless given
                      413 above 10,000 issues or 20 MB; 429 while two other exports run
+    GET    /api/report?days=7|30|90&environment= (any user) -> HTML file with numbers of the projects that the user can see, 30 days unless given
+                     409 while export is off
     GET    /api/projects/{id}/owners (member) -> [{id,email}]: everyone who can see the project
     PATCH  /api/findings/{id} {status:"ignored",reason,until|null,owner?}: owner is a user id, the caller when it is missing
                      409 when the project's policy file ignores the finding
