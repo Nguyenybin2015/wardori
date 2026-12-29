@@ -67,6 +67,8 @@ curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install
 | `1` | There are findings the policy does not accept |
 | `2` | A scanner failed; with `--strict` also when something could not be checked |
 
+Automation rules set in the dashboard do not apply to `wardori scan` or its exit code. Use `.wardori.yml` for rules that should gate CI.
+
 To fail only on new findings, keep a report of the main branch (`-o json=base.json`) and pass it with
 `--baseline base.json`. For changes from people you do not trust, add `--untrusted --policy-ref <base commit>`:
 the change can then neither relax its own policy nor make the scan contact hosts it names.

@@ -26,6 +26,7 @@ export const place = (i: Issue) => (i.package?.name ? `${i.package.name}@${i.pac
 /** Who answers for ignoring an issue. */
 export function Owner({ i }: { i: Issue }) {
   if (i.ignoredBy === 'policy') return <span className="muted">Policy file</span>;
+  if (i.ignoredBy === 'rule') return <span className="muted">Rule</span>;
   if (!i.owner) return <span className="muted">No owner</span>;
   return (
     <>

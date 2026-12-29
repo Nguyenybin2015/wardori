@@ -74,7 +74,7 @@ users whose organisation role is admin (emergency access).
     GET    /api/features -> every flag as true or false, and slackConfigured     PATCH with the flags to change -> same as GET
                      flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanSecretHistory, checkKeys, scanConfig,
                      scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew, riskOwner, export, tickets,
-                     staleProjects, upgrades, weeklyReport
+                     staleProjects, upgrades, weeklyReport, automation
                      409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; weeklyReport needs WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on
                      the routes of a feature that is off answer 409 "this feature is turned off", after the permission checks
     GET    /api/sla -> {critical,high,medium,low}: days 1-3650, or null for no deadline     PUT with all four -> same as GET
@@ -95,7 +95,12 @@ users whose organisation role is admin (emergency access).
     GET    /api/projects/{id}/owners (member) -> [{id,email}]: everyone who can see the project
     PATCH  /api/findings/{id} {status:"ignored",reason,until|null,owner?}: owner is a user id, the caller when it is missing
                      409 when the project's policy file ignores the finding
-    Finding -> ignoredBy "user"|"policy"|"", owner {id,email,hasAccess}|null. 409 for owner and expiring while riskOwner is off
+    GET    /api/automation/rules -> [{id,name,enabled,action,conditions,createdAt,createdBy,ignoring,waiting,lastError,lastErrorAt}]
+    POST   /api/automation/rules {name,enabled?,action,conditions} -> 201 (409 when automation off, limit 50, duplicate name, or ticket/ignore flag off)
+    PUT    /api/automation/rules/{id} {name,enabled,action,conditions} -> 200 (full replace)
+    DELETE /api/automation/rules/{id}?reopen=true|false -> 204 (reopen=true reopens issues ignored by the rule)
+    POST   /api/automation/rules/preview {action,conditions} -> {matches,examples:[{id,title,projectName}]} (up to 5)
+    Finding -> ignoredBy "user"|"policy"|"rule"|"", owner {id,email,hasAccess}|null. 409 for owner and expiring while riskOwner is off
 
     GET    /api/jira -> {configured,available,site,email,projectKey,issueType,tokenSet}     available = secret key is set
     PUT    /api/jira {site,email,token?,projectKey,issueType} -> same as GET   (token again when site or email changes)     DELETE /api/jira

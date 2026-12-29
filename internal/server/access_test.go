@@ -118,9 +118,14 @@ var matrix = map[string]spec{
 	"PUT /api/sla":                    {admin: 400, body: `{}`},
 	"GET /api/stale-projects":         {admin: 200},
 	"PUT /api/stale-projects":         {admin: 400, body: `{}`},
-	"GET /api/report-schedule":        {admin: 200},
-	"PUT /api/report-schedule":        {admin: 400, body: `{}`},
-	"POST /api/report-schedule/test":  {admin: 409},
+	"GET /api/report-schedule":           {admin: 200},
+	"PUT /api/report-schedule":           {admin: 400, body: `{}`},
+	"POST /api/report-schedule/test":     {admin: 409},
+	"GET /api/automation/rules":          {admin: 409},
+	"POST /api/automation/rules":         {admin: 409, body: `{}`},
+	"PUT /api/automation/rules/{id}":     {admin: 409, body: `{}`, path: "/api/automation/rules/999999"},
+	"DELETE /api/automation/rules/{id}":  {admin: 409, path: "/api/automation/rules/999999"},
+	"POST /api/automation/rules/preview": {admin: 409, body: `{}`},
 }
 
 var testKey = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))

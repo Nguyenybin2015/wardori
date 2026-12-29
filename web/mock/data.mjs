@@ -162,8 +162,12 @@ export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
   scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, checkKeys: true, staleProjects: true, upgrades: true, scanConfig: true, scanLicenses: true,
-  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false, weeklyReport: !process.env.MOCK_NO_SLACK,
+  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false, weeklyReport: !process.env.MOCK_NO_SLACK, automation: false,
 };
+export const automationRules = [
+  { id: 1, name: 'Unused low dependency noise', enabled: true, action: { type: 'ignore', reason: 'Not imported and no fix available', days: 30 }, conditions: { severities: ['low', 'medium'], kinds: ['sca'], environment: null, project: 'storefront', only: ['notImported', 'noFix'] }, createdAt: ago(10), createdBy: 'admin@example.com', ignoring: 2, waiting: 0, lastError: '', lastErrorAt: null },
+  { id: 2, name: 'Critical production tickets', enabled: true, action: { type: 'ticket', target: 'jira' }, conditions: { severities: ['critical'], environment: 'production' }, createdAt: ago(4), createdBy: 'admin@example.com', ignoring: 0, waiting: 1, lastError: '', lastErrorAt: null },
+];
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
 const dueAt = (f) => (features.sla && f.status === 'open' && slaDays[f.severity] ? new Date(new Date(f.firstSeen).getTime() + slaDays[f.severity] * 86_400_000).toISOString() : null);
 const isOverdue = (f) => Boolean(dueAt(f)) && dueAt(f) <= new Date().toISOString();
@@ -172,7 +176,7 @@ export const me = (u) => ({ ...u, features, canCreateProjects: atLeast(u.role, '
 export const visible = (user, env) => projects.map((p) => ({ ...p, role: access(user, p.name, p.environment).role })).filter((p) => p.role !== 'none' && (!env || p.environment === (env === '-' ? '' : env)));
 export const ownersOf = (p) => users.filter((u) => access(u, p.name, p.environment).role !== 'none').map(({ id, email }) => ({ id, email }));
 const ownerOf = (f, p) => {
-  const u = features.riskOwner && f.status === 'ignored' && f.ignoredBy !== 'policy' && users.find((x) => x.id === f.ownerId);
+  const u = features.riskOwner && f.status === 'ignored' && f.ignoredBy !== 'policy' && f.ignoredBy !== 'rule' && users.find((x) => x.id === f.ownerId);
   return u ? { id: u.id, email: u.email, hasAccess: ownersOf(p).some((o) => o.id === u.id) } : null;
 };
 export const issueFor = (user, f) => {

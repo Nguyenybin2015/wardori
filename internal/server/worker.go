@@ -111,7 +111,7 @@ func (s *server) maintain(ctx context.Context) {
 		{"reopen expired ignores", `WITH due AS (
 				SELECT id FROM findings WHERE status = 'ignored' AND ignore_until <= now() FOR UPDATE SKIP LOCKED
 			), reopened AS (
-				UPDATE findings SET status = 'open', ignored_by = '', ignore_owner = NULL, ignore_reason = '', ignore_until = NULL, closed_at = NULL,
+				UPDATE findings SET status = 'open', ignored_by = '', ignore_owner = NULL, ignore_reason = '', ignore_until = NULL, rule_id = NULL, closed_at = NULL,
 					` + restartSLA + `
 				FROM due WHERE findings.id = due.id RETURNING findings.id
 			)
@@ -130,6 +130,9 @@ func (s *server) maintain(ctx context.Context) {
 	}
 	if err := s.sendWeeklyReports(ctx); err != nil && ctx.Err() == nil {
 		s.log.Error("maintenance failed", "step", "send weekly reports", "err", err)
+	}
+	if err := s.sendAutomationTickets(ctx); err != nil && ctx.Err() == nil {
+		s.log.Error("maintenance failed", "step", "send automation tickets", "err", err)
 	}
 	if s.cfg.Scan == nil {
 		return

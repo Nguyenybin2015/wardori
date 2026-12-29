@@ -37,7 +37,8 @@ export type Flag =
   | 'tickets'
   | 'staleProjects'
   | 'upgrades'
-  | 'weeklyReport';
+  | 'weeklyReport'
+  | 'automation';
 export type Features = Record<Flag, boolean>;
 export interface FeatureSettings extends Features {
   slackConfigured: boolean;
@@ -146,7 +147,7 @@ export interface Issue {
   lastSeen: string;
   fixedAt: string | null;
   ignoreUntil: string | null;
-  ignoredBy: '' | 'user' | 'policy';
+  ignoredBy: '' | 'user' | 'policy' | 'rule';
   /** Who answers for ignoring it; null without one, or while the feature is off. */
   owner: { id: number; email: string; hasAccess: boolean } | null;
   /** Null without one, or while the feature is off. */
@@ -186,6 +187,36 @@ export interface Ticket {
   createdAt: string;
   /** What its link must start with, while one can be added. */
   linkBase?: string;
+}
+export type RuleOnly = 'kev' | 'fixable' | 'noFix' | 'dev' | 'test' | 'imported' | 'notImported' | 'lowEpss';
+export type RuleAction =
+  | { type: 'ignore'; reason: string; days: number }
+  | { type: 'ticket'; target: TicketTarget };
+export interface RuleConditions {
+  severities?: Severity[];
+  kinds?: Kind[];
+  environment: string | null;
+  project?: string;
+  package?: string;
+  issue?: string;
+  only?: RuleOnly[];
+}
+export interface AutomationRule {
+  id: number;
+  name: string;
+  enabled: boolean;
+  action: RuleAction;
+  conditions: RuleConditions;
+  createdAt: string;
+  createdBy: string;
+  ignoring: number;
+  waiting: number;
+  lastError: string;
+  lastErrorAt: string | null;
+}
+export interface RulePreview {
+  matches: number;
+  examples: { id: number; title: string; projectName: string }[];
 }
 export interface JiraConfig {
   configured: boolean;

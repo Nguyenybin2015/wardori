@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- Automation rules: administrators can add rules under Settings, Automation to temporarily ignore matching issues (1 to 365
+  days, never permanent, never KEV or working leaked keys, once per issue) or queue tickets for newly opened or reopened issues
+  on a project's main branch. Rules are a feature flag, off at first, and do not change `wardori scan` exit codes in CI
 - Used in your code: for a vulnerable npm or PyPI package that your code imports, the issue lists which of its functions and
   classes the code uses, in which file and line, and which of those the advisory mentions. "Copy for AI", `--format agent` and
   `wardori_explain` have it too. It changes no score and no gate, because public advisories do not say in a reliable way
