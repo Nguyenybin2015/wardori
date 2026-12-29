@@ -35,7 +35,7 @@ type Options struct {
 	Offline    bool                // no database updates and no network
 	Untrusted  bool                // target may be hostile: never contact hosts it names
 	Kinds      map[model.Kind]bool // nil = all
-	Extra      map[string]bool     // opt-in scanners: checkov, grype
+	Extra      map[string]bool     // opt-in scanners: checkov, grype, gitleaks-history
 	Exclude    []string            // globs relative to target, see policy.MatchGlob
 	Jobs       int                 // 0 = number of CPUs
 
@@ -67,6 +67,7 @@ var adapters = []adapter{
 	{name: "osv-scanner", tool: "osv-scanner", targetType: TargetDirectory, kinds: []model.Kind{model.KindSCA}, run: runOSV},
 	{name: "opengrep", tool: "opengrep", targetType: TargetDirectory, kinds: []model.Kind{model.KindCode}, run: runOpengrep},
 	{name: "gitleaks", tool: "gitleaks", targetType: TargetDirectory, kinds: []model.Kind{model.KindSecret}, run: runGitleaks},
+	{name: model.HistoryScanner, tool: "gitleaks", targetType: TargetDirectory, kinds: []model.Kind{model.KindSecret}, optIn: true, run: runGitleaksHistory},
 	{name: "trivy-config", tool: "trivy", targetType: TargetDirectory, kinds: []model.Kind{model.KindIaC}, run: runTrivyConfig},
 	{name: "checkov", tool: "checkov", targetType: TargetDirectory, kinds: []model.Kind{model.KindIaC}, optIn: true, run: runCheckov},
 	{name: "grype", tool: "grype", targetType: TargetImage, kinds: []model.Kind{model.KindContainer}, optIn: true, run: runGrype},

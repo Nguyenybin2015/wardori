@@ -143,6 +143,7 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 	if err != nil {
 		return nil, err
 	}
+	delete(cfg.Extra, model.HistoryScanner) // earlier commits are not part of the change
 	if f.failOn != "" {
 		if cfg.Policy.FailOn, err = parseSeverity(f.failOn); err != nil {
 			return nil, err

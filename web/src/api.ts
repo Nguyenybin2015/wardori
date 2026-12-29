@@ -23,6 +23,7 @@ export type Flag =
   | 'scanDependencies'
   | 'scanCode'
   | 'scanSecrets'
+  | 'scanSecretHistory'
   | 'scanConfig'
   | 'scanLicenses'
   | 'ignoreIssues'
@@ -130,7 +131,7 @@ export interface Issue {
   cwe?: string[];
   references?: string[];
   package?: Package;
-  location: { file: string; startLine?: number; endLine?: number; snippet?: string; resource?: string };
+  location: { file: string; startLine?: number; endLine?: number; snippet?: string; resource?: string; commit?: string };
   sources: string[] | null;
   reachability?: Reach;
   score: number;

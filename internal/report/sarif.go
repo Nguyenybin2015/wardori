@@ -253,6 +253,9 @@ func newSARIFResult(r *model.Report, id string, index int, f *model.Finding) sar
 	if f.KEV {
 		text += " This vulnerability is known to be exploited."
 	}
+	if c := clean(f.Location.ShortCommit()); c != "" {
+		text += " Found in commit " + c + "."
+	}
 	region := sarifRegion{StartLine: max(1, f.Location.StartLine)}
 	if f.Location.EndLine > region.StartLine {
 		region.EndLine = f.Location.EndLine

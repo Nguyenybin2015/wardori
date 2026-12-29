@@ -54,6 +54,7 @@ wardori scan . --format agent            # compact, token-efficient output for A
 wardori scan . -o html=report.html       # standalone browser report, no server needed
 wardori serve --local                    # interactive local dashboard in RAM, no Postgres needed
 wardori scan . --only secret             # leaked passwords and keys only, fast
+wardori scan . --only secret --with gitleaks-history   # also in earlier commits
 wardori container alpine:latest          # container image scan
 wardori sbom . -o sbom.json              # CycloneDX / SPDX SBOM
 wardori fix .                            # show upgrade plan (touches nothing)

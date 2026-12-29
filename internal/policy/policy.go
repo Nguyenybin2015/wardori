@@ -28,7 +28,7 @@ const (
 	dateLayout  = "2006-01-02"
 )
 
-var optInScanners = []string{"checkov", "grype"}
+var optInScanners = []string{"checkov", "grype", model.HistoryScanner}
 
 type Policy struct {
 	Version int            `yaml:"version"`

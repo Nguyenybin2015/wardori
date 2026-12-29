@@ -21,7 +21,7 @@ export function IssuesPage() {
   );
 }
 
-export const place = (i: Issue) => (i.package?.name ? `${i.package.name}@${i.package.version}` : i.location.file ? `${i.location.file}${i.location.startLine ? `:${i.location.startLine}` : ''}` : (i.location.resource ?? ''));
+export const place = (i: Issue) => (i.package?.name ? `${i.package.name}@${i.package.version}` : i.location.file ? `${i.location.file}${i.location.startLine ? `:${i.location.startLine}` : ''}${i.location.commit ? ` (commit ${i.location.commit.slice(0, 7)})` : ''}` : (i.location.resource ?? ''));
 
 /** Who answers for ignoring an issue. */
 export function Owner({ i }: { i: Issue }) {

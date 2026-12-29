@@ -196,7 +196,7 @@ Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
 ## Feature flags
 
 Under **Settings, Feature flags** an administrator turns features on and off for the whole organisation. Everything is on after
-an installation or upgrade, except tickets, fix deadlines and the Slack message about those. Turning a feature off deletes no issues.
+an installation or upgrade, except secrets in git history, tickets, fix deadlines and the Slack message about those. Turning a feature off deletes no issues.
 
 | Flag | While it is off |
 |---|---|
@@ -204,6 +204,7 @@ an installation or upgrade, except tickets, fix deadlines and the Slack message 
 | Daily scans | Projects are not scanned every day |
 | Scans on push from GitHub | Pushes start no scan. Pushes from that time are not scanned later |
 | Reports from CI | `wardori scan --push` fails with "this feature is turned off", and so do CI jobs that use it |
+| Secrets in git history (off at first) | Scans on the server do not look at earlier commits. Issues already found there stay open |
 | Dependencies, Code, Secrets, Infrastructure, Licences | Scans on the server leave that kind out. Its known issues stay open. Reports from CI still have every kind |
 | Ignore issues in the dashboard | Only `.wardori.yml` can ignore issues. Ignored issues stay ignored and can be reopened |
 | Owner of ignored issues | Nobody is named when an issue is ignored. Owners named before are hidden, and gone if somebody ignores the issue again |
@@ -226,7 +227,7 @@ only numbers and a link. The day is counted in UTC, and a failed message is trie
 ## Tickets
 
 Members create a ticket from the page of an issue. Wardori sends the title, description, advice, project, package and file, and
-a link back. It never sends code, and for a secret only the rule and the file. It does not read the ticket again, and does not
+a link back. It never sends code, and for a secret only the rule, the file and the commit. It does not read the ticket again, and does not
 close it when the issue is fixed. An issue has one ticket. A repository that is in two environments has separate issues there,
 and so separate tickets. Set a target up, then turn on the flag. A tracker on a private address needs
 `WARDORI_ALLOW_PRIVATE_TICKETS=1`.

@@ -406,7 +406,7 @@ licenses:
   deny: []   # e.g. [AGPL-3.0-only, SSPL-1.0]
 
 exclude: []  # e.g. ["test/fixtures/**"]
-scanners: [] # opt-in: checkov, grype
+scanners: [] # opt-in: checkov, grype, gitleaks-history
 `
 
 func initCmd() *cobra.Command {

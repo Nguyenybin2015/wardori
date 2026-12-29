@@ -55,7 +55,7 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
     });
   });
   const p = i.package;
-  const { file, startLine, endLine, snippet, resource } = i.location;
+  const { file, startLine, endLine, snippet, resource, commit } = i.location;
   const command = upgradeCommand(i);
   const history = i.history ?? [];
   const score = explainScore(i);
@@ -151,6 +151,7 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
               <p className="mono break">
                 {file}
                 {startLine ? `:${startLine}${endLine && endLine !== startLine ? `-${endLine}` : ''}` : ''}
+                {commit && ` (commit ${commit.slice(0, 7)})`}
               </p>
               {resource && (
                 <p>

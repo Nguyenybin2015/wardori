@@ -142,7 +142,7 @@ export function access(user, name, env) {
 export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
-  scanDependencies: true, scanCode: true, scanSecrets: true, scanConfig: true, scanLicenses: true,
+  scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, scanConfig: true, scanLicenses: true,
   ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false,
 };
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };
