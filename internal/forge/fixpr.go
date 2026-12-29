@@ -38,61 +38,104 @@ func OpenFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body st
 
 func openFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body string,
 	newClient func(Repo, string) (*Client, error)) (prURL string, err error) {
+	r, err := newFixRepo(ctx, dir, base, token, p, newClient)
+	if err != nil {
+		return "", err
+	}
+	branch := branchName(base, p)
+	baseSHA, tip, err := r.heads(ctx, branch)
+	if err != nil {
+		return "", err
+	}
+	if tip != "" {
+		title, _ := commitMessage(p.Upgrades)
+		return r.client.CreatePR(ctx, PR{Title: title, Body: body, Head: branch, Base: base})
+	}
+	title, failed, err := r.push(ctx, baseSHA, branch, "", p, "")
+	if title == "" {
+		return "", err
+	}
+	prURL, prErr := r.client.CreatePR(ctx, PR{Title: title, Body: withFailed(body, failed), Head: branch, Base: base})
+	return prURL, errors.Join(prErr, err)
+}
+
+// fixRepo is the clone that a fix is made from, and the forge it came from.
+type fixRepo struct {
+	git     *git
+	client  *Client
+	base    string
+	baseRef string
+}
+
+func newFixRepo(ctx context.Context, dir, base, token string, p fix.Plan, newClient func(Repo, string) (*Client, error)) (*fixRepo, error) {
 	if len(p.Upgrades) == 0 {
-		return "", errors.New("nothing to upgrade automatically")
+		return nil, errors.New("nothing to upgrade automatically")
 	}
 	g := &git{dir: dir}
 	remote, err := g.run(ctx, "config", "--get", "remote.origin.url")
 	if err != nil {
-		return "", fmt.Errorf("no remote named origin: %w", err)
+		return nil, fmt.Errorf("no remote named origin: %w", err)
 	}
 	repo, err := ParseRemote(remote)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	client, err := newClient(repo, token)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	g.authenticate(remote, repo, token)
+	r := &fixRepo{git: g, client: client, base: base, baseRef: "refs/heads/" + base}
+	if _, err := g.run(ctx, "check-ref-format", r.baseRef); err != nil {
+		return nil, fmt.Errorf("invalid base branch %q", base)
+	}
+	return r, nil
+}
 
-	baseRef, branch := "refs/heads/"+base, branchName(base, p)
+// heads returns the commits of the base branch and of branch on the remote.
+// The latter is empty when there is no such branch.
+func (r *fixRepo) heads(ctx context.Context, branch string) (baseSHA, tip string, err error) {
 	branchRef := "refs/heads/" + branch
-	if _, err := g.run(ctx, "check-ref-format", baseRef); err != nil {
-		return "", fmt.Errorf("invalid base branch %q", base)
-	}
-	refs, err := g.runNetwork(ctx, "ls-remote", "origin", baseRef, branchRef)
+	refs, err := r.git.runNetwork(ctx, "ls-remote", "origin", r.baseRef, branchRef)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	baseSHA, exists := "", false
 	for line := range strings.Lines(refs) {
 		sha, ref, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		switch ref {
-		case baseRef:
+		case r.baseRef:
 			baseSHA = sha
 		case branchRef:
-			exists = true
+			tip = sha
 		}
 	}
 	if baseSHA == "" {
-		return "", fmt.Errorf("branch %q does not exist on origin", base)
+		return "", "", fmt.Errorf("branch %q does not exist on origin", r.base)
 	}
-	if exists {
-		title, _ := commitMessage(p.Upgrades)
-		return client.CreatePR(ctx, PR{Title: title, Body: body, Head: branch, Base: base})
-	}
+	return baseSHA, tip, nil
+}
 
-	if _, err := g.runNetwork(ctx, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin", baseRef); err != nil {
-		return "", err
+func (r *fixRepo) fetch(ctx context.Context, refs ...string) error {
+	_, err := r.git.runNetwork(ctx, append([]string{"fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin"}, refs...)...)
+	return err
+}
+
+// push applies p on top of baseSHA and pushes the commit to branch, if that
+// still is at lease (empty: does not exist). With a plan hash the commit gets
+// a trailer that UpdateFixPR recognises. The title is empty when nothing was
+// pushed; otherwise err can still hold the upgrades that failed.
+func (r *fixRepo) push(ctx context.Context, baseSHA, branch, lease string, p fix.Plan, plan string) (title string, failed []fix.Upgrade, err error) {
+	g, branchRef := r.git, "refs/heads/"+branch
+	if err := r.fetch(ctx, r.baseRef); err != nil {
+		return "", nil, err
 	}
 	prefix, err := g.run(ctx, "rev-parse", "--show-prefix")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	tmp, err := os.MkdirTemp("", "wardori-fix-")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	tree := filepath.Join(tmp, "tree")
 	defer func() {
@@ -110,50 +153,67 @@ func openFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body st
 		}
 	}()
 	if _, err := g.run(ctx, "worktree", "add", "--quiet", "--detach", tree, baseSHA); err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	wt := &git{dir: filepath.Join(tree, filepath.FromSlash(prefix)), authConfig: g.authConfig, secrets: g.secrets}
 	changed, applyErr := fix.Apply(ctx, wt.dir, p)
 	if len(changed) == 0 {
-		return "", errors.Join(errors.New("no file changed"), applyErr)
+		return "", nil, errors.Join(errors.New("no file changed"), applyErr)
 	}
-	failed := fix.Failed(applyErr)
+	failed = fix.Failed(applyErr)
 	applied := slices.DeleteFunc(slices.Clone(p.Upgrades), func(u fix.Upgrade) bool {
 		return slices.ContainsFunc(failed, func(f fix.Upgrade) bool { return reflect.DeepEqual(u, f) })
 	})
-	if len(failed) > 0 {
-		body += "\n\nThese upgrades could not be applied automatically:\n\n" + upgradeList(failed)
-	}
 	if _, err := wt.run(ctx, append([]string{"add", "--"}, changed...)...); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	title, message := commitMessage(applied)
+	if plan != "" {
+		sum, err := wt.run(ctx, "write-tree")
+		if err != nil {
+			return "", nil, err
+		}
+		message += "\n" + fixTrailer + plan + " " + sum
+	}
 	if err := wt.identify(ctx); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if _, err := wt.run(ctx, "commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", message); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	// The empty lease makes the push fail if the branch has appeared since.
-	if _, err := wt.runNetwork(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+branchRef+":", "origin", "HEAD:"+branchRef); err != nil {
-		return "", errors.Join(err, applyErr)
+	// The lease makes the push fail if the branch has appeared or moved since.
+	if _, err := wt.runNetwork(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+branchRef+":"+lease, "origin", "HEAD:"+branchRef); err != nil {
+		return "", nil, errors.Join(err, applyErr)
 	}
-	prURL, err = client.CreatePR(ctx, PR{Title: title, Body: body, Head: branch, Base: base})
-	return prURL, errors.Join(err, applyErr)
+	return title, failed, applyErr
+}
+
+func withFailed(body string, failed []fix.Upgrade) string {
+	if len(failed) == 0 {
+		return body
+	}
+	return body + "\n\nThese upgrades could not be applied automatically:\n\n" + upgradeList(failed)
 }
 
 func branchName(base string, p fix.Plan) string {
+	baseKey, _ := json.Marshal(base)
+	return "wardori/fix-" + shortHash(append([]string{string(baseKey)}, planKeys(p)...))
+}
+
+func planKeys(p fix.Plan) []string {
 	keys := make([]string, len(p.Upgrades))
 	for i, u := range p.Upgrades {
 		key, _ := json.Marshal([]string{u.Ecosystem, u.File, u.Name, u.From, u.To})
 		keys[i] = string(key)
 	}
 	slices.Sort(keys)
-	baseKey, _ := json.Marshal(base)
-	parts := append([]string{string(baseKey)}, keys...)
+	return keys
+}
+
+func shortHash(parts []string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
-	return "wardori/fix-" + hex.EncodeToString(sum[:6])
+	return hex.EncodeToString(sum[:6])
 }
 
 var textEscaper = strings.NewReplacer("\\", "\\\\", "@", "@\u200b", "#", "#\u200b", "[", "\\[", "]", "\\]", "!", "\\!", "<", "&lt;", ">", "&gt;", "`", "", "|", "\\|")
