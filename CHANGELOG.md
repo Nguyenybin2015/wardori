@@ -4,6 +4,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 
 ## Unreleased
 
+### Added
+- LDAP injection and XPath injection rules for Java, Python and JavaScript
+- `wdr-js-nosql-where`: values joined into a MongoDB `$where` condition
+- `wdr-java-random-session-value`, `wdr-py-random-session-value`: a session or cookie value from a predictable generator
+
+### Changed
+- Java rules follow parameter and header names, `ProcessBuilder.command`, arguments collected in a list and the
+  environment of a command, and report `cookie.setSecure(false)`
+- Python rules follow paths into `codecs.open` and `Path.open`, and Flask pages built with `+=`, and report every cookie
+  set with `secure=False`
+
 ### Fixed
 - Java rules missed code that writes a class name with its package, such as `new java.io.FileInputStream(name)` or a
   `jakarta.servlet.http.HttpServletRequest` parameter

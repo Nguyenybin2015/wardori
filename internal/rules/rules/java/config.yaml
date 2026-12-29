@@ -213,6 +213,7 @@ rules:
               $COOKIE.setHttpOnly(true);
               ...
       - pattern: $COOKIE.setHttpOnly(false);
+      - pattern: (Cookie $COOKIE).setSecure(false);
 
 
   - id: wdr-java-cors-any-origin-credentials

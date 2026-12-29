@@ -610,3 +610,21 @@ def report():
         render_template_string(formatted)
         # ok: wdr-py-template-injection
         return render_template_string('{{ m }}', m=str(e))
+
+
+@app.route("/directory")
+def directory():
+    name = request.args.get("name")
+    conn = ldap3.Connection(server)
+    # ruleid: wdr-py-ldap-injection
+    conn.search("ou=users", f"(uid={name})", attributes=["cn"])
+    # ok: wdr-py-ldap-injection
+    conn.search("ou=users", f"(uid={ldap3.utils.conv.escape_filter_chars(name)})", attributes=["cn"])
+    # ruleid: wdr-py-xpath-injection
+    root.xpath("//user[@name='" + name + "']")
+    # ok: wdr-py-xpath-injection
+    root.xpath("//user[@name=$name]", name=name)
+    # ruleid: wdr-py-random-session-value
+    session["key"] = str(random.random())
+    # ok: wdr-py-random-session-value
+    session["key"] = secrets.token_urlsafe()
