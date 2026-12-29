@@ -26,8 +26,9 @@ and OIDC SSO/RBAC — stays open source without feature paywalls.
   need a human.
 
 ### 2. Deeper reachability and broader ecosystem support
-- Extend reachability beyond Go call graphs (`govulncheck`) and JS/TS + Python
-  import analysis toward symbol-level reachability for TypeScript and Python.
+- Symbol-level reachability for TypeScript and Python waits for data. In December 2026 none of the roughly 15,500 reviewed
+  npm and PyPI advisories on GitHub named the vulnerable function as data. Until that changes, issues list what your
+  code uses of a package, for a person or an assistant to compare with the advisory.
 - Add Bun lockfile (`bun.lock`) support to `wardori fix` once upstream lockfile
   mutation is deterministic and fail-closed.
 

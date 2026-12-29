@@ -14,6 +14,7 @@ const (
 type jsToken struct {
 	kind tokenKind
 	text string
+	pos  int // offset of its start
 }
 
 // lexJS splits JavaScript or TypeScript into tokens, dropping comments, regular
@@ -24,7 +25,8 @@ func lexJS(src string) []jsToken {
 		toks   []jsToken
 		braces []bool // for each open "{", whether it is a template's "${"
 	)
-	add := func(k tokenKind, s string) { toks = append(toks, jsToken{k, s}) }
+	start := 0
+	add := func(k tokenKind, s string) { toks = append(toks, jsToken{k, s, start}) }
 
 	// template reads literal text from i up to the closing backtick or "${".
 	template := func(i int) (text string, next int, open bool) {
@@ -46,6 +48,7 @@ func lexJS(src string) []jsToken {
 
 	for i := 0; i < len(src); {
 		c := src[i]
+		start = i
 		switch {
 		case strings.HasPrefix(src[i:], "//"):
 			n := strings.IndexByte(src[i:], '\n')

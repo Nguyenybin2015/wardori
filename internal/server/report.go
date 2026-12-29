@@ -267,6 +267,12 @@ func validKeyCheck(f *model.Finding) bool {
 		len(k.Host) <= 100 && hostPattern.MatchString(k.Host)
 }
 
+func validUses(uses []model.Use) bool {
+	return len(uses) <= 10 && !slices.ContainsFunc(uses, func(u model.Use) bool {
+		return utf8.RuneCountInString(u.Name) > 300 || len(u.File) > 4096 || u.Line < 0
+	})
+}
+
 // finding returns false for a repeated fingerprint.
 func (c *reportCheck) finding(i int, f *model.Finding) (bool, error) {
 	if f.Reachability == "" {
@@ -287,6 +293,8 @@ func (c *reportCheck) finding(i int, f *model.Finding) (bool, error) {
 		return false, badReport("finding %d has a missing or oversized ruleId or location", i)
 	case f.KeyCheck != nil && !validKeyCheck(f):
 		return false, badReport("finding %d has an invalid keyCheck", i)
+	case !validUses(f.Uses):
+		return false, badReport("finding %d has invalid uses", i)
 	case f.Package != nil && !c.validPackage(f.Package):
 		return false, badReport("finding %d has an invalid package", i)
 	}

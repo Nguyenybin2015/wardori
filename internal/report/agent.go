@@ -19,6 +19,7 @@ type AgentFinding struct {
 	RuleID       string `json:"ruleId"`
 	Score        int    `json:"score"`
 	Reachability string `json:"reachability"`
+	Uses         string `json:"uses,omitempty"` // what the code uses of the package, and where
 	Why          string `json:"why"`
 	ExactFix     string `json:"exactFix"`
 }
@@ -52,6 +53,7 @@ func ToAgentFinding(f model.Finding) AgentFinding {
 		RuleID:       clean(f.RuleID),
 		Score:        f.Score,
 		Reachability: reach,
+		Uses:         usesText(f.Uses),
 		Why:          agentWhy(&f),
 		ExactFix:     agentExactFix(&f),
 	}
@@ -112,6 +114,13 @@ func writeAgent(w io.Writer, r *model.Report, opt Options) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	return enc.Encode(ar)
+}
+
+func usesText(uses []model.Use) string {
+	if len(uses) == 0 {
+		return ""
+	}
+	return "Used in code: " + model.UsesText(uses, clean)
 }
 
 func agentWhy(f *model.Finding) string {

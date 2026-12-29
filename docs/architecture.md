@@ -52,7 +52,7 @@ tracks it over time in a self-hosted dashboard.
     package intel
       func Enrich(ctx, []model.Finding) error              // sets EPSS, KEV in place; cached 24h; error = could not enrich (a warning)
     package reach
-      func Analyze(ctx, target string, pkgs []model.Package, fs []model.Finding, deep bool) error // sets Reachability in place
+      func Analyze(ctx, target string, pkgs []model.Package, fs []model.Finding, deep bool) error // sets Reachability and Uses in place
     package policy
       type Policy; func Load(dir string) (*Policy, error)  // .wardori.yml, missing file = defaults, unknown keys = error
       func Default() *Policy

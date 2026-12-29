@@ -173,6 +173,24 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
             </Section>
           )}
 
+          {!!i.uses?.length && (
+            <Section title="Used in your code">
+              <ul className="uses">
+                {i.uses.map((u) => (
+                  <li key={`${u.name} ${u.file} ${u.line}`}>
+                    <b className={u.name ? 'mono break' : undefined}>{u.name || 'Imported'}</b>
+                    <span className="mono break">
+                      {u.file}
+                      {u.line > 0 && `:${u.line}`}
+                    </span>
+                    {u.inAdvisory && <span className="tag">Named in the advisory</span>}
+                  </li>
+                ))}
+              </ul>
+              <p className="muted">Wardori does not know which function is vulnerable. Compare these names with the advisory.</p>
+            </Section>
+          )}
+
           {p && (
             <Section title="Dependency path">
               {p.path?.length ? (
