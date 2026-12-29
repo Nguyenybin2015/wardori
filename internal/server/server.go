@@ -84,6 +84,7 @@ type server struct {
 	oidc         *oidcClient
 	aead         cipher.AEAD  // nil without a secret key
 	trackers     *http.Client // talks to Jira, GitHub, GitLab, Redmine and webhooks
+	ai           *http.Client // talks to the Anthropic API
 }
 
 func (s *server) close() {
@@ -189,6 +190,7 @@ func newServer(ctx context.Context, cfg Config) (*server, error) {
 		oidc:       newOIDCClient(nil),
 		aead:       aead,
 		trackers:   newPublicClient("the tracker", trackerTimeout, allowPrivateTickets),
+		ai:         newPublicClient("the Anthropic API", aiTimeout, func() bool { return false }),
 	}, nil
 }
 
@@ -241,6 +243,7 @@ func (s *server) routes() []route {
 		{"PATCH /api/findings/{id}", person, s.triage},
 		{"POST /api/findings/{id}/ticket", person, s.createTicket},
 		{"PUT /api/findings/{id}/ticket", person, s.linkTicket},
+		{"POST /api/findings/{id}/suggestion", person, s.suggest},
 		{"GET /api/report", person, s.downloadReport},
 		{"POST /api/ingest", tokenOnly, s.ingest},
 
@@ -258,6 +261,9 @@ func (s *server) routes() []route {
 		{"PUT /api/automation/rules/{id}", adminOnly, s.updateAutomationRule},
 		{"DELETE /api/automation/rules/{id}", adminOnly, s.deleteAutomationRule},
 		{"POST /api/automation/rules/preview", adminOnly, s.previewAutomationRule},
+		{"GET /api/ai", adminOnly, s.getAI},
+		{"PUT /api/ai", adminOnly, s.putAI},
+		{"DELETE /api/ai", adminOnly, s.deleteAI},
 		{"GET /api/jira", adminOnly, s.getJira},
 		{"PUT /api/jira", adminOnly, s.putJira},
 		{"DELETE /api/jira", adminOnly, s.deleteJira},

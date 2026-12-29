@@ -162,8 +162,10 @@ export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
   scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, checkKeys: true, staleProjects: true, upgrades: true, scanConfig: true, scanLicenses: true,
-  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false, weeklyReport: !process.env.MOCK_NO_SLACK, automation: false,
+  ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false, weeklyReport: !process.env.MOCK_NO_SLACK, automation: false, aiTriage: false,
 };
+export const ai = { configured: false, available: !process.env.MOCK_NO_KEY, keySet: false, model: 'claude-opus-5-6', models: ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-haiku-5-5'], dailyLimit: 50, usedToday: 0 };
+export const canSuggest = (user, f) => features.aiTriage && ai.keySet && f.status !== 'fixed' && ['sca', 'container', 'code', 'iac'].includes(f.kind) && issueFor(user, f).canTriage;
 export const automationRules = [
   { id: 1, name: 'Unused low dependency noise', enabled: true, action: { type: 'ignore', reason: 'Not imported and no fix available', days: 30 }, conditions: { severities: ['low', 'medium'], kinds: ['sca'], environment: null, project: 'storefront', only: ['notImported', 'noFix'] }, createdAt: ago(10), createdBy: 'admin@example.com', ignoring: 2, waiting: 0, lastError: '', lastErrorAt: null },
   { id: 2, name: 'Critical production tickets', enabled: true, action: { type: 'ticket', target: 'jira' }, conditions: { severities: ['critical'], environment: 'production' }, createdAt: ago(4), createdBy: 'admin@example.com', ignoring: 0, waiting: 1, lastError: '', lastErrorAt: null },

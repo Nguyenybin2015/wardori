@@ -74,7 +74,7 @@ users whose organisation role is admin (emergency access).
     GET    /api/features -> every flag as true or false, and slackConfigured     PATCH with the flags to change -> same as GET
                      flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanSecretHistory, checkKeys, scanConfig,
                      scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew, riskOwner, export, tickets,
-                     staleProjects, upgrades, weeklyReport, automation
+                     staleProjects, upgrades, weeklyReport, automation, aiTriage
                      409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; weeklyReport needs WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on
                      the routes of a feature that is off answer 409 "this feature is turned off", after the permission checks
     GET    /api/sla -> {critical,high,medium,low}: days 1-3650, or null for no deadline     PUT with all four -> same as GET
@@ -101,6 +101,14 @@ users whose organisation role is admin (emergency access).
     DELETE /api/automation/rules/{id}?reopen=true|false -> 204 (reopen=true reopens issues ignored by the rule)
     POST   /api/automation/rules/preview {action,conditions} -> {matches,examples:[{id,title,projectName}]} (up to 5)
     Finding -> ignoredBy "user"|"policy"|"rule"|"", owner {id,email,hasAccess}|null. 409 for owner and expiring while riskOwner is off
+
+    GET    /api/ai -> {available,configured,keySet,model,dailyLimit,usedToday,models}     available = secret key is set
+    PUT    /api/ai {key?,model,dailyLimit:1-1000} -> same as GET, after Anthropic accepted the key for the model     DELETE /api/ai
+                     400 when it refuses the key or the model; 502 when it cannot be asked
+    POST   /api/findings/{id}/suggestion {} (member) -> {verdict:"likely_real"|"likely_not_a_problem"|"unclear",reason,checks,model,createdBy,createdAt,outdated}
+                     409: AI triage is off or not set up, the issue is fixed, a secret or a licence, or somebody is asking about it already
+                     429: the daily limit is reached. 502: no usable answer. 503: the limit of the key at Anthropic is reached
+    GET    /api/findings/{id} -> adds suggestion|null and canSuggest
 
     GET    /api/jira -> {configured,available,site,email,projectKey,issueType,tokenSet}     available = secret key is set
     PUT    /api/jira {site,email,token?,projectKey,issueType} -> same as GET   (token again when site or email changes)     DELETE /api/jira

@@ -181,13 +181,13 @@ function TrackerForm({ t, c, onSaved, onRemoved }: { t: Tracker; c: TrackerConfi
   );
 }
 
-function NoKey({ name }: { name: string }) {
+export function NoKey({ name, secret = `${name} token` }: { name: string; secret?: string }) {
   return (
     <div className="notice bad">
       <Icon name="issues" />
       <div>
         <p>
-          <b>{name} cannot be used yet.</b> The server has no <code>WARDORI_SECRET_KEY</code>, which encrypts the {name} token. Create a key, set it on the server, keep a copy in a safe place, and restart:
+          <b>{name} cannot be used yet.</b> The server has no <code>WARDORI_SECRET_KEY</code>, which encrypts the {secret}. Create a key, set it on the server, keep a copy in a safe place, and restart:
         </p>
         <div className="cmd">
           <code>openssl rand -base64 32</code>

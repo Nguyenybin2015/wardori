@@ -38,7 +38,8 @@ export type Flag =
   | 'staleProjects'
   | 'upgrades'
   | 'weeklyReport'
-  | 'automation';
+  | 'automation'
+  | 'aiTriage';
 export type Features = Record<Flag, boolean>;
 export interface FeatureSettings extends Features {
   slackConfigured: boolean;
@@ -236,7 +237,22 @@ export interface TrackerConfig {
   site: string;
   project: string;
 }
+export interface AIConfig {
+  configured: boolean;
+  /** The server has the key that encrypts the API key. */
+  available: boolean;
+  keySet: boolean;
+  model: string;
+  models: string[];
+  dailyLimit: number;
+  usedToday: number;
+}
+export type Verdict = 'likely_real' | 'likely_not_a_problem' | 'unclear';
 export interface IssueDetail extends Issue {
+  /** What AI said about the issue. */
+  suggestion: { verdict: Verdict; reason: string; checks: string[]; model: string; createdBy: string; createdAt: string; outdated: boolean } | null;
+  /** The caller can ask AI about it now. */
+  canSuggest: boolean;
   /** Where the caller can create a ticket now. */
   ticketTargets: TicketTarget[];
   history: { at: string; actor: string; action: string; note?: string }[] | null;

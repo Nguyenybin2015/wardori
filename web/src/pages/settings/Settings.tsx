@@ -3,6 +3,7 @@ import { atLeast, useSession } from '../../session';
 import { Empty, PageHead } from '../../ui';
 import { AccessPage } from './Access';
 import { Account } from './Account';
+import { AI } from './AI';
 import { Audit } from './Audit';
 import { Automation } from './Automation';
 import { Environments } from './Environments';
@@ -16,7 +17,7 @@ import { Users } from './Users';
 const SECTIONS = [
   { title: 'You', items: { account: ['My account', Account] } },
   { title: 'People', items: { users: ['Users', Users], groups: ['Groups', Groups], access: ['Access', AccessPage] } },
-  { title: 'Organisation', items: { 'feature-flags': ['Feature flags', FeatureFlags], environments: ['Environments', Environments], sso: ['Single sign-on', Sso], tickets: ['Tickets', Tickets], automation: ['Automation', Automation], tokens: ['API tokens', Tokens], audit: ['Audit log', Audit] } },
+  { title: 'Organisation', items: { 'feature-flags': ['Feature flags', FeatureFlags], environments: ['Environments', Environments], sso: ['Single sign-on', Sso], tickets: ['Tickets', Tickets], automation: ['Automation', Automation], ai: ['AI triage', AI], tokens: ['API tokens', Tokens], audit: ['Audit log', Audit] } },
 ] as const;
 const PAGES = new Map(SECTIONS.flatMap((s) => Object.entries(s.items)));
 

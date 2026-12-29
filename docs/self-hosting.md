@@ -196,7 +196,7 @@ Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
 ## Feature flags
 
 Under **Settings, Feature flags** an administrator turns features on and off for the whole organisation. Everything is on after
-an installation or upgrade, except secrets in git history, the check of leaked keys, tickets, fix deadlines, the Slack message about those, the weekly report and automation rules. Turning a feature off deletes no issues.
+an installation or upgrade, except secrets in git history, the check of leaked keys, tickets, fix deadlines, the Slack message about those, the weekly report, automation rules and AI triage. Turning a feature off deletes no issues.
 
 | Flag | While it is off |
 |---|---|
@@ -216,6 +216,7 @@ an installation or upgrade, except secrets in git history, the check of leaked k
 | Message about new issues | Slack hears nothing about new issues |
 | Weekly report (off at first) | Slack gets no weekly summary. It needs `WARDORI_SLACK_WEBHOOK`. The day and the hour, in UTC, are set below the flags. If the server is down for more than a day after that time, that week has no report |
 | Automation rules (off at first) | Scans apply no rules and queue no tickets. Waiting tickets are dropped during maintenance. Issues already ignored by a rule stay ignored until their end date |
+| AI triage (off at first) | Nobody can ask AI about an issue. Suggestions are hidden, and come back with the flag |
 
 At least one kind of issue must stay on. To stop scanning, turn off the flags that start scans. Single sign-on has its own
 switch on its settings page. Users, access, tokens and the audit log have no flag, and neither has the `wardori` command line.
@@ -234,6 +235,31 @@ per organisation run on reports of each project's main branch:
   delay between tries. It uses the same tracker settings, private-repository checks and safety rules as manual tickets.
 
 Dashboard automation rules do not affect `wardori scan` exit codes in CI.
+
+## AI triage
+
+Members ask Claude, a model of Anthropic, whether an issue is likely a real problem. The answer is a suggestion with a reason
+and what to check first. It ignores nothing, changes no score and no gate, and Wardori never asks by itself.
+
+1. Set `WARDORI_SECRET_KEY` on the server. It encrypts the API key.
+2. Create an API key of one workspace in the [Claude Console](https://platform.claude.com/) and enter it under **Settings, AI triage**. Choose a
+   model and how many questions a day the organisation may ask, 50 unless you change it.
+3. Turn on **AI triage** under **Settings, Feature flags**. The page of an issue then has **Ask AI**.
+
+**What leaves your server:** the title, description, advice and scores of the issue, the package with its dependency path, or
+the file name and the lines of code that the page shows, and which functions of a package your code uses. Wardori does not add
+the names of projects, repositories, environments or people, but code and paths can contain them. Issues about leaked secrets and
+licences are never sent. A secret that no scanner recognised can still be in the code of another issue.
+
+**What it costs:** Anthropic bills your key for each question, by its length. The audit log has the number of tokens of every
+suggestion. A question without a usable answer also counts towards the daily limit, and may cost money.
+
+**Data retention:** Claude Opus 5.6 works only for accounts that let Anthropic keep requests for 30 days. With zero data
+retention, choose Claude Opus 5.5 or another model of the list. If a model declines a question, Anthropic may pass it on
+to another of its models; the page names the one that answered. This is not so for Claude Haiku 5.5.
+
+Text in an issue can come from strangers and may try to influence the answer. Treat it as a second opinion, above all when it
+says that something is not a problem.
 
 ## Fix deadlines
 
