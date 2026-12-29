@@ -303,7 +303,8 @@ func (s *server) cloneAndScan(ctx context.Context, j job) (err error) {
 	if err != nil {
 		return err
 	}
-	rep, err := s.cfg.Scan(ctx, dir, ScanRequest{Project: j.name, Branch: branch, Commit: commit, SourceRepo: j.repo, Skip: settings.skippedKinds(), History: history})
+	rep, err := s.cfg.Scan(ctx, dir, ScanRequest{Project: j.name, Branch: branch, Commit: commit, SourceRepo: j.repo, Skip: settings.skippedKinds(), History: history,
+		CheckKeys: settings.features[flagScanSecrets] && settings.features[flagCheckKeys]})
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

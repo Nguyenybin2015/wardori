@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Nguyenybin2015/wardori/internal/keycheck"
 	"github.com/Nguyenybin2015/wardori/internal/model"
 )
 
@@ -27,12 +28,12 @@ var (
 )
 
 type htmlFinding struct {
-	ID, Title, Kind, KindTitle, Severity, Score     string
-	Package, Fix, Location, Via, EPSS, CVSS, Reach  string
-	Description, Remediation, Snippet, Aliases, CWE string
-	Sources, Fingerprint, IgnoreReason, Licenses    string
-	Links                                           []string
-	KEV, Ignored, Dev                               bool
+	ID, Title, Kind, KindTitle, Severity, Score         string
+	Package, Fix, Location, Via, EPSS, CVSS, Reach, Key string
+	Description, Remediation, Snippet, Aliases, CWE     string
+	Sources, Fingerprint, IgnoreReason, Licenses        string
+	Links                                               []string
+	KEV, KeyWorks, Ignored, Dev                         bool
 }
 
 type htmlCount struct {
@@ -95,7 +96,7 @@ func newHTMLFinding(f *model.Finding) htmlFinding {
 		ID: clean(f.RuleID), Title: clean(f.Title), Kind: clean(string(f.Kind)), KindTitle: kindTitle(f.Kind),
 		Severity: string(normalSeverity(f.Severity)), Score: fmt.Sprint(f.Score),
 		Package: packageText(f.Package), Fix: fixedVersion(f), Location: locationText(f), Via: pathText(f.Package),
-		EPSS: epssText(f.EPSS), Reach: reachText(f.Reachability),
+		EPSS: epssText(f.EPSS), Reach: reachText(f.Reachability), Key: keyText(f.KeyCheck), KeyWorks: f.KeyCheck != nil && f.KeyCheck.Status == keycheck.Active,
 		Description: cleanLines(f.Description), Remediation: cleanLines(f.Remediation), Snippet: cleanLines(f.Location.Snippet),
 		Aliases: list(f.Aliases), CWE: list(f.CWE), Sources: list(f.Sources), Fingerprint: clean(f.Fingerprint),
 		Links: links(f.References), KEV: f.KEV, Ignored: f.Ignored, IgnoreReason: clean(f.IgnoreReason),

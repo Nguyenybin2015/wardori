@@ -196,7 +196,7 @@ Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
 ## Feature flags
 
 Under **Settings, Feature flags** an administrator turns features on and off for the whole organisation. Everything is on after
-an installation or upgrade, except secrets in git history, tickets, fix deadlines and the Slack message about those. Turning a feature off deletes no issues.
+an installation or upgrade, except secrets in git history, the check of leaked keys, tickets, fix deadlines and the Slack message about those. Turning a feature off deletes no issues.
 
 | Flag | While it is off |
 |---|---|
@@ -205,6 +205,7 @@ an installation or upgrade, except secrets in git history, tickets, fix deadline
 | Scans on push from GitHub | Pushes start no scan. Pushes from that time are not scanned later |
 | Reports from CI | `wardori scan --push` fails with "this feature is turned off", and so do CI jobs that use it |
 | Secrets in git history (off at first) | Scans on the server do not look at earlier commits. Issues already found there stay open |
+| Check leaked keys (off at first) | Nobody is asked whether a key still works. While it is on, every scan sends the keys it finds to the services that issued them. A key that worked keeps its label for 30 days if a later report has no answer |
 | Dependencies, Code, Secrets, Infrastructure, Licences | Scans on the server leave that kind out. Its known issues stay open. Reports from CI still have every kind |
 | Upgrades | The page is gone, and the API does not offer it |
 | Projects not scanned lately | Projects that were not scanned for long are not marked. The number of days is kept |

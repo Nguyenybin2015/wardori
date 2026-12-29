@@ -78,6 +78,7 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
             <span>{kindLabel(i.kind)}</span>
             <span className="mono">{i.ruleId}</span>
             {i.kev && <span className="tag kev">Known exploited</span>}
+            {i.keyCheck?.status === 'active' && <span className="tag kev">Key still works</span>}
           </>
         }
       >
@@ -252,6 +253,22 @@ function Body({ i, reload }: { i: IssueDetail; reload: () => void }) {
                 <dd>
                   {reach.label}
                   <small>{reach.help}</small>
+                </dd>
+              </>
+            )}
+            {i.keyCheck && (
+              <>
+                <dt>Key check</dt>
+                <dd>
+                  {i.keyCheck.status === 'active' ? (
+                    <>
+                      Worked on <Time at={i.keyCheck.at} date />, at {i.keyCheck.host}. Revoke it now.
+                    </>
+                  ) : (
+                    <>
+                      Refused by {i.keyCheck.host} on <Time at={i.keyCheck.at} date />. It may still work on a server of your own.
+                    </>
+                  )}
                 </dd>
               </>
             )}

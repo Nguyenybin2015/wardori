@@ -27,6 +27,7 @@ type job struct {
 
 	findings []model.Finding
 	packages []model.Package
+	secrets  map[[32]byte]string
 	note     string // shown on a successful run
 }
 

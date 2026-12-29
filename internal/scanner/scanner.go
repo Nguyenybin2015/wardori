@@ -39,6 +39,8 @@ type Options struct {
 	Exclude    []string            // globs relative to target, see policy.MatchGlob
 	Jobs       int                 // 0 = number of CPUs
 
+	KeepSecrets bool // fill Result.Secrets
+
 	updateDB bool // osv-scanner: download the databases of an offline scan
 }
 
@@ -46,6 +48,7 @@ type Result struct {
 	Run      model.ScannerRun
 	Findings []model.Finding
 	Packages []model.Package
+	Secrets  map[[32]byte]string // the text of secrets by SecretSum; only in memory, never to be printed
 }
 
 type adapter struct {
@@ -171,6 +174,7 @@ func runOne(ctx context.Context, a adapter, opts Options) (res Result) {
 
 	err = a.run(ctx, j)
 	res.Findings, res.Packages = j.results(a)
+	res.Secrets = j.secrets
 	switch {
 	case ctx.Err() != nil:
 		res.Run.Error = "cancelled: " + ctx.Err().Error()

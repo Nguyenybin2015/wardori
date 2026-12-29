@@ -147,6 +147,9 @@ func markdownRow(f *model.Finding) string {
 	if reach := reachText(f.Reachability); reach != "" {
 		facts = append(facts, reach)
 	}
+	if k := keyText(f.KeyCheck); k != "" {
+		facts = append(facts, mdText(k, 160))
+	}
 	if len(facts) > 0 {
 		issue += "<br>" + strings.Join(facts, " · ")
 	}

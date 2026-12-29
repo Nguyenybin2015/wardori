@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Nguyenybin2015/wardori/internal/keycheck"
 	"github.com/Nguyenybin2015/wardori/internal/model"
 )
 
@@ -287,6 +288,18 @@ func reachText(r model.Reachability) string {
 		return "no import found"
 	case model.ReachNotCalled:
 		return "no call found"
+	}
+	return ""
+}
+
+func keyText(k *model.KeyCheck) string {
+	switch {
+	case k == nil:
+		return ""
+	case k.Status == keycheck.Active:
+		return "key still works"
+	case k.Status == keycheck.Refused:
+		return "key refused by " + clean(k.Host)
 	}
 	return ""
 }

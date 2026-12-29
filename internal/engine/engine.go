@@ -7,13 +7,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Nguyenybin2015/wardori/internal/intel"
+	"github.com/Nguyenybin2015/wardori/internal/keycheck"
 	"github.com/Nguyenybin2015/wardori/internal/model"
 	"github.com/Nguyenybin2015/wardori/internal/policy"
 	"github.com/Nguyenybin2015/wardori/internal/reach"
@@ -30,6 +33,10 @@ type Config struct {
 	// Skip leaves kinds out of the report of a directory. Unlike with
 	// Options.Kinds, secrets are still searched for, to hide them in excerpts.
 	Skip []model.Kind
+	// CheckKeys sends leaked keys to who issued them, to learn whether they
+	// still work. Only the person who starts the scan may turn it on.
+	CheckKeys bool
+	KeyClient *http.Client // nil = default
 }
 
 // Scan returns an error only when no report could be made. A scanner that
@@ -48,6 +55,7 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 			opts.Kinds[k] = k == model.KindSecret || !slices.Contains(cfg.Skip, k)
 		}
 	}
+	opts.KeepSecrets = cfg.CheckKeys && !opts.Offline
 	results := scanner.Run(ctx, opts)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -66,10 +74,12 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 	}
 	var found []model.Finding
 	var pkgs []model.Package
+	secrets := map[[32]byte]string{}
 	for _, res := range results {
 		r.Scanners = append(r.Scanners, res.Run)
 		found = append(found, res.Findings...)
 		pkgs = append(pkgs, res.Packages...)
+		maps.Copy(secrets, res.Secrets)
 	}
 	found = pastSecrets(found, r.Scanners)
 	r.Packages = mergePackages(pkgs)
@@ -85,6 +95,10 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 	deduplicated := max(0, rawCount-len(fs))
 	fillPackages(fs, r.Packages)
 
+	wanted := opts.Kinds == nil || opts.Kinds[model.KindSecret]
+	if cfg.CheckKeys && wanted && !slices.Contains(cfg.Skip, model.KindSecret) {
+		r.Scanners = append(r.Scanners, step("key-check", opts.Offline, func() error { return checkKeys(ctx, cfg.KeyClient, fs, secrets) }))
+	}
 	if opts.TargetType == scanner.TargetDirectory {
 		r.Scanners = append(r.Scanners, coverage(ctx, opts, r))
 	}
@@ -313,6 +327,9 @@ func score(f *model.Finding) int {
 		s *= 0.5
 	case model.ReachNotImported:
 		s *= 0.7
+	}
+	if f.KeyCheck != nil && f.KeyCheck.Status == keycheck.Active {
+		s += 300
 	}
 	if f.Package != nil && f.Package.Dev {
 		s *= 0.6

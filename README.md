@@ -156,6 +156,9 @@ For a `pom.xml`, Trivy also asks the Maven repositories named in it. Use
 `--untrusted` for code you do not trust; the server and the CI templates do so for
 cloned repositories and pull requests.
 
+`--check-keys`, which is off, sends each leaked key that it finds to the service that issued it, to learn whether it
+still works. See [Check whether leaked keys still work](docs/ci.md#check-whether-leaked-keys-still-work).
+
 `wardori tools install` downloads the scanners from GitHub.
 
 ## Licence

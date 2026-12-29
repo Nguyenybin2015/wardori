@@ -110,7 +110,7 @@ func TestEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, runErr := opengrep(t, "test", "--strict", "--json", "--config", config, testdata)
+	out, runErr := opengrep(t, "test", "--strict", "--timeout=60", "--json", "--config", config, testdata)
 	var report struct {
 		Results map[string]struct {
 			Checks map[string]struct {

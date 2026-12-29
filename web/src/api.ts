@@ -24,6 +24,7 @@ export type Flag =
   | 'scanCode'
   | 'scanSecrets'
   | 'scanSecretHistory'
+  | 'checkKeys'
   | 'scanConfig'
   | 'scanLicenses'
   | 'ignoreIssues'
@@ -167,6 +168,8 @@ export interface Issue {
   location: { file: string; startLine?: number; endLine?: number; snippet?: string; resource?: string; commit?: string };
   sources: string[] | null;
   reachability?: Reach;
+  /** What the issuer of a leaked key said. */
+  keyCheck?: { status: 'active' | 'refused'; host: string; at: string };
   score: number;
   ignoreReason?: string;
 }

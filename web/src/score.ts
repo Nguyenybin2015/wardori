@@ -26,6 +26,7 @@ export function explainScore(i: Issue): { lines: ScoreLine[]; total: number } {
   if (i.reachability === 'imported') add('Your code imports the package', 40);
   if (i.reachability === 'not_called') times('No call to the vulnerable symbol', 0.5);
   if (i.reachability === 'not_imported') times('No import of the package found', 0.7);
+  if (i.keyCheck?.status === 'active') add('The key still works', 300);
   if (i.package?.dev) times('Development dependency', 0.6);
   if (total > 1000) lines.push({ label: 'Highest possible score', value: '1,000' });
   return { lines, total: Math.max(0, Math.min(1000, total)) };

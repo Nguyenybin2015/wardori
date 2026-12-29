@@ -138,6 +138,9 @@ func agentWhy(f *model.Finding) string {
 	if f.EPSS >= 0.1 {
 		tags = append(tags, fmt.Sprintf("EPSS %.0f%%", f.EPSS*100))
 	}
+	if k := keyText(f.KeyCheck); k != "" {
+		tags = append(tags, k)
+	}
 	if f.Test {
 		tags = append(tags, "test code")
 	}

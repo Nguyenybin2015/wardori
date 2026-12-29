@@ -133,7 +133,18 @@ type gitleak struct {
 func (j *job) parseGitleaks(leaks []gitleak) {
 	for _, l := range leaks {
 		j.findings = append(j.findings, secretFinding(l, j.rel(l.File)))
+		j.keepSecret(l.Secret)
 	}
+}
+
+func (j *job) keepSecret(secret string) {
+	if !j.opts.KeepSecrets {
+		return
+	}
+	if j.secrets == nil {
+		j.secrets = map[[32]byte]string{}
+	}
+	j.secrets[sha256.Sum256([]byte(secret))] = secret
 }
 
 func secretFinding(l gitleak, file string) model.Finding {

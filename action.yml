@@ -7,6 +7,7 @@ inputs:
   strict: {description: "Fail when anything could not be checked, such as a manifest without a lockfile", default: "false"}
   comment: {description: Comment on pull requests (needs pull-requests write), default: "false"}
   fix-pull-request: {description: "Keep a pull request with dependency upgrades open; only on the default branch (needs contents and pull-requests write)", default: "false"}
+  check-keys: {description: "Ask the services that issued leaked keys whether the keys still work; sends each key to its issuer", default: "false"}
   project: {description: "Project name on the server (default: owner/repository)", default: ""}
   environment: {description: "Environment such as production", default: ""}
   url: {description: Wardori server to push results to, default: ""}
@@ -56,6 +57,7 @@ runs:
         BRANCH: ${{ github.ref_name }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         EVENT: ${{ github.event_name }}
+        CHECK_KEYS: ${{ inputs.check-keys }}
         STRICT: ${{ inputs.strict }}
         REPO: ${{ github.server_url }}/${{ github.repository }}
       run: |
@@ -64,6 +66,7 @@ runs:
         args=(-o "json=$out.json" -o "sarif=$out.sarif" -o "markdown=$out.md")
         [ -n "$FAIL_ON" ] && args+=(--fail-on "$FAIL_ON")
         [ "$STRICT" = true ] && args+=(--strict)
+        [ "$CHECK_KEYS" = true ] && args+=(--check-keys)
         if [ -n "$WARDORI_URL" ] && [ -n "$WARDORI_TOKEN" ]; then
           args+=(--push)
         elif [ -n "$WARDORI_URL" ]; then

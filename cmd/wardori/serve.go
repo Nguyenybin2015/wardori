@@ -154,7 +154,7 @@ func serverScanConfig(dir string, p server.ScanRequest) (engine.Config, error) {
 	}
 	cfg.Untrusted = true
 	cfg.Project, cfg.Branch, cfg.Commit, cfg.SourceRepo = p.Project, p.Branch, p.Commit, p.SourceRepo
-	cfg.Skip = p.Skip
+	cfg.Skip, cfg.CheckKeys = p.Skip, p.CheckKeys
 	return cfg, nil
 }
 

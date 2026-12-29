@@ -123,6 +123,19 @@ report says that commits are missing. Other branches, stashes and changes made o
 
 After you revoke the secret, ignore the issue: the text stays in the history, but it opens nothing any more.
 
+## Check whether leaked keys still work
+
+`wardori scan . --check-keys`, or `check-keys: "true"` in the action, asks the service that issued a key whether the
+key still works. With `--with gitleaks-history` this includes the keys in earlier commits. **It sends each key to that
+service**, over HTTPS and without the name of your project, and the request can appear in its log. It only reads, for
+example the name of the user or the balance, and changes nothing there. It is off unless you ask for it, and
+`.wardori.yml` cannot turn it on.
+
+It knows keys of Anthropic, DigitalOcean, GitHub, GitLab, Hugging Face, Notion, npm, OpenAI, Postman, SendGrid, Slack,
+Stripe and Telegram. AWS keys and passwords are not checked. Keys that `.wardori.yml` ignores are sent as well. A key
+that works gets 300 points more. "Refused" does not mean harmless: only the public services are asked, so a key for
+your own GitHub Enterprise or GitLab server is refused too.
+
 ## Send results to the dashboard
 
 Create a key for one project on its page in the dashboard, store it as a secret, and add `--push`:

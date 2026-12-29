@@ -53,7 +53,7 @@
     <span class="what"><strong>{{.Title}}</strong>
       <span class="sub"><code>{{.ID}}</code>{{with .Package}} <code>{{.}}</code>{{end}}{{with .Fix}} <span class="fix">fixed in {{.}}</span>{{end}}{{with .Location}} <span class="loc">{{.}}</span>{{end}}</span>
     </span>
-    <span class="flags">{{if .Ignored}}<span class="flag">ignored</span>{{end}}{{if .KEV}}<span class="flag kev">known exploited</span>{{end}}{{with .EPSS}}<span class="flag">{{.}}</span>{{end}}{{with .Reach}}<span class="flag">{{.}}</span>{{end}}{{if .Dev}}<span class="flag">dev</span>{{end}}</span>
+    <span class="flags">{{if .Ignored}}<span class="flag">ignored</span>{{end}}{{if .KEV}}<span class="flag kev">known exploited</span>{{end}}{{with .EPSS}}<span class="flag">{{.}}</span>{{end}}{{with .Reach}}<span class="flag">{{.}}</span>{{end}}{{if .Key}}<span class="flag{{if .KeyWorks}} kev{{end}}">{{.Key}}</span>{{end}}{{if .Dev}}<span class="flag">dev</span>{{end}}</span>
   </summary>
   <div class="body">
     {{if .Ignored}}<p><strong>Ignored:</strong> {{.IgnoreReason}}</p>{{end}}
