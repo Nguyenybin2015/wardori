@@ -164,6 +164,8 @@ p.count { margin-bottom: 6px; }
 .count-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
 .count-row .count { margin-right: auto; }
 .count-row [role=alert] { flex-basis: 100%; }
+.page-head .report { display: flex; align-self: center; flex-wrap: wrap; align-items: baseline; gap: 0 12px; color: var(--ink-2); }
+.page-head .report [role=alert] { flex-basis: 100%; }
 
 /* Severity */
 .sev { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--ink); }

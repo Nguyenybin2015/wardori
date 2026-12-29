@@ -44,11 +44,12 @@ const (
 	flagTickets          flag = "tickets"
 	flagStaleProjects    flag = "staleProjects"
 	flagUpgrades         flag = "upgrades"
+	flagWeeklyReport     flag = "weeklyReport"
 )
 
 // flagDefaults has every flag, with its value until an administrator changes it.
 var flagDefaults = features{
-	flagSLA: false, flagSLASlack: false, flagTickets: false, flagScanHistory: false, flagCheckKeys: false,
+	flagSLA: false, flagSLASlack: false, flagTickets: false, flagScanHistory: false, flagCheckKeys: false, flagWeeklyReport: false,
 	flagManualScan: true, flagScheduledScan: true, flagWebhookScan: true, flagReportUpload: true,
 	flagScanDependencies: true, flagScanCode: true, flagScanSecrets: true, flagScanConfig: true, flagScanLicenses: true,
 	flagIgnoreIssues: true, flagAIExport: true, flagPackages: true, flagTrends: true, flagSlackNew: true, flagRiskOwner: true, flagExport: true,
@@ -85,14 +86,15 @@ type orgSettings struct {
 	features
 	days      slaDays
 	staleDays int
+	report    reportSchedule
 }
 
 func loadSettings(ctx context.Context, q querier, org int64) (orgSettings, error) {
-	o := orgSettings{features: maps.Clone(flagDefaults), staleDays: defaultStaleDays}
+	o := orgSettings{features: maps.Clone(flagDefaults), staleDays: defaultStaleDays, report: reportSchedule{defaultReportDay, defaultReportHour}}
 	var sla, slaSlack bool
 	var changed features
-	err := q.QueryRow(ctx, "SELECT sla, sla_slack, flags, sla_critical, sla_high, sla_medium, sla_low, stale_days FROM org_settings WHERE org_id = $1", org).
-		Scan(&sla, &slaSlack, &changed, &o.days.Critical, &o.days.High, &o.days.Medium, &o.days.Low, &o.staleDays)
+	err := q.QueryRow(ctx, "SELECT sla, sla_slack, flags, sla_critical, sla_high, sla_medium, sla_low, stale_days, report_day, report_hour FROM org_settings WHERE org_id = $1", org).
+		Scan(&sla, &slaSlack, &changed, &o.days.Critical, &o.days.High, &o.days.Medium, &o.days.Low, &o.staleDays, &o.report.Day, &o.report.Hour)
 	if errors.Is(err, pgx.ErrNoRows) {
 		o.days = slaDays{new(7), new(30), new(90), new(180)}
 		return o, nil
@@ -131,7 +133,7 @@ func (s *server) changeSettings(ctx context.Context, c *caller, action string, c
 		if o, err = loadSettings(ctx, tx, c.org); err != nil {
 			return err
 		}
-		old := maps.Clone(o.features)
+		old, schedule := maps.Clone(o.features), o.report
 		detail, err := change(&o)
 		if err != nil || detail == "" {
 			return err
@@ -146,12 +148,18 @@ func (s *server) changeSettings(ctx context.Context, c *caller, action string, c
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO org_settings (org_id, sla, sla_slack, flags, sla_critical, sla_high, sla_medium, sla_low, stale_days)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (org_id) DO UPDATE SET sla = excluded.sla, sla_slack = excluded.sla_slack,
+		// A time that already passed is not one that the administrator chose.
+		restart := o.report != schedule || o.features[flagWeeklyReport] && !old[flagWeeklyReport]
+		if _, err := tx.Exec(ctx, `INSERT INTO org_settings (org_id, sla, sla_slack, flags, sla_critical, sla_high, sla_medium, sla_low, stale_days, report_day, report_hour, report_after)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $12 THEN now() END) ON CONFLICT (org_id) DO UPDATE SET sla = excluded.sla, sla_slack = excluded.sla_slack,
 				flags = org_settings.flags || excluded.flags,
 				sla_critical = excluded.sla_critical, sla_high = excluded.sla_high, sla_medium = excluded.sla_medium, sla_low = excluded.sla_low,
-				stale_days = excluded.stale_days`,
-			c.org, o.features[flagSLA], o.features[flagSLASlack], flags, o.days.Critical, o.days.High, o.days.Medium, o.days.Low, o.staleDays); err != nil {
+				stale_days = excluded.stale_days, report_day = excluded.report_day, report_hour = excluded.report_hour,
+				report_after = CASE WHEN $12 THEN now() ELSE org_settings.report_after END,
+				report_retry_at = CASE WHEN $12 THEN NULL ELSE org_settings.report_retry_at END,
+				report_tries = CASE WHEN $12 THEN 0 ELSE org_settings.report_tries END`,
+			c.org, o.features[flagSLA], o.features[flagSLASlack], flags, o.days.Critical, o.days.High, o.days.Medium, o.days.Low, o.staleDays,
+			o.report.Day, o.report.Hour, restart); err != nil {
 			return err
 		}
 		return audit(ctx, tx, c.org, c.name, action, "", detail)
@@ -203,6 +211,8 @@ func (s *server) patchFeatures(w http.ResponseWriter, r *http.Request, c *caller
 			return "", fail(http.StatusConflict, "the Slack message needs fix deadlines to be on")
 		case now[flagSLASlack] && !old[flagSLASlack] && s.cfg.SlackWebhook == "":
 			return "", fail(http.StatusConflict, "the Slack message needs WARDORI_SLACK_WEBHOOK to be set on the server")
+		case now[flagWeeklyReport] && !old[flagWeeklyReport] && s.cfg.SlackWebhook == "":
+			return "", errNoReportWebhook
 		case len(now.skippedKinds()) == len(scanFlags):
 			return "", fail(http.StatusConflict, "scans must look for at least one kind of issue; to stop scanning, turn off the flags that start scans")
 		}

@@ -196,7 +196,7 @@ Set `WARDORI_SLACK_WEBHOOK` to announce new findings in a Slack channel.
 ## Feature flags
 
 Under **Settings, Feature flags** an administrator turns features on and off for the whole organisation. Everything is on after
-an installation or upgrade, except secrets in git history, the check of leaked keys, tickets, fix deadlines and the Slack message about those. Turning a feature off deletes no issues.
+an installation or upgrade, except secrets in git history, the check of leaked keys, tickets, fix deadlines, the Slack message about those and the weekly report. Turning a feature off deletes no issues.
 
 | Flag | While it is off |
 |---|---|
@@ -211,9 +211,10 @@ an installation or upgrade, except secrets in git history, the check of leaked k
 | Projects not scanned lately | Projects that were not scanned for long are not marked. The number of days is kept |
 | Ignore issues in the dashboard | Only `.wardori.yml` can ignore issues. Ignored issues stay ignored and can be reopened |
 | Owner of ignored issues | Nobody is named when an issue is ignored. Owners named before are hidden, and gone if somebody ignores the issue again |
-| Export to CSV and HTML, Copy for AI, Package list, Trends and time to fix | The dashboard and the API do not offer them |
+| Export to CSV and HTML (with "Download report" on the overview), Copy for AI, Package list, Trends and time to fix | The dashboard and the API do not offer them |
 | Tickets | No tickets are created. The links to existing ones are hidden, and come back with the flag |
 | Message about new issues | Slack hears nothing about new issues |
+| Weekly report (off at first) | Slack gets no weekly summary. It needs `WARDORI_SLACK_WEBHOOK`. The day and the hour, in UTC, are set below the flags. If the server is down for more than a day after that time, that week has no report |
 
 At least one kind of issue must stay on. To stop scanning, turn off the flags that start scans. Single sign-on has its own
 switch on its settings page. Users, access, tokens and the audit log have no flag, and neither has the `wardori` command line.

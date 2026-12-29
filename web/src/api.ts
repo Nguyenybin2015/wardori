@@ -36,7 +36,8 @@ export type Flag =
   | 'export'
   | 'tickets'
   | 'staleProjects'
-  | 'upgrades';
+  | 'upgrades'
+  | 'weeklyReport';
 export type Features = Record<Flag, boolean>;
 export interface FeatureSettings extends Features {
   slackConfigured: boolean;
