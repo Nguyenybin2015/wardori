@@ -6,11 +6,12 @@ inputs:
   fail-on: {description: "Lowest severity that fails the job (default: fail_on in .wardori.yml, or high)", default: ""}
   strict: {description: "Fail when anything could not be checked, such as a manifest without a lockfile", default: "false"}
   comment: {description: Comment on pull requests (needs pull-requests write), default: "false"}
+  fix-pull-request: {description: "Keep a pull request with dependency upgrades open; only on the default branch (needs contents and pull-requests write)", default: "false"}
   project: {description: "Project name on the server (default: owner/repository)", default: ""}
   environment: {description: "Environment such as production", default: ""}
   url: {description: Wardori server to push results to, default: ""}
   token: {description: Wardori API token, default: ""}
-  github-token: {description: Token used for the comment, default: "${{ github.token }}"}
+  github-token: {description: Token used for the comment and the pull request, default: "${{ github.token }}"}
 outputs:
   sarif: {description: SARIF report path, value: "${{ steps.scan.outputs.sarif }}"}
 runs:
@@ -51,6 +52,10 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         PR: ${{ github.event.pull_request.number }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        FIX_PR: ${{ inputs.fix-pull-request }}
+        BRANCH: ${{ github.ref_name }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        EVENT: ${{ github.event_name }}
         STRICT: ${{ inputs.strict }}
         REPO: ${{ github.server_url }}/${{ github.repository }}
       run: |
@@ -75,5 +80,9 @@ runs:
         [ -f "$out.md" ] && cat "$out.md" >> "$GITHUB_STEP_SUMMARY"
         if [ "$COMMENT" = true ] && [ -n "$PR" ] && [ -f "$out.json" ]; then
           "$ws" comment --report "$out.json" --pr "$PR" --repo "$REPO" || echo "::warning::could not comment on the pull request"
+        fi
+        if [ "$FIX_PR" = true ] && [ -z "$PR" ] && [ "$code" -le 1 ] && [ -f "$out.json" ] &&
+          { [ "$BRANCH" = "$DEFAULT_BRANCH" ] || [ "$EVENT" = schedule ]; }; then
+          "$ws" fix --pr --update --base "$BRANCH" --from "$out.json" -- "$SCAN_PATH" || echo "::warning::could not open a pull request with fixes, or some of them failed"
         fi
         exit "$code"

@@ -65,7 +65,7 @@ func sbomCmd() *cobra.Command {
 }
 
 func fixCmd() *cobra.Command {
-	var apply, pr, major, verify bool
+	var apply, pr, update, major, verify bool
 	var from, base, verifyCmd, policyRef string
 	c := &cobra.Command{
 		Use:   "fix [directory]",
@@ -84,6 +84,9 @@ func fixCmd() *cobra.Command {
 			verifyCmd = strings.TrimSpace(verifyCmd)
 			if verifyCmd != "" {
 				verify = true
+			}
+			if update && !pr {
+				return errors.New("--update needs --pr")
 			}
 			if verify && pr {
 				return errors.New("--verify is only supported with --apply")
@@ -144,6 +147,16 @@ func fixCmd() *cobra.Command {
 						return errors.New("cannot tell the base branch, pass --base")
 					}
 				}
+				if update {
+					res, err := forge.UpdateFixPR(ctx, dir, base, token, plan, prBody(plan))
+					switch {
+					case res.Status == forge.LeftAlone:
+						fmt.Fprintln(out, strings.TrimSpace("Pull request left alone: "+res.Reason+" "+res.URL))
+					case res.URL != "":
+						fmt.Fprintf(out, "Pull request: %s (%s)\n", res.URL, res.Status)
+					}
+					return err
+				}
 				url, err := forge.OpenFixPR(ctx, dir, base, token, plan, prBody(plan))
 				// A URL with an error means the PR is open but some upgrades failed.
 				if url != "" {
@@ -172,6 +185,7 @@ func fixCmd() *cobra.Command {
 	}
 	c.Flags().BoolVar(&apply, "apply", false, "edit manifests and lockfiles in place")
 	c.Flags().BoolVar(&pr, "pr", false, "open a pull or merge request; the working copy is left alone")
+	c.Flags().BoolVar(&update, "update", false, "with --pr: keep one pull request per base branch up to date, instead of one for each set of upgrades")
 	c.Flags().BoolVar(&major, "allow-major", false, "include major version upgrades")
 	c.Flags().BoolVar(&verify, "verify", false, "with --apply: install the upgrades in a temporary copy, run verify_cmd there and keep the edits only if it passes (use --policy-ref or --verify-cmd on untrusted repos)")
 	c.Flags().StringVar(&verifyCmd, "verify-cmd", "", "shell command to verify upgrades after --apply (overrides verify_cmd in .wardori.yml)")

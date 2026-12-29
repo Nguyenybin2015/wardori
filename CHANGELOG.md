@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- One pull request with dependency upgrades that stays up to date: `wardori fix --pr --update`, or `fix-pull-request: "true"` in
+  the GitHub Action. Branches that somebody else changed are left alone, and a closed pull request is not opened again for
+  the same upgrades
 - Upgrades: a page that groups the open issues of dependencies and images by the upgrade that ends them. It
   picks the version as `wardori fix` does. "Copy for AI" there fits far more issues than on the Issues page
 - Projects without a complete scan for 14 days are marked in the list and on their page, and counted on the overview. An

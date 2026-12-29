@@ -224,6 +224,17 @@ func (c *Client) CreatePR(ctx context.Context, pr PR) (string, error) {
 	if existing, err := c.findPR(ctx, pr.Head, pr.Base); err != nil || existing != "" {
 		return existing, err
 	}
+	created, err := c.postPR(ctx, pr)
+	if s := statusOf(err); s == http.StatusConflict || s == http.StatusUnprocessableEntity {
+		// Somebody else may have opened it in the meantime.
+		if existing, findErr := c.findPR(ctx, pr.Head, pr.Base); findErr == nil && existing != "" {
+			return existing, nil
+		}
+	}
+	return created, err
+}
+
+func (c *Client) postPR(ctx context.Context, pr PR) (string, error) {
 	var created struct {
 		HTMLURL string `json:"html_url"`
 		WebURL  string `json:"web_url"`
@@ -236,12 +247,6 @@ func (c *Client) CreatePR(ctx context.Context, pr PR) (string, error) {
 		err = c.do(ctx, http.MethodPost, c.repoPath("/merge_requests"), nil,
 			map[string]any{"title": pr.Title, "description": pr.Body, "source_branch": pr.Head, "target_branch": pr.Base,
 				"remove_source_branch": true}, &created)
-	}
-	if s := statusOf(err); s == http.StatusConflict || s == http.StatusUnprocessableEntity {
-		// Somebody else may have opened it in the meantime.
-		if existing, findErr := c.findPR(ctx, pr.Head, pr.Base); findErr == nil && existing != "" {
-			return existing, nil
-		}
 	}
 	if err != nil {
 		return "", err

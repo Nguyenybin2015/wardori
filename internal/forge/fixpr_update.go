@@ -1,0 +1,255 @@
+package forge
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/Nguyenybin2015/wardori/internal/fix"
+)
+
+// What UpdateFixPR did.
+const (
+	Opened    = "opened"
+	Updated   = "updated"
+	Unchanged = "unchanged"
+	LeftAlone = "left alone"
+)
+
+const (
+	fixTrailer = "Wardori-Fix: "            // and the hash of the plan, and the tree of the commit
+	fixMarker  = "<!-- wardori-fix: %s -->" // in the pull request, with the hash of the plan
+)
+
+type FixPR struct {
+	URL, Status string
+	Reason      string // why the pull request was left alone
+}
+
+// UpdateFixPR keeps one pull request per base branch up to date with p. It
+// replaces only its own commit: a branch that somebody else has changed is left
+// alone, and a pull request that somebody has closed is not opened again for
+// the same upgrades. Each directory of a repository has its own. Like OpenFixPR it can return both a result and an error.
+func UpdateFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body string) (FixPR, error) {
+	sub, err := (&git{dir: dir}).run(ctx, "rev-parse", "--show-prefix")
+	if err != nil {
+		return FixPR{}, err
+	}
+	if sub == "" {
+		return updateFixPR(ctx, dir, base, token, p, body, New)
+	}
+	return updateFixPR(ctx, dir, base, token, p, body, New, sub)
+}
+
+func updateFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body string, newClient func(Repo, string) (*Client, error), sub ...string) (FixPR, error) {
+	r, err := newFixRepo(ctx, dir, base, token, p, newClient)
+	if err != nil {
+		return FixPR{}, err
+	}
+	branch, plan := updateBranch(base, sub...), planHash(p)
+	baseSHA, tip, err := r.heads(ctx, branch)
+	if err != nil {
+		return FixPR{}, err
+	}
+	open, last, err := r.client.fixPRs(ctx, branch, base)
+	if err != nil {
+		return FixPR{}, err
+	}
+	marker := fmt.Sprintf(fixMarker, plan)
+	for _, d := range sub {
+		body = "Directory: " + sanitizeText(d) + "\n\n" + body
+	}
+	body = marker + "\n" + body
+
+	var mine *fixCommit
+	if tip != "" {
+		if err := r.fetch(ctx, r.baseRef, "refs/heads/"+branch); err != nil {
+			return FixPR{}, err
+		}
+		if mine, err = r.fixCommit(ctx, tip); err != nil {
+			return FixPR{}, err
+		}
+		// Nothing gets lost when all commits were in a pull request that was merged.
+		used := open == nil && last != nil && last.merged && last.head == tip
+		if mine == nil && !used {
+			res := FixPR{Status: LeftAlone, Reason: "somebody else has changed the branch " + branch}
+			if open != nil {
+				res.URL = open.url
+			}
+			return res, nil
+		}
+	}
+	if open == nil && last != nil && !last.merged && strings.Contains(last.body, marker) {
+		return FixPR{URL: last.url, Status: LeftAlone, Reason: "it was closed, and the upgrades are still the same"}, nil
+	}
+
+	if mine != nil && mine.plan == plan && !r.changedSince(ctx, mine, baseSHA) {
+		if open != nil && strings.Contains(open.body, marker) {
+			return FixPR{URL: open.url, Status: Unchanged}, nil
+		}
+		// An earlier run pushed the commit and then failed.
+		title, _, _ := strings.Cut(mine.message, "\n")
+		failed := slices.DeleteFunc(slices.Clone(p.Upgrades), func(u fix.Upgrade) bool {
+			u.Fixes = nil // there may be more by now
+			line := strings.TrimSpace(upgradeList([]fix.Upgrade{u}))
+			return strings.Contains(mine.message, "\n"+line+"\n") || strings.Contains(mine.message, "\n"+line+" (")
+		})
+		return r.publish(ctx, open, PR{Title: title, Body: withFailed(body, failed), Head: branch, Base: base})
+	}
+
+	title, failed, applyErr := r.push(ctx, baseSHA, branch, tip, p, plan)
+	if title == "" {
+		return FixPR{}, applyErr
+	}
+	res, err := r.publish(ctx, open, PR{Title: title, Body: withFailed(body, failed), Head: branch, Base: base})
+	return res, errors.Join(err, applyErr)
+}
+
+func (r *fixRepo) publish(ctx context.Context, open *existingPR, pr PR) (FixPR, error) {
+	if open != nil {
+		if err := r.client.editPR(ctx, open.number, pr); err != nil {
+			return FixPR{}, err
+		}
+		return FixPR{URL: open.url, Status: Updated}, nil
+	}
+	link, err := r.client.postPR(ctx, pr)
+	if err != nil {
+		return FixPR{}, err
+	}
+	return FixPR{URL: link, Status: Opened}, nil
+}
+
+func updateBranch(base string, sub ...string) string {
+	key, _ := json.Marshal(append([]string{base}, sub...))
+	return "wardori/fixes-" + shortHash([]string{string(key)})
+}
+
+func planHash(p fix.Plan) string { return shortHash(planKeys(p)) }
+
+// fixCommit is a commit made by UpdateFixPR.
+type fixCommit struct{ sha, parent, plan, message string }
+
+// fixCommit reads a commit. It returns nil if somebody else made or amended it.
+func (r *fixRepo) fixCommit(ctx context.Context, sha string) (*fixCommit, error) {
+	raw, err := r.git.run(ctx, "cat-file", "commit", sha)
+	if err != nil {
+		return nil, err
+	}
+	header, message, _ := strings.Cut(raw, "\n\n")
+	c := &fixCommit{sha: sha, message: message}
+	tree, parents := "", 0
+	for line := range strings.Lines(header) {
+		switch key, value, _ := strings.Cut(strings.TrimSpace(line), " "); key {
+		case "tree":
+			tree = value
+		case "parent":
+			c.parent = value
+			parents++
+		}
+	}
+	trailer, ok := strings.CutPrefix(message[strings.LastIndexByte(message, '\n')+1:], fixTrailer)
+	plan, sum, _ := strings.Cut(trailer, " ")
+	if !ok || parents != 1 || sum != tree {
+		return nil, nil
+	}
+	c.plan = plan
+	return c, nil
+}
+
+// changedSince reports whether the base branch has changed a file that c
+// changes, or whether that is unknown.
+func (r *fixRepo) changedSince(ctx context.Context, c *fixCommit, baseSHA string) bool {
+	files := func(from, to string) ([]string, error) {
+		out, err := r.git.run(ctx, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--no-relative", from, to)
+		return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), err
+	}
+	fixed, err := files(c.parent, c.sha)
+	if err != nil {
+		return true
+	}
+	changed, err := files(c.parent, baseSHA)
+	return err != nil || slices.ContainsFunc(fixed, func(f string) bool { return slices.Contains(changed, f) })
+}
+
+type existingPR struct {
+	number       int
+	url, body    string
+	head         string // the last commit
+	open, merged bool
+}
+
+// fixPRs returns the open pull request from head to base and the newest one,
+// each nil if there is none. Pull requests from forks do not count.
+func (c *Client) fixPRs(ctx context.Context, head, base string) (open, last *existingPR, err error) {
+	var all []existingPR
+	if c.repo.Provider == GitHub {
+		var prs []struct {
+			Number   int
+			State    string
+			Body     string
+			HTMLURL  string `json:"html_url"`
+			MergedAt string `json:"merged_at"`
+			Head     struct {
+				Ref  string
+				SHA  string
+				Repo *struct {
+					FullName string `json:"full_name"`
+				}
+			}
+			Base struct{ Ref string }
+		}
+		q := url.Values{"state": {"all"}, "head": {c.repo.Owner + ":" + head}, "base": {base}, "sort": {"created"}, "direction": {"desc"}, "per_page": {fmt.Sprint(pageSize)}}
+		if err := c.do(ctx, http.MethodGet, c.repoPath("/pulls"), q, nil, &prs); err != nil {
+			return nil, nil, err
+		}
+		for _, pr := range prs {
+			if pr.Head.Ref == head && pr.Base.Ref == base && (pr.Head.Repo == nil || pr.Head.Repo.FullName == "" ||
+				strings.EqualFold(pr.Head.Repo.FullName, c.repo.Owner+"/"+c.repo.Name)) {
+				all = append(all, existingPR{pr.Number, pr.HTMLURL, pr.Body, pr.Head.SHA, pr.State == "open", pr.MergedAt != ""})
+			}
+		}
+	} else {
+		var mrs []struct {
+			IID         int
+			State       string
+			Description string
+			SHA         string
+			WebURL      string `json:"web_url"`
+			Branch      string `json:"source_branch"`
+			Target      string `json:"target_branch"`
+			From        int64  `json:"source_project_id"`
+			To          int64  `json:"target_project_id"`
+		}
+		q := url.Values{"state": {"all"}, "source_branch": {head}, "target_branch": {base}, "order_by": {"created_at"}, "sort": {"desc"}, "per_page": {fmt.Sprint(pageSize)}}
+		if err := c.do(ctx, http.MethodGet, c.repoPath("/merge_requests"), q, nil, &mrs); err != nil {
+			return nil, nil, err
+		}
+		for _, mr := range mrs {
+			if mr.Branch == head && mr.Target == base && mr.From == mr.To {
+				all = append(all, existingPR{mr.IID, mr.WebURL, mr.Description, mr.SHA, mr.State == "opened", mr.State == "merged"})
+			}
+		}
+	}
+	for i := range all {
+		if all[i].open {
+			open = cmp.Or(open, &all[i])
+		}
+	}
+	if len(all) > 0 {
+		last = &all[0]
+	}
+	return open, last, nil
+}
+
+func (c *Client) editPR(ctx context.Context, number int, pr PR) error {
+	if c.repo.Provider == GitHub {
+		return c.do(ctx, http.MethodPatch, c.repoPath("/pulls/%d", number), nil, map[string]any{"title": pr.Title, "body": c.fit(pr.Body)}, nil)
+	}
+	return c.do(ctx, http.MethodPut, c.repoPath("/merge_requests/%d", number), nil, map[string]any{"title": pr.Title, "description": pr.Body}, nil)
+}

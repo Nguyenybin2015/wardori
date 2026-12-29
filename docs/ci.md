@@ -71,6 +71,49 @@ To fail only on new findings, keep a report of the main branch (`-o json=base.js
 `--baseline base.json`. For changes from people you do not trust, add `--untrusted --policy-ref <base commit>`:
 the change can then neither relax its own policy nor make the scan contact hosts it names.
 
+## Pull requests with fixes
+
+The action can keep one pull request open with the dependency upgrades that `wardori fix` finds. It runs in your own CI, so
+the Wardori server never needs a token that can write to your repositories. Use a workflow of its own, because the token
+needs more rights than a scan of pull requests should have:
+
+```yaml
+name: wardori-fix
+on:
+  push: {branches: [main]}
+  schedule: [{cron: "23 4 * * *"}]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Nguyenybin2015/wardori@COMMIT_SHA
+        with:
+          fail-on: none
+          fix-pull-request: "true"
+```
+
+Replace `main` if your default branch has another name; on other branches nothing is opened. In the repository, turn on
+Settings, Actions, General, "Allow GitHub Actions to create and approve pull requests".
+
+- There is one pull request per base branch and scanned directory. When the upgrades change, or somebody changes the same
+  files on the base branch, Wardori replaces its own commit and edits the title and the text.
+- If anybody else commits to the branch, Wardori leaves it alone until the pull request is merged.
+- If you close the pull request, Wardori opens a new one only when the upgrades are different. Deleting its branch counts as
+  closing. `wardori fix . --pr` opens one in any case, on a branch of its own.
+- New major versions are left out. Upgrades that failed are listed in the pull request, and tried again when
+  the upgrades or the files change.
+- When nothing is left to upgrade, an open pull request stays open. Close it yourself.
+- GitHub does not start other workflows for a pull request that `GITHUB_TOKEN` opened. To run your tests on it, pass a
+  fine-grained token with write access to contents and pull requests as `github-token`.
+
+In any other system run `wardori fix . --pr --update --base main` on the default branch. It needs `GITHUB_TOKEN`, or
+`GITLAB_TOKEN` with the scopes `api` and `write_repository`, and the package managers of your project, such as npm or Go: the
+Wardori image does not contain them. Upgrades whose package manager is missing are left out.
+
 ## Secrets in earlier commits
 
 `wardori scan . --with gitleaks-history`, or `scanners: [gitleaks-history]` in `.wardori.yml`, also looks through every commit
