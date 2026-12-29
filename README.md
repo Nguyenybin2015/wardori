@@ -134,7 +134,7 @@ environment. See [Sign-in and access](docs/sign-in.md).
 - Code analysis follows data across files for ES modules and Python imports, but not through CommonJS `require` with destructuring.
 - Dependencies without a lockfile or exact version are not checked, only reported as `WARNING` (or exit `2` with `--strict`).
 - When a Maven repository refuses requests, versions set by a parent POM may be missing. This is a `WARNING` too, and `wardori verify` exits with `2`.
-- Secrets are searched in current files, not in git history.
+- Secrets are searched in current files. Earlier commits need `--with gitleaks-history`.
 - Gitleaks skips a few well-known library file names, such as `bootstrap.js`.
 - Findings whose severity is unknown fail a build only with `fail_on: unknown`.
 - `fix` may raise the `go` version in `go.mod` when an upgrade requires it.
