@@ -40,6 +40,7 @@ const PATHS = {
   search: 'M7 2.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM10.300 10.300l3.400 3.400',
   back: 'M9.500 3.500 5 8l4.500 4.500',
   next: 'M6.500 3.500 11 8l-4.500 4.500',
+  upgrades: 'M8 13.500v-10M3.500 8 8 3.500 12.500 8',
 } as const;
 export function Icon({ name }: { name: keyof typeof PATHS }) {
   return (

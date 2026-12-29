@@ -55,6 +55,10 @@ async function handle(req, url, body) {
   if (is('GET', '/me')) return { json: db.me(user) };
   if (is('GET', '/overview')) return { json: db.overview(user, env) };
   if (is('GET', '/environments')) return { json: db.environments.map((name) => ({ name, projects: db.projects.filter((p) => p.environment === name).length })) };
+  if (is('GET', '/upgrades')) {
+    needFlag('upgrades');
+    return { json: db.upgrades(user, env, q) };
+  }
   if (is('GET', '/projects')) {
     if (url.searchParams.get('stale')) needFlag('staleProjects');
     return { json: db.visible(user, env).map(db.withCounts).filter((p) => p.stale || !url.searchParams.get('stale')) };

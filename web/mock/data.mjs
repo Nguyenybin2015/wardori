@@ -133,6 +133,21 @@ export const withCounts = (p) => {
   const open = findings.filter((f) => f.projectId === p.id && f.status === 'open');
   return { ...p, stale: isStale(p), githubIssues: p.id === 7 || !p.repoUrl ? '' : p.githubIssues ? 'confirmed' : 'unconfirmed', open: count(open), score: Math.max(0, ...open.map((f) => f.score)) };
 };
+export function upgrades(user, env, q) {
+  const groups = {};
+  let unfixable = 0;
+  for (const f of findings) {
+    const p = visible(user, env).find((x) => x.id === f.projectId);
+    if (!p || f.status !== 'open' || !['sca', 'container'].includes(f.kind) || (q.get('project') && String(p.id) !== q.get('project'))) continue;
+    if (q.get('q') && !`${f.package.name} ${f.ruleId} ${f.package.file}`.toLowerCase().includes(q.get('q').toLowerCase())) continue;
+    if (!f.package.fixedVersion) { unfixable++; continue; }
+    const { name, version, ecosystem, file, direct, path, fixedVersion } = f.package;
+    (groups[[p.id, name, version, file]] ??= { projectId: p.id, projectName: p.name, environment: p.environment, kind: f.kind, ecosystem, name, version, file, direct, path, fixedVersion, major: fixedVersion.split('.')[0] !== version.split('.')[0], list: [] }).list.push(f);
+  }
+  const all = Object.values(groups).map(({ list, ...g }) => ({ ...g, counts: count(list), issues: list.length, score: Math.max(...list.map((f) => f.score)), kev: list.some((f) => f.kev), findings: list.map(({ id, ruleId, severity, title }) => ({ id, ruleId, severity, title })) })).sort((a, b) => b.score - a.score || b.issues - a.issues);
+  const offset = Number(q.get('offset') ?? 0);
+  return { items: all.slice(offset, offset + Number(q.get('limit') ?? 50)), total: all.length, issues: all.reduce((n, g) => n + g.issues, 0), unfixable };
+}
 const RANK = ['none', 'viewer', 'developer', 'member', 'admin'];
 export const covers = (s, name, env) => (s.project === null || (s.project.endsWith('*') ? name.startsWith(s.project.slice(0, -1)) : name === s.project)) && (s.environment === null || s.environment === env);
 const mine = (user) => grants.filter((g) => (g.subjectType === 'user' ? g.subjectId === user.id : groups.find((x) => x.id === g.subjectId)?.members.some((m) => m.id === user.id)));
@@ -144,7 +159,7 @@ export function access(user, name, env) {
 export const atLeast = (role, need) => RANK.indexOf(role) >= RANK.indexOf(need);
 export const features = {
   sla: false, slaSlack: false, manualScan: true, scheduledScan: true, webhookScan: true, reportUpload: true,
-  scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, staleProjects: true, scanConfig: true, scanLicenses: true,
+  scanDependencies: true, scanCode: true, scanSecrets: true, scanSecretHistory: false, staleProjects: true, upgrades: true, scanConfig: true, scanLicenses: true,
   ignoreIssues: true, aiExport: true, packages: true, trends: true, slackNew: true, riskOwner: true, export: true, tickets: false,
 };
 export const slaDays = { critical: 7, high: 30, medium: 90, low: 180 };

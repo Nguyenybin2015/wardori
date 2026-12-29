@@ -8,6 +8,7 @@ import { OverviewPage } from './pages/Overview';
 import { ProjectPage } from './pages/Project';
 import { ProjectsPage } from './pages/Projects';
 import { SettingsPage } from './pages/settings/Settings';
+import { UpgradesPage } from './pages/Upgrades';
 import { Link, navigate, useLocation } from './router';
 import { ROLE_LABEL, SessionCtx } from './session';
 import { Empty, ErrorBox, Icon, Loading, Logo, PageHead } from './ui';
@@ -15,6 +16,7 @@ import { Empty, ErrorBox, Icon, Loading, Logo, PageHead } from './ui';
 const NAV = [
   { to: '/', label: 'Overview', icon: 'overview' },
   { to: '/issues', label: 'Issues', icon: 'issues' },
+  { to: '/upgrades', label: 'Upgrades', icon: 'upgrades' },
   { to: '/projects', label: 'Projects', icon: 'projects' },
   { to: '/settings', label: 'Settings', icon: 'settings' },
 ] as const;
@@ -52,6 +54,7 @@ function Page() {
   });
   if (path === '/') return <OverviewPage />;
   if (section === 'issues' || section === 'findings') return id ? <IssuePage key={id} id={id} /> : <IssuesPage />;
+  if (section === 'upgrades' && !id) return <UpgradesPage />;
   if (section === 'projects') return id ? <ProjectPage key={id} id={id} tab={tab ?? 'issues'} /> : <ProjectsPage />;
   if (section === 'settings') return <SettingsPage tab={id ?? 'account'} />;
   return (
@@ -67,7 +70,7 @@ function Page() {
 export function App() {
   const { path, search } = useLocation();
   const env = useRef('');
-  if (path === '/' || path === '/issues' || path === '/projects') env.current = search.get('environment') ?? '';
+  if (path === '/' || path === '/issues' || path === '/upgrades' || path === '/projects') env.current = search.get('environment') ?? '';
   const [user, setUser] = useState<User | null>();
   const [error, setError] = useState<Error>();
   const load = useCallback(() => {
@@ -133,7 +136,7 @@ export function App() {
             <Logo />
           </Link>
           <nav aria-label="Main">
-            {NAV.map((i) => (
+            {NAV.filter((i) => i.to !== '/upgrades' || session.user.features?.upgrades).map((i) => (
               <Link key={i.to} to={i.to === '/settings' ? i.to : withEnv(i.to, env.current)} aria-current={active === i.to ? 'page' : undefined}>
                 <Icon name={i.icon} />
                 {i.label}

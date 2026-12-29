@@ -74,11 +74,14 @@ users whose organisation role is admin (emergency access).
     GET    /api/features -> every flag as true or false, and slackConfigured     PATCH with the flags to change -> same as GET
                      flags: manualScan, scheduledScan, webhookScan, reportUpload, scanDependencies, scanCode, scanSecrets, scanSecretHistory, scanConfig,
                      scanLicenses, ignoreIssues, aiExport, packages, trends, sla, slaSlack, slackNew, riskOwner, export, tickets,
-                     staleProjects
+                     staleProjects, upgrades
                      409: slaSlack needs sla and WARDORI_SLACK_WEBHOOK; turning sla off turns slaSlack off; one scan* flag must stay on
                      the routes of a feature that is off answer 409 "this feature is turned off", after the permission checks
     GET    /api/sla -> {critical,high,medium,low}: days 1-3650, or null for no deadline     PUT with all four -> same as GET
     GET    /api/stale-projects -> {days}: days 1-365     PUT {days} -> same as GET
+    GET    /api/upgrades?project=&environment=&severity=&kind=sca,container&kev=1&q=&limit=&offset= (any user)
+                     -> {items,total,issues,unfixable}; an item has all open issues of one package version in one file
+    GET    /api/upgrades/ai-markdown?project=&environment= (any user) -> text for an assistant; needs aiExport too
     GET    /api/projects?stale=1 (any user): 409 while staleProjects is off
     GET    /api/findings?overdue=1 (any user): 409 while sla is off
     GET    /api/findings?status=ignored&expiring=1-365|never (any user): ignores that end within that many days, or never; sort=expiry
