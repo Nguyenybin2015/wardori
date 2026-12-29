@@ -33,7 +33,7 @@ func verifyCmd() *cobra.Command {
 		Long: "Scan only files changed since the branch left the default branch (or --base <ref>), committed " +
 			"or not, and optionally compare against a baseline report so only newly introduced findings " +
 			"are reported. .wardori.yml is read from that commit, so a change cannot relax its own check. " +
-			"Always fails closed (exit code 2) if any scanner fails or a manifest lacks a lockfile.",
+			"Always fails closed (exit code 2) if any scanner fails or dependencies cannot be fully checked.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			dir := "."
@@ -351,8 +351,9 @@ func runFullCoverage(ctx context.Context, opts scanner.Options) model.ScannerRun
 	return cov.Run([]model.Kind{model.KindSCA, model.KindLicense})
 }
 
-// verifyCoverageGaps returns any coverage gaps (such as missing lockfiles or
-// unreadable files) that make verification fail-closed.
+// verifyCoverageGaps returns any coverage gaps (such as missing lockfiles,
+// unreadable files or dependencies that could not be resolved) that make
+// verification fail-closed.
 func verifyCoverageGaps(r *model.Report) []string {
 	var out []string
 	for _, s := range r.Scanners {
@@ -362,6 +363,9 @@ func verifyCoverageGaps(r *model.Report) []string {
 				msg = "incomplete coverage"
 			}
 			out = append(out, "coverage: "+msg)
+		} else if s.Status == "ok" && s.Error != "" && (slices.Contains(s.Kinds, model.KindSCA) || slices.Contains(s.Kinds, model.KindLicense)) {
+			// For example Maven repositories that refused to answer.
+			out = append(out, s.Name+": "+firstLine(s.Error))
 		}
 	}
 	return out

@@ -2,6 +2,35 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.4.5 - 2026-12-28
+
+### Added
+- Settings, Feature flags: administrators turn features on and off for their organisation: ways to start scans, what
+  scans look for, reports from CI, ignoring issues, Copy for AI, the package list, trends and Slack messages. Everything stays
+  on after an upgrade. The new fix deadlines and their Slack message start off
+- Fix deadlines: days to fix by severity (7, 30, 90 and 180 unless changed), a "Fix by" column and an "Overdue" filter
+- A Slack message, at most once a day, with the number of issues that passed their deadline
+- Whoever ignores an issue names an owner who answers for it. The list of ignored issues shows the owner and the end date, and
+  finds ignores that end in 30 days or never
+- Export the list of issues, with its filters, to CSV or to one HTML file for people without access to the dashboard. The
+  files have no code excerpts, and cells cannot run as formulas in a spreadsheet
+- Create a ticket in Jira Cloud, GitHub Issues, GitLab or Redmine from an issue, or send it to a signed webhook. Off until
+  an administrator turns it on. Tickets have no code, public repositories get none, and a lost answer does not lead to a
+  second ticket
+- `wdr-js-stored-code-injection`: text from the database passed to `eval`, `new Function` or `vm`
+
+### Changed
+- An issue that `.wardori.yml` ignores can no longer be ignored in the dashboard as well. Before, that replaced the policy
+
+### Fixed
+- Java projects failed to scan when a Maven repository limited requests (HTTP 429). Trivy now runs a second time with
+  local files only, and the report warns that Java dependencies may be incomplete. `--strict` and `wardori verify` exit
+  with 2 on it
+- `wdr-py-template-injection` missed templates built from `request.url`, `request.path`, `request.base_url` or the text
+  of an exception
+- Copy for AI failed with "AI Markdown export is too large" for projects with many issues. It now copies the most urgent
+  ones, up to 256 KB, and says how many of them it has. An issue has at most three references
+
 ## 0.4.4 - 2026-12-27
 
 ### Added

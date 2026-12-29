@@ -20,12 +20,12 @@ Self-hosted, Apache-2.0 application security. Wardori deduplicates open source s
 
 ![Overview](docs/screenshots/overview.png)
 
-## Capabilities (`v0.4.4`)
+## Capabilities (`v0.4.5`)
 
 | Area | What Wardori does |
 |---|---|
 | Vulnerable dependencies (SCA) | Trivy + OSV-Scanner, deduplicated across CVE and GHSA aliases |
-| Code analysis (SAST) | Opengrep with 146 original rules (JS/TS, Python, Go, Java, PHP, Ruby, C#) |
+| Code analysis (SAST) | Opengrep with 147 original rules (JS/TS, Python, Go, Java, PHP, Ruby, C#) |
 | Container images | Trivy, optional Grype (`wardori container <image>`) |
 | Infrastructure as Code | Trivy, optional Checkov (Terraform, Kubernetes, Dockerfile) |
 | Secrets | Gitleaks — values are always redacted in every output format |
@@ -78,7 +78,7 @@ On 12 open source projects, 2,388 raw findings became 768 actionable ones. The [
 
 Checked against each vendor's own pages on 2026-12-26; details, sources, and Wardori's own limits are on the comparison pages.
 
-| | Wardori (`v0.4.4`) | [Snyk](docs/vs-snyk.md) | [DefectDojo](docs/vs-defectdojo.md) |
+| | Wardori (`v0.4.5`) | [Snyk](docs/vs-snyk.md) | [DefectDojo](docs/vs-defectdojo.md) |
 |---|---|---|---|
 | What it is | AI-native, fail-closed scanner + self-hosted dashboard, Apache-2.0 | Hosted commercial scanning platform | Vulnerability management hub for 500+ tools; does not scan itself |
 | Hosting | Your machine or server (`--local` or Docker + Postgres) | Vendor cloud (Broker bridges private networks on Enterprise) | Self-hosted Community Edition; Pro cloud or on-premises |
@@ -96,7 +96,7 @@ Also: [Wardori vs Aikido](docs/vs-aikido.md), a hosted code-to-cloud platform. W
     docker compose up -d          # pulls the prebuilt ghcr.io image, no build
     docker compose exec -T wardori wardori user create you@example.com --org default <<< 'a long password'
 
-The image is `ghcr.io/nguyenybin2015/wardori` (`linux/amd64` and `linux/arm64`, Cosign-signed with SLSA build provenance). Pin a release directly with `docker pull ghcr.io/nguyenybin2015/wardori:v0.4.4`, or set `WARDORI_VERSION=v0.4.4` in `.env` instead of floating on `latest`. Open `http://localhost:8686`, create an API token under Settings, then:
+The image is `ghcr.io/nguyenybin2015/wardori` (`linux/amd64` and `linux/arm64`, Cosign-signed with SLSA build provenance). Pin a release directly with `docker pull ghcr.io/nguyenybin2015/wardori:v0.4.5`, or set `WARDORI_VERSION=v0.4.5` in `.env` instead of floating on `latest`. Open `http://localhost:8686`, create an API token under Settings, then:
 
     WARDORI_URL=http://localhost:8686 WARDORI_TOKEN=wdr_... wardori scan . --push
 
@@ -121,7 +121,7 @@ environment. See [Sign-in and access](docs/sign-in.md).
       # .pre-commit-config.yaml
       repos:
         - repo: https://github.com/Nguyenybin2015/wardori
-          rev: v0.4.4
+          rev: v0.4.5
           hooks:
             - id: wardori-secrets
             - id: wardori-scan
@@ -132,6 +132,7 @@ environment. See [Sign-in and access](docs/sign-in.md).
 - Reachability: call graph for Go only (`--deep` via `govulncheck`); import-level analysis for JS/TS and Python; other languages report `unknown`.
 - Code analysis follows data across files for ES modules and Python imports, but not through CommonJS `require` with destructuring.
 - Dependencies without a lockfile or exact version are not checked, only reported as `WARNING` (or exit `2` with `--strict`).
+- When a Maven repository refuses requests, versions set by a parent POM may be missing. This is a `WARNING` too, and `wardori verify` exits with `2`.
 - Secrets are searched in current files, not in git history.
 - Gitleaks skips a few well-known library file names, such as `bootstrap.js`.
 - Findings whose severity is unknown fail a build only with `fail_on: unknown`.

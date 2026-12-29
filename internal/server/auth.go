@@ -56,14 +56,17 @@ type user struct {
 // profile is what callers learn about themselves.
 type profile struct {
 	user
-	CanCreateProjects bool `json:"canCreateProjects"`
+	CanCreateProjects bool     `json:"canCreateProjects"`
+	Features          features `json:"features"`
 }
 
-func (c *caller) profile() profile {
+func (s *server) profile(ctx context.Context, c *caller) (profile, error) {
+	o, err := s.settings(ctx, c.org)
 	return profile{
 		user{ID: c.user, Email: c.name, Role: c.orgRole().String(), Org: c.orgName, HasPassword: c.hasPassword, SSO: c.sso},
 		c.canCreateProjects(),
-	}
+		o.features,
+	}, err
 }
 
 func hash(secret string) []byte {
@@ -142,12 +145,16 @@ func (s *server) login(w http.ResponseWriter, r *http.Request, _ *caller) error 
 	if err != nil {
 		return err
 	}
+	p, err := s.profile(ctx, c)
+	if err != nil {
+		return err
+	}
 	for _, key := range counted {
 		s.logins.forgive(key)
 	}
 	s.setCookie(w, deviceCookie, "/api/login", s.deviceToken(email, time.Now().Add(deviceTTL)), deviceTTL)
 	s.setCookie(w, sessionCookie, "/", token, sessionTTL)
-	return writeJSON(w, http.StatusOK, c.profile())
+	return writeJSON(w, http.StatusOK, p)
 }
 
 var errTooManyLogins = &apiError{http.StatusTooManyRequests, "too many login attempts, try again later", 900}
@@ -271,7 +278,11 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request, _ *caller) error
 }
 
 func (s *server) me(w http.ResponseWriter, r *http.Request, c *caller) error {
-	return writeJSON(w, http.StatusOK, c.profile())
+	p, err := s.profile(r.Context(), c)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, http.StatusOK, p)
 }
 
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request, c *caller) error {

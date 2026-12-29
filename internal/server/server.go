@@ -41,6 +41,7 @@ type Config struct {
 	GitToken            string // sent only to GitTokenHost, for projects of GitTokenOrg
 	GitTokenHost        string
 	GitTokenOrg         string
+	IssuesToken         string // opens GitHub issues; for the same host and organisation as GitToken
 	GitHubWebhookSecret string
 	SlackWebhook        string
 	SecureCookies       bool
@@ -51,7 +52,10 @@ type Config struct {
 	OnListen            func(addr string)
 }
 
-type ScanRequest struct{ Project, Branch, Commit, SourceRepo string }
+type ScanRequest struct {
+	Project, Branch, Commit, SourceRepo string
+	Skip                                []model.Kind // kinds that the organisation turned off
+}
 
 type server struct {
 	cfg       Config
@@ -66,6 +70,7 @@ type server struct {
 	uploads      *slots // reports being received, per organisation
 	orgIngests   *slots // reports being processed, per organisation
 	ingests      *slots // reports being processed; bounds memory
+	exports      *slots // files being made of the list of findings, for all organisations
 	ingestWait   time.Duration
 	loginDelay   time.Duration // longest slow-down of guesses at one account
 	delayed      atomic.Int64
@@ -75,7 +80,8 @@ type server struct {
 	notify       sync.WaitGroup
 	notifySem    chan struct{} // bounds concurrent Slack notifications
 	oidc         *oidcClient
-	aead         cipher.AEAD // nil without a secret key
+	aead         cipher.AEAD  // nil without a secret key
+	trackers     *http.Client // talks to Jira, GitHub, GitLab, Redmine and webhooks
 }
 
 func (s *server) close() {
@@ -172,6 +178,7 @@ func newServer(ctx context.Context, cfg Config) (*server, error) {
 		uploads:    newSlots(4),
 		orgIngests: newSlots(2),
 		ingests:    newSlots(4),
+		exports:    newSlots(2),
 		ingestWait: 30 * time.Second,
 		loginDelay: 5 * time.Second,
 		proxies:    proxies,
@@ -179,6 +186,7 @@ func newServer(ctx context.Context, cfg Config) (*server, error) {
 		notifySem:  make(chan struct{}, 8),
 		oidc:       newOIDCClient(nil),
 		aead:       aead,
+		trackers:   newPublicClient("the tracker", trackerTimeout, allowPrivateTickets),
 	}, nil
 }
 
@@ -221,12 +229,26 @@ func (s *server) routes() []route {
 		{"POST /api/projects/{id}/scan", person, s.scanProject},
 		{"GET /api/projects/{id}/scans", person, s.listScans},
 		{"GET /api/projects/{id}/packages", person, s.listPackages},
+		{"GET /api/projects/{id}/owners", person, s.listOwners},
 		{"GET /api/findings", person, s.listFindings},
+		{"GET /api/findings/export", person, s.exportFindings},
 		{"GET /api/findings/ai-markdown", person, s.aiMarkdown},
 		{"GET /api/findings/{id}", person, s.getFinding},
 		{"PATCH /api/findings/{id}", person, s.triage},
+		{"POST /api/findings/{id}/ticket", person, s.createTicket},
+		{"PUT /api/findings/{id}/ticket", person, s.linkTicket},
 		{"POST /api/ingest", tokenOnly, s.ingest},
 
+		{"GET /api/features", adminOnly, s.getFeatures},
+		{"PATCH /api/features", adminOnly, s.patchFeatures},
+		{"GET /api/sla", adminOnly, s.getSLA},
+		{"PUT /api/sla", adminOnly, s.putSLA},
+		{"GET /api/jira", adminOnly, s.getJira},
+		{"PUT /api/jira", adminOnly, s.putJira},
+		{"DELETE /api/jira", adminOnly, s.deleteJira},
+		{"GET /api/trackers/{target}", adminOnly, s.getTracker},
+		{"PUT /api/trackers/{target}", adminOnly, s.putTracker},
+		{"DELETE /api/trackers/{target}", adminOnly, s.deleteTracker},
 		{"GET /api/sso", adminOnly, s.getSSO},
 		{"PUT /api/sso", adminOnly, s.putSSO},
 		{"DELETE /api/sso", adminOnly, s.deleteSSO},

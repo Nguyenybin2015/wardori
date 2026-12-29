@@ -833,3 +833,27 @@ async function oneBracketResolved(url) {
   const host = url.hostname.replace(/^\[|\]$/, '');
   for (const { address } of await dns.lookup(host, { all: true })) if (isPrivate(address)) throw new Error('private');
 }
+
+async function storedCode(id) {
+  const user = await UserModel.findByPk(id);
+  let name = user.username;
+  const code = name?.substring(2, name.length - 1);
+  // ruleid: wdr-js-stored-code-injection
+  name = eval(code);
+  // ruleid: wdr-js-stored-code-injection
+  const f = new Function(user.code);
+  const row = await Model.findOne({ where: { id } });
+  // ruleid: wdr-js-stored-code-injection
+  vm.runInNewContext(row.code, {});
+  // ok: wdr-js-stored-code-injection
+  eval('1 + 1');
+  // ok: wdr-js-stored-code-injection
+  const settings = JSON.parse(user.settings);
+  // ok: wdr-js-stored-code-injection
+  eval(JSON.stringify(user));
+}
+app.post('/stored-code', (req, res) => {
+  // ok: wdr-js-stored-code-injection
+  // ruleid: wdr-js-code-injection
+  eval(req.body.expr);
+});

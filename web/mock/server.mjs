@@ -2,6 +2,7 @@
 //   node mock/server.mjs            API on 127.0.0.1:5199, plus the built dashboard with the production CSP
 // Sign in with admin@, member@, viewer@, developer@ or newcomer@example.com and any password but "wrong".
 // Single sign-on signs in as developer@example.com. MOCK_NO_KEY=1 acts as if WARDORI_SECRET_KEY were missing.
+// Tickets: of three issues in a row the tracker creates one, refuses one, and answers nothing for one.
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
@@ -41,12 +42,13 @@ async function handle(req, url, body) {
   if (is('POST', '/login')) {
     const u = db.users.find((x) => x.email === body.email);
     if (!u || body.password === 'wrong') fail(401, 'Wrong email or password.');
-    return { cookie: `mock=${u.id}; Path=/; HttpOnly; SameSite=Lax`, json: u };
+    return { cookie: `mock=${u.id}; Path=/; HttpOnly; SameSite=Lax`, json: db.me(u) };
   }
   if (is('GET', '/auth-config')) return { json: { sso: db.sso.enabled && db.sso.configured ? { enabled: true, org: 'Acme', label: db.sso.label || null } : { enabled: false, org: null, label: null } } };
   if (is('GET', '/sso/start')) return q.get('org') === 'Acme' ? { status: 302, location: q.get('return') || '/', cookie: 'mock=4; Path=/; HttpOnly; SameSite=Lax' } : { status: 303, location: '/login?sso_error=unavailable' };
   const user = db.users.find((u) => String(u.id) === /(?:^|; )mock=(\d+)/.exec(req.headers.cookie ?? '')?.[1]) ?? fail(401, 'not signed in');
   const need = (role, have = user.role) => db.atLeast(have, role) || fail(403, 'your role does not allow this');
+  const needFlag = (flag) => db.features[flag] || fail(409, 'this feature is turned off');
   const env = q.get('environment');
   const audit = (action, target, detail = '') => db.audit.unshift({ at: now(), actor: user.email, action, target, detail });
   if (is('POST', '/logout')) return { cookie: 'mock=; Path=/; Max-Age=0' };
@@ -74,6 +76,7 @@ async function handle(req, url, body) {
       need('member', role);
       need('member', db.access(user, next.name, next.environment).role);
       if (db.projects.some((x) => x !== p && x.name === next.name && x.environment === next.environment)) fail(409, 'a project with this name already exists in this environment');
+      if (body.githubIssues !== undefined) need('member');
       Object.assign(p, body);
       audit('project.update', p.name, p.environment);
       return { json: db.withCounts({ ...p, role }) };
@@ -86,12 +89,19 @@ async function handle(req, url, body) {
     }
     const scans = (db.scans[p.id] ??= []);
     if (r[2] === '/scans') return { json: scans };
+    if (r[2] === '/owners') {
+      need('member', role);
+      needFlag('riskOwner');
+      return { json: db.ownersOf(p) };
+    }
     if (r[2] === '/packages') {
+      needFlag('packages');
       const s = (q.get('q') ?? '').toLowerCase();
       return { json: page((db.packages[p.id] ?? []).filter((x) => x.name.toLowerCase().includes(s)), q) };
     }
     if (r[2] === '/scan' && req.method === 'POST') {
       need('developer', role);
+      needFlag('manualScan');
       if (!p.repoUrl) fail(409, 'This project has no repository URL.');
       const s = { id: Date.now(), status: 'queued', trigger: 'manual', branch: p.branch, commit: '', error: '', createdAt: now(), finishedAt: null, counts: {}, scanners: [] };
       scans.unshift(s);
@@ -100,9 +110,39 @@ async function handle(req, url, body) {
       return { status: 202, json: { scanId: s.id } };
     }
   }
+  if (is('GET', '/findings/export')) {
+    needFlag('export');
+    if (q.get('q') === 'toomany') fail(413, 'too many issues for one file, narrow the filters');
+    const rows = db.query(q, new Set(db.visible(user, env).map((p) => p.id)));
+    return { file: `wardori-issues-2026-12-28.${q.get('format')}`, body: ['ID,Title', ...rows.map((f) => `${f.id},"${f.title.replaceAll('"', '""')}"`)].join('\r\n') };
+  }
   if (is('GET', '/findings')) {
+    if (q.get('overdue') === '1') needFlag('sla');
+    if (q.get('expiring') || q.get('sort') === 'expiry') needFlag('riskOwner');
     const out = page(db.query(q, new Set(db.visible(user, env).map((p) => p.id))), q);
     return { json: { ...out, items: out.items.map((f) => db.issueFor(user, f)) } };
+  }
+  if ((r = m(/^\/findings\/(\d+)\/ticket$/))) {
+    const f = find(db.findings, r[1]);
+    if (!db.issueFor(user, f).canTriage) fail(403, 'your role does not allow this');
+    needFlag('tickets');
+    const site = { jira: `${db.jira.site}/browse/${db.jira.projectKey}-`, github: `https://github.com/acme/${f.projectName}/issues/`, gitlab: `${db.trackers.gitlab.site}/${db.trackers.gitlab.project}/-/issues/`, redmine: `${db.trackers.redmine.site}/issues/`, webhook: db.trackers.webhook.project };
+    const name = { jira: 'Jira', github: 'GitHub', gitlab: 'GitLab', redmine: 'Redmine', webhook: 'the webhook' }[body.target];
+    const done = (url) => {
+      Object.assign(f.ticket, { status: 'done', url, linkBase: url ? undefined : site.webhook });
+      f.history.unshift({ at: now(), actor: user.email, action: 'ticket', note: url || 'webhook' });
+      return { json: f.ticket };
+    };
+    if (req.method === 'PUT') return body.url.startsWith(site[f.ticket.target]) ? done(body.url) : fail(400, `the link must start with ${site[f.ticket.target]} and lead to the ticket`);
+    if (!db.ticketTargets(user, f).includes(body.target)) fail(409, 'this issue already has a ticket');
+    await new Promise((ok) => setTimeout(ok, 400));
+    if (f.id % 3 === 1 && !f.ticket && !body.retry) {
+      f.ticket = { target: body.target, status: 'unknown', url: '', linkBase: site[body.target], createdBy: user.email, createdAt: now() };
+      fail(502, `${name} did not confirm the ticket, which may exist; look there before you create it again`);
+    }
+    if (f.id % 3 === 2) fail(502, `${name} refused the ticket (status 401); check the token, what it may access, and the project`);
+    f.ticket = { target: body.target, createdBy: user.email, createdAt: now() };
+    return done(body.target === 'webhook' && !body.retry ? '' : `${site[body.target]}${f.id}`); // a webhook gives a link the second time
   }
   if ((r = m(/^\/findings\/(\d+)$/))) {
     const f = find(db.findings, r[1]);
@@ -110,14 +150,33 @@ async function handle(req, url, body) {
     if (req.method === 'PATCH') {
       if (!db.issueFor(user, f).canTriage) fail(403, 'your role does not allow this');
       const ignore = body.status === 'ignored';
+      if (ignore) needFlag('ignoreIssues');
       if (ignore && !body.reason?.trim()) fail(400, 'A reason is required.');
-      Object.assign(f, { status: body.status, ignored: ignore, ignoreReason: ignore ? body.reason : '', ignoreUntil: ignore ? body.until : null });
+      if (f.status === 'ignored' && f.ignoredBy === 'policy') fail(409, "this finding is ignored by the project's policy file; change it there");
+      Object.assign(f, { ownerId: ignore && db.features.riskOwner ? (body.owner ?? user.id) : undefined, ignoredBy: undefined, status: body.status, ignored: ignore, ignoreReason: ignore ? body.reason : '', ignoreUntil: ignore ? body.until : null });
       f.history.unshift({ at: now(), actor: user.email, action: ignore ? 'ignored' : 'reopened', note: body.reason ?? '' });
       audit(ignore ? 'finding.ignore' : 'finding.reopen', `${f.ruleId} in ${f.projectName}`, body.reason);
     }
-    return { json: db.issueFor(user, f) };
+    return { json: { ...db.issueFor(user, f), ticketTargets: db.ticketTargets(user, f) } };
   }
   need('admin');
+  const featureSettings = () => ({ ...db.features, slackConfigured: !process.env.MOCK_NO_SLACK });
+  if (is('GET', '/features')) return { json: featureSettings() };
+  if (is('PATCH', '/features')) {
+    const next = { ...db.features, ...(body.sla === false && { slaSlack: false }), ...body };
+    if (next.slaSlack && !next.sla) fail(409, 'the Slack message needs fix deadlines to be on');
+    if (next.slaSlack && process.env.MOCK_NO_SLACK) fail(409, 'the Slack message needs WARDORI_SLACK_WEBHOOK to be set on the server');
+    if (!['scanDependencies', 'scanCode', 'scanSecrets', 'scanConfig', 'scanLicenses'].some((k) => next[k])) fail(409, 'scans must look for at least one kind of issue; to stop scanning, turn off the flags that start scans');
+    Object.assign(db.features, next);
+    audit('features.update', '', JSON.stringify(body));
+    return { json: featureSettings() };
+  }
+  if (is('GET', '/sla')) return { json: db.slaDays };
+  if (is('PUT', '/sla')) {
+    Object.assign(db.slaDays, body);
+    audit('sla.update', '', JSON.stringify(body));
+    return { json: db.slaDays };
+  }
   if (is('GET', '/tokens')) return { json: db.tokens };
   if (is('POST', '/tokens')) {
     const token = `wdr_${'mock'.repeat(10)}`;
@@ -168,6 +227,29 @@ async function handle(req, url, body) {
     if ([...db.projects, ...db.grants, ...db.tokens].some((x) => x.environment === r[1])) fail(409, 'this environment is used by a project, a grant or an API token');
     db.environments.splice(db.environments.indexOf(r[1]), 1);
     return { status: 204 };
+  }
+  if (is('GET', '/jira')) return { json: db.jira };
+  if (is('PUT', '/jira')) {
+    const { token, ...rest } = body;
+    if (!token && (!db.jira.tokenSet || rest.site !== db.jira.site || rest.email !== db.jira.email)) fail(400, 'token is required');
+    return { json: Object.assign(db.jira, rest, { configured: true, tokenSet: true }) };
+  }
+  if (is('DELETE', '/jira')) {
+    Object.assign(db.jira, { configured: false, tokenSet: false, site: '', email: '', projectKey: '', issueType: '' });
+    return { status: 204 };
+  }
+  if ((r = m(/^\/trackers\/(gitlab|redmine|webhook)$/))) {
+    const t = db.trackers[r[1]];
+    if (req.method === 'PUT') {
+      const { token, ...rest } = body;
+      if (!token && (!t.tokenSet || rest.site !== t.site)) fail(400, 'token is required');
+      Object.assign(t, rest, { configured: true, tokenSet: true });
+    }
+    if (req.method === 'DELETE') {
+      Object.assign(t, { configured: false, tokenSet: false, site: '', project: '' });
+      return { status: 204 };
+    }
+    return { json: t };
   }
   if (is('GET', '/sso')) return { json: db.sso };
   if (is('PUT', '/sso')) {
@@ -224,6 +306,10 @@ createServer(async (req, res) => {
   }
   if (out.location) res.setHeader('Location', out.location);
   if (out.cookie) res.setHeader('Set-Cookie', out.cookie);
+  if (out.file) {
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': `attachment; filename="${out.file}"` });
+    return res.end(out.body);
+  }
   res.writeHead(out.status ?? (out.json === undefined ? 204 : 200), { 'Content-Type': 'application/json' });
   res.end(out.json === undefined ? undefined : JSON.stringify(out.json));
 }).listen(PORT, '127.0.0.1', () => console.log(`mock on http://127.0.0.1:${PORT}`));

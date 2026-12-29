@@ -161,6 +161,9 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
 .chips select { min-height: 30px; padding: 2px 28px 2px 8px; font-size: 13px; }
 .count { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 p.count { margin-bottom: 6px; }
+.count-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
+.count-row .count { margin-right: auto; }
+.count-row [role=alert] { flex-basis: 100%; }
 
 /* Severity */
 .sev { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--ink); }
@@ -220,6 +223,8 @@ td.main { font-weight: 600; }
 .c-project { max-width: 210px; }
 .c-project a { color: inherit; overflow-wrap: break-word; }
 .c-time { white-space: nowrap; color: var(--ink-2); }
+.c-owner { max-width: 230px; color: var(--ink-2); overflow-wrap: anywhere; }
+.c-time .tag.vuln, .c-owner .tag.vuln, dd > .tag.vuln { margin-left: 0; }
 .act { text-align: right; }
 .pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 14px; font-variant-numeric: tabular-nums; }
 .pager span { margin-right: 8px; color: var(--ink-2); }
@@ -415,7 +420,7 @@ details > :is(.notice, .muted) { margin: 0 16px 14px; }
   .issues td.signals:empty { display: none; }
   .issues td.signals .tag { margin-bottom: 0; }
   .issues td.c-project { order: 4; }
-  .issues td.c-time { order: 5; }
+  .issues td:is(.c-time, .c-owner) { order: 5; }
   .runs li { grid-template-columns: 1fr auto; }
 }
 @media (max-width: 720px) {
@@ -475,7 +480,9 @@ input[type='checkbox'] { width: auto; min-height: 0; accent-color: var(--accent)
 .form, .card { display: grid; gap: 16px; padding: 18px 20px; background: var(--surface); max-width: 720px; }
 .form { max-width: 420px; }
 .card + .card { margin-top: 16px; }
+[aria-busy] + .card, [aria-busy] + [aria-busy] > .card:first-child { margin-top: 16px; } /* the card before it is inside of Load */
 .card h3 { font-size: 15px; }
+section.card + form.card, form.card + section.card { margin-top: 16px; }
 .card fieldset + h3 { margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
 .card fieldset { gap: 16px; }
 .card .seg { justify-self: start; max-width: 100%; flex-wrap: wrap; }
@@ -497,6 +504,8 @@ fieldset:disabled { opacity: 0.55; }
 .list select { width: auto; min-height: 32px; padding: 3px 28px 3px 8px; }
 .act { white-space: nowrap; }
 .notice > div { flex: 1; display: grid; gap: 10px; }
+.notice form { display: grid; gap: 10px; justify-items: start; }
+.notice form .field { width: 100%; }
 .checks { display: grid; gap: 8px; max-height: 220px; overflow-y: auto; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r); }
 dialog.wide { width: min(760px, calc(100vw - 32px)); }
 .dialog-body { padding: 10px 20px 20px; display: grid; gap: 12px; }

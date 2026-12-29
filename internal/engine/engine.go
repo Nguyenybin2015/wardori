@@ -27,6 +27,9 @@ type Config struct {
 	// Scanners must already be part of Options.
 	Policy    *policy.Policy
 	DeepReach bool
+	// Skip leaves kinds out of the report of a directory. Unlike with
+	// Options.Kinds, secrets are still searched for, to hide them in excerpts.
+	Skip []model.Kind
 }
 
 // Scan returns an error only when no report could be made. A scanner that
@@ -39,6 +42,12 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 	}
 	opts := cfg.Options
 
+	if len(cfg.Skip) > 0 {
+		opts.Kinds = map[model.Kind]bool{}
+		for _, k := range []model.Kind{model.KindSCA, model.KindCode, model.KindIaC, model.KindSecret, model.KindLicense} {
+			opts.Kinds[k] = k == model.KindSecret || !slices.Contains(cfg.Skip, k)
+		}
+	}
 	results := scanner.Run(ctx, opts)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -63,8 +72,15 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 		pkgs = append(pkgs, res.Packages...)
 	}
 	r.Packages = mergePackages(pkgs)
-	rawCount := len(found)
-	fs := Merge(found)
+	skipped := func(f model.Finding) bool { return slices.Contains(cfg.Skip, f.Kind) }
+	rawCount := 0
+	for _, f := range found {
+		if !skipped(f) {
+			rawCount++
+		}
+	}
+	fs := slices.DeleteFunc(Merge(found), skipped) // merging hides the secrets first
+	r.Scanners = skipRuns(r.Scanners, cfg.Skip)
 	deduplicated := max(0, rawCount-len(fs))
 	fillPackages(fs, r.Packages)
 
@@ -120,6 +136,28 @@ func Scan(ctx context.Context, cfg Config) (*model.Report, error) {
 	r.NoiseSummary = computeNoiseSummary(rawCount, deduplicated, fs, pol)
 	r.FinishedAt = time.Now().UTC()
 	return r, nil
+}
+
+// skipRuns takes the skipped kinds out of the runs and says that they were
+// skipped. A run that failed stays: its secrets may not be hidden.
+func skipRuns(runs []model.ScannerRun, skip []model.Kind) []model.ScannerRun {
+	if len(skip) == 0 {
+		return runs
+	}
+	out := []model.ScannerRun{}
+	for _, run := range runs {
+		if run.Status == "ok" && len(run.Kinds) > 0 {
+			run.Kinds = slices.DeleteFunc(slices.Clone(run.Kinds), func(k model.Kind) bool { return slices.Contains(skip, k) })
+			if len(run.Kinds) == 0 {
+				continue
+			}
+		}
+		out = append(out, run)
+	}
+	for _, k := range skip {
+		out = append(out, model.ScannerRun{Name: string(k), Kinds: []model.Kind{}, Status: "skipped", Error: "turned off by a feature flag"})
+	}
+	return out
 }
 
 // computeNoiseSummary partitions all raw scanner findings into actionable vs.
