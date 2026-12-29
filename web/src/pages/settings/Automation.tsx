@@ -95,7 +95,7 @@ export function Automation() {
                   <tr key={r.id}>
                     <td className="main">
                       <b>{r.name}</b> {!r.enabled && <span className="tag">Disabled</span>}
-                      <div>{ruleText(r)}</div>
+                      <small>{ruleText(r)}</small>
                       {r.action.type === 'ignore' && <small className="muted">Reason: {r.action.reason}</small>}
                       {r.lastError && (
                         <small className="warn">
@@ -449,7 +449,7 @@ function RuleDialog({ rule, onClose, onDone }: { rule: AutomationRule | null; on
           {preview.data && (
             <div>
               <p>
-                <b>{plural(preview.data.matches, 'open issue')}</b> match this rule.
+                <b>{plural(preview.data.matches, 'open issue')}</b> {preview.data.matches === 1 ? 'matches' : 'match'} this rule.
               </p>
               {preview.data.examples.length > 0 && (
                 <ul>
