@@ -41,6 +41,7 @@ const (
 	flagRiskOwner        flag = "riskOwner"
 	flagExport           flag = "export"
 	flagTickets          flag = "tickets"
+	flagStaleProjects    flag = "staleProjects"
 )
 
 // flagDefaults has every flag, with its value until an administrator changes it.
@@ -49,6 +50,7 @@ var flagDefaults = features{
 	flagManualScan: true, flagScheduledScan: true, flagWebhookScan: true, flagReportUpload: true,
 	flagScanDependencies: true, flagScanCode: true, flagScanSecrets: true, flagScanConfig: true, flagScanLicenses: true,
 	flagIgnoreIssues: true, flagAIExport: true, flagPackages: true, flagTrends: true, flagSlackNew: true, flagRiskOwner: true, flagExport: true,
+	flagStaleProjects: true,
 }
 
 // scanFlags are the kinds that scans on the server look for.
@@ -79,15 +81,16 @@ func notTurnedOff(f flag) string {
 
 type orgSettings struct {
 	features
-	days slaDays
+	days      slaDays
+	staleDays int
 }
 
 func loadSettings(ctx context.Context, q querier, org int64) (orgSettings, error) {
-	o := orgSettings{features: maps.Clone(flagDefaults)}
+	o := orgSettings{features: maps.Clone(flagDefaults), staleDays: defaultStaleDays}
 	var sla, slaSlack bool
 	var changed features
-	err := q.QueryRow(ctx, "SELECT sla, sla_slack, flags, sla_critical, sla_high, sla_medium, sla_low FROM org_settings WHERE org_id = $1", org).
-		Scan(&sla, &slaSlack, &changed, &o.days.Critical, &o.days.High, &o.days.Medium, &o.days.Low)
+	err := q.QueryRow(ctx, "SELECT sla, sla_slack, flags, sla_critical, sla_high, sla_medium, sla_low, stale_days FROM org_settings WHERE org_id = $1", org).
+		Scan(&sla, &slaSlack, &changed, &o.days.Critical, &o.days.High, &o.days.Medium, &o.days.Low, &o.staleDays)
 	if errors.Is(err, pgx.ErrNoRows) {
 		o.days = slaDays{new(7), new(30), new(90), new(180)}
 		return o, nil
@@ -141,11 +144,12 @@ func (s *server) changeSettings(ctx context.Context, c *caller, action string, c
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO org_settings (org_id, sla, sla_slack, flags, sla_critical, sla_high, sla_medium, sla_low)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (org_id) DO UPDATE SET sla = excluded.sla, sla_slack = excluded.sla_slack,
+		if _, err := tx.Exec(ctx, `INSERT INTO org_settings (org_id, sla, sla_slack, flags, sla_critical, sla_high, sla_medium, sla_low, stale_days)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (org_id) DO UPDATE SET sla = excluded.sla, sla_slack = excluded.sla_slack,
 				flags = org_settings.flags || excluded.flags,
-				sla_critical = excluded.sla_critical, sla_high = excluded.sla_high, sla_medium = excluded.sla_medium, sla_low = excluded.sla_low`,
-			c.org, o.features[flagSLA], o.features[flagSLASlack], flags, o.days.Critical, o.days.High, o.days.Medium, o.days.Low); err != nil {
+				sla_critical = excluded.sla_critical, sla_high = excluded.sla_high, sla_medium = excluded.sla_medium, sla_low = excluded.sla_low,
+				stale_days = excluded.stale_days`,
+			c.org, o.features[flagSLA], o.features[flagSLASlack], flags, o.days.Critical, o.days.High, o.days.Medium, o.days.Low, o.staleDays); err != nil {
 			return err
 		}
 		return audit(ctx, tx, c.org, c.name, action, "", detail)

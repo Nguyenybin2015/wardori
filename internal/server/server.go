@@ -244,6 +244,8 @@ func (s *server) routes() []route {
 		{"PATCH /api/features", adminOnly, s.patchFeatures},
 		{"GET /api/sla", adminOnly, s.getSLA},
 		{"PUT /api/sla", adminOnly, s.putSLA},
+		{"GET /api/stale-projects", adminOnly, s.getStaleDays},
+		{"PUT /api/stale-projects", adminOnly, s.putStaleDays},
 		{"GET /api/jira", adminOnly, s.getJira},
 		{"PUT /api/jira", adminOnly, s.putJira},
 		{"DELETE /api/jira", adminOnly, s.deleteJira},

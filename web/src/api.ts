@@ -33,7 +33,8 @@ export type Flag =
   | 'slackNew'
   | 'riskOwner'
   | 'export'
-  | 'tickets';
+  | 'tickets'
+  | 'staleProjects';
 export type Features = Record<Flag, boolean>;
 export interface FeatureSettings extends Features {
   slackConfigured: boolean;
@@ -63,6 +64,8 @@ export interface Project {
   repoUrl?: string;
   branch?: string;
   lastScanAt: string | null;
+  /** Not scanned for longer than the organisation allows. */
+  stale?: boolean;
   lastScanStatus?: string;
   lastScanPartial?: boolean;
   lastScanNotes?: string[];
@@ -80,6 +83,7 @@ export interface TrendPoint {
 }
 export interface Overview {
   projects: number;
+  staleProjects: number;
   open: Counts;
   byKind: Partial<Record<Kind, number>>;
   kev: number;

@@ -55,7 +55,10 @@ async function handle(req, url, body) {
   if (is('GET', '/me')) return { json: db.me(user) };
   if (is('GET', '/overview')) return { json: db.overview(user, env) };
   if (is('GET', '/environments')) return { json: db.environments.map((name) => ({ name, projects: db.projects.filter((p) => p.environment === name).length })) };
-  if (is('GET', '/projects')) return { json: db.visible(user, env).map(db.withCounts) };
+  if (is('GET', '/projects')) {
+    if (url.searchParams.get('stale')) needFlag('staleProjects');
+    return { json: db.visible(user, env).map(db.withCounts).filter((p) => p.stale || !url.searchParams.get('stale')) };
+  }
   if (is('POST', '/me/password')) return body.current === 'wrong' ? fail(403, 'the current password is wrong') : { status: 204 };
   if (is('POST', '/projects')) {
     need('member', db.access(user, body.name, body.environment).role);
@@ -171,6 +174,8 @@ async function handle(req, url, body) {
     audit('features.update', '', JSON.stringify(body));
     return { json: featureSettings() };
   }
+  if (is('GET', '/stale-projects')) return { json: db.stale };
+  if (is('PUT', '/stale-projects')) return { json: Object.assign(db.stale, body) };
   if (is('GET', '/sla')) return { json: db.slaDays };
   if (is('PUT', '/sla')) {
     Object.assign(db.slaDays, body);

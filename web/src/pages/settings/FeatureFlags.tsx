@@ -7,6 +7,7 @@ import { ErrorBox, Field, Icon, Load, useSubmit } from '../../ui';
 export function FeatureFlags() {
   const settings = useApi<FeatureSettings>('/features');
   const sla = useApi<SlaDays>('/sla');
+  const stale = useApi<{ days: number }>('/stale-projects');
   return (
     <>
       <p className="intro">A feature flag turns a feature on or off for everyone in your organisation. A change works at once, and turning a feature off deletes no issues.</p>
@@ -15,6 +16,9 @@ export function FeatureFlags() {
       </Load>
       <Load of={sla} rows={4}>
         {(d) => <DaysForm d={d} on={settings.data?.sla ?? false} />}
+      </Load>
+      <Load of={stale} rows={2}>
+        {(d) => <StaleForm days={d.days} on={settings.data?.staleProjects ?? false} />}
       </Load>
       <SsoState />
     </>
@@ -52,6 +56,7 @@ const GROUPS: { title: string; flags: [Flag, string, string][] }[] = [
       ['packages', 'Package list', 'The packages and licences of each project.'],
       ['trends', 'Trends and time to fix', 'The 30-day chart and the average time to fix on the overview.'],
       ['tickets', 'Tickets', 'Creates a ticket in Jira, GitHub, GitLab or Redmine, or sends it to a webhook, from an issue. Set them up under Settings, Tickets.'],
+      ['staleProjects', 'Projects not scanned lately', 'Marks projects without a complete scan for a number of days, which you set below, and counts them on the overview.'],
       ['sla', 'Fix deadlines', 'Shows when each open issue must be fixed, and a filter for overdue issues.'],
     ],
   },
@@ -151,6 +156,41 @@ function DaysForm({ d, on }: { d: SlaDays; on: boolean }) {
             {(id) => <input id={id} name={k} type="number" min={1} max={3650} step={1} defaultValue={d[k] ?? ''} />}
           </Field>
         ))}
+      </div>
+      {error && <ErrorBox error={error} />}
+      <div role="status" className={saved ? 'state ok' : undefined}>
+        {saved && (
+          <>
+            <Icon name="ok" />
+            Saved.
+          </>
+        )}
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={busy}>
+          Save
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function StaleForm({ days, on }: { days: number; on: boolean }) {
+  const [saved, setSaved] = useState(false);
+  const { busy, error, onSubmit } = useSubmit(async (f) => {
+    setSaved(false);
+    await api('/stale-projects', { method: 'PUT', body: { days: Number(f.get('days')) } });
+    setSaved(true);
+  });
+  return (
+    <form className="card" onSubmit={onSubmit} onChange={() => setSaved(false)}>
+      <h3>Days without a scan</h3>
+      <p className="muted">
+        A project without a complete scan for this long is marked. A new project has this long for its first scan.
+        {!on && ' The number is used once “Projects not scanned lately” is on.'}
+      </p>
+      <div className="pair">
+        <Field label="Days">{(id) => <input id={id} name="days" type="number" min={1} max={365} step={1} required defaultValue={days} />}</Field>
       </div>
       {error && <ErrorBox error={error} />}
       <div role="status" className={saved ? 'state ok' : undefined}>

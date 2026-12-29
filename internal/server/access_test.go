@@ -113,6 +113,8 @@ var matrix = map[string]spec{
 	"PATCH /api/features":             {admin: 400, body: `{}`},
 	"GET /api/sla":                    {admin: 200},
 	"PUT /api/sla":                    {admin: 400, body: `{}`},
+	"GET /api/stale-projects":         {admin: 200},
+	"PUT /api/stale-projects":         {admin: 400, body: `{}`},
 }
 
 var testKey = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))

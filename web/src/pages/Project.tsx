@@ -7,7 +7,7 @@ import { atLeast, useSession, useFlag } from '../session';
 import { cap, Confirm, Copy, Dialog, duration, Empty, Env, ErrorBox, ExtLink, Field, Icon, kindLabel, Load, PageHead, Pager, plural, SevCounts, shellQuote, Time, useSubmit } from '../ui';
 import { Reveal, TokenDialog, TokenTable, type NewToken } from './settings/Tokens';
 import { IssueList } from './Issues';
-import { EnvSelect } from './Projects';
+import { EnvSelect, Stale } from './Projects';
 
 const TABS = { issues: 'Issues', scans: 'Scans', packages: 'Packages and licences', keys: 'Scan keys' } as const;
 
@@ -64,6 +64,7 @@ export function ProjectPage({ id, tab }: { id: string; tab: string }) {
                 {p.repoUrl ? <ExtLink url={p.repoUrl} /> : <span>{p.targetType === 'image' ? 'Container image' : 'Reports come from the CLI'}</span>}
                 {p.branch && <span className="mono">{p.branch}</span>}
                 <SevCounts counts={p.open} />
+                <Stale p={p} />
               </>
             }
           >

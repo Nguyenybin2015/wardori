@@ -17,6 +17,7 @@ type trendPoint struct {
 
 type overview struct {
 	Projects     int            `json:"projects"`
+	Stale        int            `json:"staleProjects"`
 	Open         counts         `json:"open"`
 	ByKind       map[string]int `json:"byKind"`
 	KEV          int            `json:"kev"`
@@ -69,6 +70,9 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *caller) err
 			FROM findings WHERE project_id IN (`+scope+`) AND `+effectiveOpen, a...).
 			Scan(&out.Projects, &out.Open.Critical, &out.Open.High, &out.Open.Medium, &out.Open.Low, &out.Open.Unknown, &out.KEV, &out.Fixable)
 		if err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, "SELECT count(*) FROM projects p"+lastDone+"WHERE p.id IN ("+scope+") AND "+staleP, a...).Scan(&out.Stale); err != nil {
 			return err
 		}
 		err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fixed_at > now() - interval '30 days'),

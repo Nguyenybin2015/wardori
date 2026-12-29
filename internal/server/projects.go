@@ -49,6 +49,7 @@ type project struct {
 	Environment     string     `json:"environment"`
 	Role            string     `json:"role"` // the caller's
 	LastScanAt      *time.Time `json:"lastScanAt"`
+	Stale           bool       `json:"stale"`          // not scanned for too long
 	LastScanStatus  string     `json:"lastScanStatus"` // empty if never scanned
 	LastScanPartial bool       `json:"lastScanPartial"`
 	LastScanNotes   []string   `json:"lastScanNotes"`
@@ -61,9 +62,9 @@ type project struct {
 // issues may be opened in its repository. It ends when the repository changes.
 const issuesConfirmed = "(issues_repo <> '' AND issues_repo = repo_key)"
 
-const projectQuery = `SELECT p.id, p.name, p.target_type, p.repo_url, p.branch, p.environment, done.finished_at, coalesce(last.status, ''),
+var projectQuery = `SELECT p.id, p.name, p.target_type, p.repo_url, p.branch, p.environment, done.finished_at, coalesce(last.status, ''),
 		coalesce(last.partial, false), coalesce(last.notes, '[]'::jsonb),
-		f.critical, f.high, f.medium, f.low, f.unknown, f.score, ` + issuesConfirmed + `
+		f.critical, f.high, f.medium, f.low, f.unknown, f.score, ` + issuesConfirmed + `, ` + staleP + `
 	FROM projects p
 	LEFT JOIN LATERAL (
 		SELECT status, notes,
@@ -86,7 +87,7 @@ const projectQuery = `SELECT p.id, p.name, p.target_type, p.repo_url, p.branch, 
 			)) AS partial
 		FROM scans WHERE project_id = p.id ORDER BY id DESC LIMIT 1
 	) last ON true
-	LEFT JOIN LATERAL (SELECT finished_at FROM scans WHERE project_id = p.id AND status = 'done' ORDER BY id DESC LIMIT 1) done ON true
+	` + lastDone + `
 	CROSS JOIN LATERAL (SELECT ` + severityCounts + `, coalesce(max(score), 0) AS score
 		FROM findings WHERE project_id = p.id AND ` + effectiveOpen + `) f
 	WHERE p.id IN `
@@ -98,7 +99,7 @@ func (s *server) queryProjects(ctx context.Context, q querier, c *caller, scope,
 		var confirmed bool
 		err = row.Scan(&p.ID, &p.Name, &p.TargetType, &p.RepoURL, &p.Branch, &p.Environment, &p.LastScanAt, &p.LastScanStatus,
 			&p.LastScanPartial, &p.LastScanNotes,
-			&p.Open.Critical, &p.Open.High, &p.Open.Medium, &p.Open.Low, &p.Open.Unknown, &p.Score, &confirmed)
+			&p.Open.Critical, &p.Open.High, &p.Open.Medium, &p.Open.Low, &p.Open.Unknown, &p.Score, &confirmed, &p.Stale)
 		p.GitHubIssues = s.githubIssues(c, p.RepoURL, confirmed)
 		p.Role = c.roleOn(p.Name, p.Environment).String()
 		if p.LastScanNotes == nil {
@@ -120,7 +121,7 @@ func (s *server) githubIssues(c *caller, repoURL string, confirmed bool) string 
 
 func (s *server) listProjects(w http.ResponseWriter, r *http.Request, c *caller) error {
 	q := newQuery(r)
-	env := q.environment()
+	env, stale := q.environment(), q.flag("stale")
 	if q.err != nil {
 		return q.err
 	}
@@ -128,7 +129,14 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request, c *caller)
 	var a args
 	var out []project
 	err := s.db.conn(ctx, func(db *pgx.Conn) (err error) {
-		out, err = s.queryProjects(ctx, db, c, c.scope(&a, viewer, env), "ORDER BY p.name, p.environment", a)
+		only := ""
+		if stale {
+			if err := requireFlag(ctx, db, c.org, flagStaleProjects); err != nil {
+				return err
+			}
+			only = "AND " + staleP + " "
+		}
+		out, err = s.queryProjects(ctx, db, c, c.scope(&a, viewer, env), only+"ORDER BY p.name, p.environment", a)
 		return err
 	})
 	if err != nil {

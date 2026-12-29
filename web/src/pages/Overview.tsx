@@ -3,7 +3,7 @@ import { KINDS, SEVERITIES, useApi, type Overview } from '../api';
 import { SeverityBar, Trend } from '../charts';
 import { Link, useLocation } from '../router';
 import { useFlag, useSession } from '../session';
-import { cap, Empty, Env, EnvPicker, kindLabel, Load, n, PageHead, plural, SevCounts, SevGlyph, Time } from '../ui';
+import { cap, Empty, Env, EnvPicker, kindLabel, Load, n, PageHead, Icon, plural, SevCounts, SevGlyph, Time } from '../ui';
 
 export function OverviewPage() {
   const { user } = useSession();
@@ -63,6 +63,14 @@ function Body({ o, env }: { o: Overview; env: string }) {
   const trends = useFlag('trends');
   return (
     <div className="overview">
+      {o.staleProjects > 0 && (
+        <div className="notice bad">
+          <Icon name="issues" />
+          <p>
+            <Link to={withEnv('/projects?stale=1', env)}>{o.staleProjects === 1 ? '1 project has' : `${n(o.staleProjects)} projects have`} not been scanned lately</Link>. New problems there stay unseen.
+          </p>
+        </div>
+      )}
       <section className="hero" aria-label="Open issues">
         <div className="hero-n">
           <strong>{n(total)}</strong>

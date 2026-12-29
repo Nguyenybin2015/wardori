@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { envLabel, UNASSIGNED, withEnv } from '../access';
 import { api, useApi, type Environment, type Project } from '../api';
 import { Link, navigate, useLocation } from '../router';
-import { projectCreateError, projectScanBadge } from '../scanState';
+import { projectCreateError, projectScanBadge, staleLabel } from '../scanState';
 import { useFlag, useSession } from '../session';
 import { Dialog, Empty, Env, EnvPicker, ErrorBox, Field, Icon, Load, n, PageHead, SevCounts, Time, useSubmit } from '../ui';
 import { NoAccess } from './Overview';
@@ -18,15 +18,26 @@ export function ScanState({ status, partial }: { status?: string; partial?: bool
   );
 }
 
+export function Stale({ p }: { p: Project }) {
+  const label = staleLabel(p, new Date());
+  return label ? (
+    <span className="state bad">
+      <Icon name="issues" />
+      {label}
+    </span>
+  ) : null;
+}
+
 export function ProjectsPage() {
   const { user } = useSession();
   const upload = useFlag('reportUpload');
   const { search } = useLocation();
-  const list = useApi<Project[] | null>(withEnv('/projects', search.get('environment') ?? ''));
   const env = search.get('environment') ?? '';
+  const stale = search.get('stale') === '1';
+  const list = useApi<Project[] | null>(withEnv(stale ? '/projects?stale=1' : '/projects', env));
   const [q, setQ] = useState('');
   const adding = search.has('new') && user.canCreateProjects;
-  const add = () => navigate(withEnv('/projects?new=1', env), { keepScroll: true });
+  const add = () => navigate(withEnv(`/projects?new=1${stale ? '&stale=1' : ''}`, env), { keepScroll: true });
   return (
     <>
       <PageHead title="Projects">
@@ -37,11 +48,22 @@ export function ProjectsPage() {
           </button>
         )}
       </PageHead>
+      {stale && (
+        <div className="filters">
+          <span>Only projects that were not scanned lately.</span>
+          <Link className="btn" to={withEnv('/projects', env)}>
+            Show all projects
+          </Link>
+        </div>
+      )}
       <Load of={list}>
         {(data) => {
           const all = data ?? [];
+          if (!all.length && list.loading) return null; // the answer to an earlier filter
           if (!all.length)
-            return env ? (
+            return stale ? (
+              <Empty title="No project has waited too long for a scan" />
+            ) : env ? (
               <Empty title="No projects in this environment">
                 <Link className="btn" to="/projects">
                   Show all environments
@@ -104,7 +126,8 @@ export function ProjectsPage() {
                           <ScanState status={p.lastScanStatus} partial={p.lastScanPartial} />
                         </td>
                         <td data-l="Scanned">
-                          <Time at={p.lastScanAt} />
+                          {(p.lastScanAt || !p.stale) && <Time at={p.lastScanAt} />}
+                          <Stale p={p} />
                         </td>
                       </tr>
                     ))}
@@ -115,7 +138,7 @@ export function ProjectsPage() {
           );
         }}
       </Load>
-      {adding && <AddProject env={env} onClose={() => navigate(withEnv('/projects', env), { replace: true, keepScroll: true })} />}
+      {adding && <AddProject env={env} onClose={() => navigate(withEnv(stale ? '/projects?stale=1' : '/projects', env), { replace: true, keepScroll: true })} />}
     </>
   );
 }

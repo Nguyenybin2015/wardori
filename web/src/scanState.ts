@@ -198,3 +198,11 @@ export function projectCreateError(e: unknown): unknown {
   }
   return e;
 }
+
+/** How long a project was not scanned; '' when that is not too long. */
+export function staleLabel(p: Pick<Project, 'lastScanAt' | 'stale'>, now: Date): string {
+  if (!p.stale) return '';
+  if (!p.lastScanAt) return 'Never scanned';
+  const days = Math.floor((now.getTime() - new Date(p.lastScanAt).getTime()) / 86_400_000);
+  return `Not scanned for ${days} ${days === 1 ? 'day' : 'days'}`;
+}
