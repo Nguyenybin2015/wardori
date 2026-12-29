@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Nguyenybin2015/wardori/internal/model"
@@ -49,7 +50,39 @@ func newJob(bin string, opts Options) (*job, error) {
 	return j, nil
 }
 
-func (j *job) close() { os.RemoveAll(j.dir) }
+func (j *job) close() { _ = removeTree(j.dir) }
+
+func removeTree(dir string) error {
+	if os.RemoveAll(dir) == nil {
+		return nil
+	}
+	clearReadOnly := func() {
+		_ = filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
+			if d == nil || d.Type()&fs.ModeSymlink != 0 {
+				return nil
+			}
+			if d.IsDir() {
+				_ = os.Chmod(name, 0o700)
+			} else {
+				_ = os.Chmod(name, 0o600)
+			}
+			return nil
+		})
+	}
+	clearReadOnly()
+	err := os.RemoveAll(dir)
+	if err == nil || runtime.GOOS != "windows" {
+		return err
+	}
+	for i := range 5 {
+		time.Sleep(time.Duration(i+1) * 25 * time.Millisecond)
+		clearReadOnly()
+		if err = os.RemoveAll(dir); err == nil {
+			return nil
+		}
+	}
+	return err
+}
 
 func (j *job) path(name string) string { return filepath.Join(j.dir, name) }
 
@@ -68,7 +101,8 @@ type output struct {
 // forge tokens, and SEMGREP_RULES, GITLEAKS_CONFIG or TRIVY_SEVERITY would
 // silently change what is found.
 var (
-	envNames = []string{"PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+	envNames = []string{"PATH", "HOME", "USER", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "SYSTEMDRIVE", "PROGRAMDATA",
+		"LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
 		"TRIVY_CACHE_DIR", "TRIVY_DB_REPOSITORY", "TRIVY_JAVA_DB_REPOSITORY", "TRIVY_CHECKS_BUNDLE_REPOSITORY",
 		"TRIVY_USERNAME", "TRIVY_PASSWORD", "TRIVY_REGISTRY_TOKEN", "TRIVY_INSECURE", "TRIVY_NON_SSL", "TRIVY_PLATFORM",
 		"GRYPE_DB_CACHE_DIR", "GRYPE_DB_UPDATE_URL", "GRYPE_DB_CA_CERT", "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY"}
@@ -93,6 +127,24 @@ func environ(all []string, image bool) []string {
 	return out
 }
 
+func mergeEnv(base, overrides []string) []string {
+	out := make([]string, 0, len(base)+len(overrides))
+	index := make(map[string]int, len(base)+len(overrides))
+	for _, group := range [][]string{base, overrides} {
+		for _, kv := range group {
+			name, _, _ := strings.Cut(kv, "=")
+			key := strings.ToUpper(name)
+			if i, ok := index[key]; ok {
+				out[i] = kv
+			} else {
+				index[key] = len(out)
+				out = append(out, kv)
+			}
+		}
+	}
+	return out
+}
+
 // exec runs the scanner. A non-zero exit is not an error here, because
 // scanners use it to say that something was found.
 func (j *job) exec(ctx context.Context, env []string, args ...string) (output, error) {
@@ -106,11 +158,15 @@ func (j *job) exec(ctx context.Context, env []string, args ...string) (output, e
 
 	cmd := exec.CommandContext(ctx, j.bin, args...)
 	cmd.Dir = j.path("cwd")
-	cmd.Env = append(environ(os.Environ(), j.opts.TargetType == TargetImage), "TMPDIR="+j.path("tmp"), "NO_COLOR=1")
-	cmd.Env = append(cmd.Env, env...)
+	overrides := append([]string{
+		"TMPDIR=" + j.path("tmp"),
+		"TMP=" + j.path("tmp"),
+		"TEMP=" + j.path("tmp"),
+		"NO_COLOR=1",
+	}, env...)
+	cmd.Env = mergeEnv(environ(os.Environ(), j.opts.TargetType == TargetImage), overrides)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	configureProcess(cmd)
 	cmd.WaitDelay = 5 * time.Second
 
 	err = cmd.Run()
@@ -150,14 +206,46 @@ var (
 
 const maxErrorText = 800
 
+func slashPath(s string) string {
+	return strings.ReplaceAll(s, "\\", "/")
+}
+
+func hasWindowsDrive(p string) bool {
+	return len(p) >= 3 && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) && p[1] == ':' && p[2] == '/'
+}
+
+func trimTargetPrefix(p, target string) (string, bool) {
+	ps := slashPath(p)
+	ts := strings.TrimSuffix(slashPath(target), "/")
+	if ts == "" {
+		return ps, false
+	}
+	prefix := ts + "/"
+	if r, ok := strings.CutPrefix(ps, prefix); ok {
+		return r, true
+	}
+	if hasWindowsDrive(ps) && hasWindowsDrive(prefix) &&
+		len(ps) >= len(prefix) && strings.EqualFold(ps[:len(prefix)], prefix) {
+		return ps[len(prefix):], true
+	}
+	return ps, false
+}
+
 // errorText reduces stderr to a few safe lines, preferring those that name a problem.
 func (j *job) errorText(stderr string) string {
 	s := control.ReplaceAllString(ansi.ReplaceAllString(stderr, ""), " ")
 	s = strings.ReplaceAll(s, j.dir, "<tmp>")
+	if ds := slashPath(j.dir); ds != j.dir {
+		s = strings.ReplaceAll(s, ds, "<tmp>")
+	}
 	if j.opts.TargetType == TargetDirectory {
 		s = strings.ReplaceAll(s, j.opts.Target, "<target>")
+		ts := slashPath(j.opts.Target)
+		if ts != j.opts.Target {
+			s = strings.ReplaceAll(s, ts, "<target>")
+		}
 		// osv-scanner prints paths relative to the file system root.
-		if rel := strings.TrimPrefix(j.opts.Target, "/"); strings.Contains(rel, "/") {
+		if rel := strings.TrimPrefix(ts, "/"); strings.Contains(rel, "/") {
 			s = strings.ReplaceAll(s, rel, "<target>")
 		}
 	}
@@ -198,11 +286,11 @@ func decode(file string, v any) error {
 // rel makes a path from a scanner relative to the target.
 func (j *job) rel(p string) string {
 	if j.opts.TargetType == TargetDirectory {
-		if r, ok := strings.CutPrefix(p, strings.TrimSuffix(j.opts.Target, "/")+"/"); ok {
+		if r, ok := trimTargetPrefix(p, j.opts.Target); ok {
 			p = r
 		}
 	}
-	return strings.TrimPrefix(strings.TrimPrefix(filepath.ToSlash(p), "./"), "/")
+	return strings.TrimPrefix(strings.TrimPrefix(slashPath(p), "./"), "/")
 }
 
 var versionRE = regexp.MustCompile(`\d+\.\d+\.\d+`)

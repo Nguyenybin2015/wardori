@@ -5,9 +5,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -104,6 +104,9 @@ func TestV7Review2DockerfileEnvAndTruncatedTriple(t *testing.T) {
 }
 
 func TestV8Review2BareDirExcludeStillUnreadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX chmod read denial not supported on Windows")
+	}
 	if os.Getuid() == 0 {
 		t.Skip("root can read everything")
 	}
@@ -145,9 +148,7 @@ func TestV10Review2OnlyLicenseChecksUnlockedManifests(t *testing.T) {
 func TestV3Review2GitleaksIgnoreFIFOAndOversized(t *testing.T) {
 	t.Run("fifo is rejected without hanging", func(t *testing.T) {
 		dir := t.TempDir()
-		if err := syscall.Mkfifo(filepath.Join(dir, ".gitleaksignore"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		createFIFO(t, filepath.Join(dir, ".gitleaksignore"))
 		done := make(chan error, 1)
 		go func() {
 			done <- checkGitleaksIgnore(dir)

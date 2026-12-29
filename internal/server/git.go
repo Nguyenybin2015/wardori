@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -327,6 +328,13 @@ func (s *server) gitEnv(ctx context.Context, u *url.URL, org, home string) ([]st
 	}
 	if ca := os.Getenv("GIT_SSL_CAINFO"); ca != "" { // private certificate authorities
 		env = append(env, "GIT_SSL_CAINFO="+ca)
+	}
+	if runtime.GOOS == "windows" {
+		for _, k := range []string{"SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "SYSTEMDRIVE"} {
+			if v := os.Getenv(k); v != "" {
+				env = append(env, k+"="+v)
+			}
+		}
 	}
 	return env, nil
 }

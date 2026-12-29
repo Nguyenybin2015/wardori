@@ -110,6 +110,7 @@ func spreadCalled(fs []*model.Finding) {
 
 var govulncheckAllowedEnv = []string{
 	"PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+	"SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH", "SYSTEMDRIVE",
 	"TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
 	"GOROOT", "GOPATH", "GOMODCACHE", "GOCACHE", "GOENV", "GOPROXY", "GOPRIVATE",
@@ -143,6 +144,9 @@ func cleanGovulncheckStderr(raw, dir string) string {
 	s := controlRE.ReplaceAllString(ansiRE.ReplaceAllString(raw, ""), " ")
 	if dir != "" {
 		s = strings.ReplaceAll(s, dir, "<target>")
+		if slash := filepath.ToSlash(dir); slash != dir {
+			s = strings.ReplaceAll(s, slash, "<target>")
+		}
 	}
 	return scanner.Redact(strings.TrimSpace(s))
 }

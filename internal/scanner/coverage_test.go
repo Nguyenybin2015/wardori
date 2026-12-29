@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,9 @@ func TestCover(t *testing.T) {
 }
 
 func TestCoverUnreadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX chmod read denial not supported on Windows")
+	}
 	if os.Getuid() == 0 {
 		t.Skip("root can read everything")
 	}

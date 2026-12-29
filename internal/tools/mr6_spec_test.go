@@ -61,7 +61,7 @@ func TestV22_InstallVerifiesCachedBinaryChecksum(t *testing.T) {
 		if !st.Mode().IsRegular() {
 			t.Errorf("%s is not a regular file: mode=%v", path, st.Mode())
 		}
-		if st.Mode().Perm() != 0o755 {
+		if runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
 			t.Errorf("%s perm = %o, want 755", path, st.Mode().Perm())
 		}
 		got, err := os.ReadFile(path)
@@ -115,27 +115,32 @@ func TestV22_InstallVerifiesCachedBinaryChecksum(t *testing.T) {
 		}
 
 		// 4. Replace demo with a symlink to outside; Install must replace symlink with regular file and leave outside untouched.
-		failHTTP.Store(false)
-		outside := filepath.Join(t.TempDir(), "outside")
-		if err := os.WriteFile(outside, []byte("keep"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Remove(tool.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-		if err := os.MkdirAll(filepath.Dir(tool.path()), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(outside, tool.path()); err != nil {
-			t.Fatal(err)
-		}
-		if err := Install(ctx, tool); err != nil {
-			t.Errorf("Install over symlink: %v", err)
-		}
-		assertProgram(t, tool.path())
-		if got, err := os.ReadFile(outside); err != nil || string(got) != "keep" {
-			t.Errorf("outside file = %q, err = %v; want %q", got, err, "keep")
-		}
+		t.Run("symlink_replaced", func(t *testing.T) {
+			failHTTP.Store(false)
+			outside := filepath.Join(t.TempDir(), "outside")
+			if err := os.WriteFile(outside, []byte("keep"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(tool.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(tool.path()), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, tool.path()); err != nil {
+				if runtime.GOOS == "windows" {
+					t.Skipf("symlink creation unavailable on Windows: %v", err)
+				}
+				t.Fatal(err)
+			}
+			if err := Install(ctx, tool); err != nil {
+				t.Errorf("Install over symlink: %v", err)
+			}
+			assertProgram(t, tool.path())
+			if got, err := os.ReadFile(outside); err != nil || string(got) != "keep" {
+				t.Errorf("outside file = %q, err = %v; want %q", got, err, "keep")
+			}
+		})
 	})
 
 	t.Run("tar_gz_archive", func(t *testing.T) {

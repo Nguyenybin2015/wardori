@@ -142,7 +142,7 @@ func (p *npmProject) upgrade(ctx context.Context, ups []Upgrade) error {
 	if err != nil {
 		return err
 	}
-	defer func(dir string) { _ = os.RemoveAll(dir) }(stage)
+	defer func(dir string) { _ = removeAll(dir) }(stage)
 	// npm records the name of the directory if package.json has no name.
 	if npmNameRE.MatchString(lock.Name) && !strings.Contains(lock.Name, "/") {
 		stage = filepath.Join(stage, lock.Name)

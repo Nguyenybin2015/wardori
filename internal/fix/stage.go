@@ -10,8 +10,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"time"
 )
 
 // jsProjectDirs returns the directories whose node_modules ups make stale.
@@ -60,6 +62,12 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 					return filepath.SkipDir
 				}
 				if err := os.Symlink(name, to); err != nil {
+					if runtime.GOOS == "windows" {
+						if cerr := copyDirFallback(ctx, name, to); cerr != nil {
+							return cerr
+						}
+						return filepath.SkipDir
+					}
 					return err
 				}
 				return filepath.SkipDir
@@ -74,7 +82,7 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 				if err := os.MkdirAll(filepath.Join(to, "info"), 0o700); err != nil {
 					return err
 				}
-				if err := os.WriteFile(filepath.Join(to, "info", "alternates"), []byte(name+"\n"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(to, "info", "alternates"), []byte(filepath.ToSlash(name)+"\n"), 0o600); err != nil {
 					return err
 				}
 				return filepath.SkipDir
@@ -90,7 +98,21 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 					target = filepath.Join(dst, in)
 				}
 			}
-			return os.Symlink(target, to)
+			if err := os.Symlink(target, to); err != nil {
+				if runtime.GOOS == "windows" {
+					resolved := target
+					if !filepath.IsAbs(resolved) {
+						resolved = filepath.Join(filepath.Dir(name), resolved)
+					}
+					if in, rerr := filepath.Rel(src, resolved); rerr == nil && filepath.IsLocal(in) {
+						if st, serr := os.Stat(resolved); serr == nil && st.Mode().IsRegular() {
+							return copyFile(resolved, to, st.Mode().Perm()|0o600)
+						}
+					}
+				}
+				return err
+			}
+			return nil
 		case info.Mode().IsRegular():
 			if d.Name() == ".git" {
 				// The .git file of a worktree names the real repository, whose
@@ -124,18 +146,93 @@ func copyFile(src, dst string, mode fs.FileMode) (err error) {
 	return err
 }
 
-// removeAll also removes trees that hold read-only directories.
+func copyDirFallback(ctx context.Context, src, dst string) error {
+	return filepath.WalkDir(src, func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		rel, err := filepath.Rel(src, name)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(to, info.Mode().Perm()|0o700)
+		case info.Mode().IsRegular():
+			return copyFile(name, to, info.Mode().Perm()|0o600)
+		}
+		return nil
+	})
+}
+
+// removeAll also removes trees that hold read-only files or directories, and
+// retries briefly on Windows when child processes or scanners hold transient handles.
 func removeAll(dir string) error {
 	if os.RemoveAll(dir) == nil {
 		return nil
 	}
-	_ = filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
-		if d != nil && d.IsDir() {
-			_ = os.Chmod(name, 0o700)
+	clearReadOnly := func() {
+		_ = filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
+			if d == nil || d.Type()&fs.ModeSymlink != 0 {
+				return nil
+			}
+			if d.IsDir() {
+				_ = os.Chmod(name, 0o700)
+			} else {
+				_ = os.Chmod(name, 0o600)
+			}
+			return nil
+		})
+	}
+	clearReadOnly()
+	err := os.RemoveAll(dir)
+	if err == nil || runtime.GOOS != "windows" {
+		return err
+	}
+	for i := range 5 {
+		time.Sleep(time.Duration(i+1) * 25 * time.Millisecond)
+		clearReadOnly()
+		if err = os.RemoveAll(dir); err == nil {
+			return nil
 		}
-		return nil
-	})
-	return os.RemoveAll(dir)
+	}
+	return err
+}
+
+func venvBinDir(venv, goos string) string {
+	if goos == "windows" {
+		return filepath.Join(venv, "Scripts")
+	}
+	return filepath.Join(venv, "bin")
+}
+
+func venvPythonPath(venv, goos string) string {
+	bin := venvBinDir(venv, goos)
+	if goos == "windows" {
+		return filepath.Join(bin, "python.exe")
+	}
+	return filepath.Join(bin, "python")
+}
+
+func findPython(goos string, lookup func(string) (string, error)) string {
+	candidates := []string{"python3", "python"}
+	if goos == "windows" {
+		candidates = []string{"python", "python3"}
+	}
+	for _, c := range candidates {
+		if _, err := lookup(c); err == nil {
+			return c
+		}
+	}
+	return "python3"
 }
 
 // installUpgraded installs the dependencies of the projects that ups changed,
@@ -204,7 +301,7 @@ func installUpgraded(ctx context.Context, stage, venv string, ups []Upgrade) ([]
 	if len(managed) > 1 || pip && len(managed) > 0 {
 		return nil, errors.New("the upgrades belong to several Python projects with an environment each; run wardori fix in each project directory")
 	}
-	bin := filepath.Join(venv, "bin")
+	bin := venvBinDir(venv, runtime.GOOS)
 	env := []string{"VIRTUAL_ENV=" + venv, "UV_PROJECT_ENVIRONMENT=" + venv, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
 	tool, dir := "", ""
 	if len(managed) == 1 {
@@ -214,7 +311,8 @@ func installUpgraded(ctx context.Context, stage, venv string, ups []Upgrade) ([]
 		_, err := run(ctx, in(dir), env, "uv", "sync", "--frozen", "--no-progress")
 		return env, err
 	}
-	if _, err := run(ctx, stage, nil, "python3", "-m", "venv", venv); err != nil {
+	py := findPython(runtime.GOOS, resolveTool)
+	if _, err := run(ctx, stage, nil, py, "-m", "venv", venv); err != nil {
 		return nil, fmt.Errorf("create a virtual environment: %w", err)
 	}
 	if tool == "poetry" {
@@ -228,6 +326,6 @@ func installUpgraded(ctx context.Context, stage, venv string, ups []Upgrade) ([]
 	for _, p := range projects {
 		args = append(args, "-e", in(p))
 	}
-	_, err := run(ctx, stage, env, filepath.Join(bin, "python"), args...)
+	_, err := run(ctx, stage, env, venvPythonPath(venv, runtime.GOOS), args...)
 	return env, err
 }

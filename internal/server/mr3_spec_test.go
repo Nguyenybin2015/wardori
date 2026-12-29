@@ -9,11 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -439,13 +439,16 @@ func TestV15WorkerLeaseFencingAndAtomicMaintain(t *testing.T) {
 	})
 
 	t.Run("orphan_temp_dir_cleanup", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("orphan scan directory cleanup relies on Unix PID and UID checks")
+		}
 		base := t.TempDir()
 		cmd := exec.Command("true")
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
 		}
 		deadPID := cmd.Process.Pid
-		if err := syscall.Kill(deadPID, 0); err == nil {
+		if pidAlive(deadPID) {
 			t.Skipf("pid %d is still alive", deadPID)
 		}
 

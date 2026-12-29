@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -111,6 +113,19 @@ func atomicWriteFile(root, target string, data []byte, perm os.FileMode) error {
 		return fmt.Errorf("close temp file %s: %w", tmpName, err)
 	}
 	if err := os.Rename(tmpName, target); err != nil {
+		if runtime.GOOS == "windows" {
+			var renameErr error = err
+			for i := range 5 {
+				if st, serr := os.Lstat(target); serr == nil && st.Mode().IsRegular() {
+					_ = os.Chmod(target, 0o600)
+				}
+				time.Sleep(time.Duration(i+1) * 25 * time.Millisecond)
+				if renameErr = os.Rename(tmpName, target); renameErr == nil {
+					return nil
+				}
+			}
+			err = renameErr
+		}
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("rename %s to %s: %w", tmpName, target, err)
 	}
@@ -273,8 +288,35 @@ func installHooks(ctx context.Context, dir string, targets []string, base string
 	return results, nil
 }
 
+// gitBashPath converts a Windows drive or UNC path into a Git-Bash-compatible
+// forward-slash path (e.g. C:\Users\dev\wardori.exe -> /c/Users/dev/wardori.exe).
+func gitBashPath(p string) string {
+	s := strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")
+	if len(s) >= 2 && s[1] == ':' && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) {
+		return "/" + strings.ToLower(s[:1]) + s[2:]
+	}
+	return s
+}
+
+func resolvedSelfExe() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		return real
+	}
+	return exe
+}
+
 func gitPreCommitSnippet(verifyCmdStr string) string {
-	return fmt.Sprintf(`%s
+	return gitPreCommitSnippetFor(verifyCmdStr, runtime.GOOS, resolvedSelfExe())
+}
+
+func gitPreCommitSnippetFor(verifyCmdStr, goos, exePath string) string {
+	verifyCmdStr = strings.ReplaceAll(verifyCmdStr, "\r\n", "\n")
+	if goos != "windows" {
+		return fmt.Sprintf(`%s
 if command -v wardori >/dev/null 2>&1; then
   %s
 else
@@ -283,15 +325,41 @@ else
 fi
 %s
 `, gitHookStartMarker, verifyCmdStr, gitHookEndMarker)
+	}
+	args := strings.TrimPrefix(verifyCmdStr, "wardori ")
+	exeVerifyCmd := "wardori.exe " + args
+	var fallback string
+	if exePath != "" {
+		slash := strings.ReplaceAll(exePath, `\`, "/")
+		if i := strings.LastIndex(slash, "/"); i >= 0 {
+			slash = slash[i+1:]
+		}
+		if strings.EqualFold(slash, "wardori.exe") {
+			quoted := shellSingleQuote(gitBashPath(exePath))
+			fallback = fmt.Sprintf("elif [ -x %s ]; then\n  %s %s\n", quoted, quoted, args)
+		}
+	}
+	return fmt.Sprintf(`%s
+if command -v wardori >/dev/null 2>&1; then
+  %s
+elif command -v wardori.exe >/dev/null 2>&1; then
+  %s
+%selse
+  echo "wardori: binary not found on PATH (fail-closed)" >&2
+  exit 2
+fi
+%s
+`, gitHookStartMarker, verifyCmdStr, exeVerifyCmd, fallback, gitHookEndMarker)
 }
 
 // withGitHookSnippet appends the Wardori block to a hook, or replaces the one
 // that an earlier version wrote.
 func withGitHookSnippet(hook, snippet string) (string, error) {
+	snippet = strings.ReplaceAll(snippet, "\r\n", "\n")
 	start := strings.Index(hook, gitHookStartMarker)
 	if start < 0 {
 		if hook != "" {
-			hook = strings.TrimSuffix(hook, "\n") + "\n\n"
+			hook = strings.TrimRight(hook, "\r\n") + "\n\n"
 		}
 		return hook + snippet, nil
 	}
@@ -300,7 +368,11 @@ func withGitHookSnippet(hook, snippet string) (string, error) {
 		return "", fmt.Errorf("the Wardori block has no end marker %q; remove the block and try again", gitHookEndMarker)
 	}
 	end := start + length + len(gitHookEndMarker)
-	return hook[:start] + strings.TrimSuffix(snippet, "\n") + hook[end:], nil
+	tail := hook[end:]
+	if strings.HasPrefix(tail, "\r\n") {
+		tail = tail[1:]
+	}
+	return hook[:start] + strings.TrimSuffix(snippet, "\n") + tail, nil
 }
 
 func installGitPreCommit(ctx context.Context, dir, verifyCmdStr string, dryRun bool) (hookInstallResult, error) {

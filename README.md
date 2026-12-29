@@ -39,13 +39,19 @@ Self-hosted, Apache-2.0 application security. Wardori deduplicates open source s
 
 ## Command line
 
-Linux and macOS (on Windows, use WSL2):
+Linux and macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
 ```
 
-This installs a prebuilt `wardori` binary and the pinned scanners, all SHA-256 verified. Update anytime with `wardori update` (or `wardori update --check`). To build from source, run `make install` (requires Go 1.27 and Node 22).
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.ps1 | iex
+```
+
+Both installers download a prebuilt `wardori` binary and the pinned scanners, all SHA-256 verified. Update anytime with `wardori update` (or `wardori update --check`). To build from source, run `make install` (requires Go 1.27 and Node 22).
 
 ```bash
 wardori init                             # starter .wardori.yml policy

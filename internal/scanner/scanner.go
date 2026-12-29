@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -236,7 +237,7 @@ func checkTarget(target, targetType string) (string, error) {
 			return "", fmt.Errorf("open target: %w", err)
 		}
 		// Their built-in rules match absolute paths, so they would report nothing.
-		if skippedByScanners.MatchString(filepath.ToSlash(dir) + "/") {
+		if skippedByScanners.MatchString("/" + strings.TrimPrefix(filepath.ToSlash(dir), "/") + "/") {
 			return "", errors.New("scanners skip everything below node_modules and Python library directories; copy the target elsewhere to scan it")
 		}
 		if _, err := os.ReadDir(dir); err != nil {

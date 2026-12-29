@@ -39,7 +39,7 @@ func runOSV(ctx context.Context, j *job) error {
 		args = append(args, "--offline")
 	}
 	// Directory patterns are matched against the path without its leading slash.
-	root := regexp.QuoteMeta(strings.Trim(j.opts.Target, "/"))
+	root := regexp.QuoteMeta(strings.Trim(slashPath(j.opts.Target), "/"))
 	for _, p := range dirGlobs([]string{"**/node_modules/", "**/.git/"}, j.opts.Exclude) {
 		args = append(args, `--x-exclude=r:^`+root+`/`+globExpr(p)+`(?:/.*)?$`)
 	}

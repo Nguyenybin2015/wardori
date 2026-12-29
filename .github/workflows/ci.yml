@@ -38,11 +38,68 @@ jobs:
       - run: go mod tidy -diff
       - run: test -z "$(gofmt -l cmd internal)"
       - run: go vet ./...
+      - name: Cross-compile Windows binaries and tests
+        run: |
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o /tmp/wardori_windows_amd64.exe ./cmd/wardori
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o /tmp/wardori_windows_arm64.exe ./cmd/wardori
+          rm -f /tmp/wardori_windows_amd64.exe /tmp/wardori_windows_arm64.exe
+          GOOS=windows GOARCH=amd64 go test -exec=true ./...
+          GOOS=windows GOARCH=arm64 go test -exec=true ./...
       - run: go run ./cmd/wardori tools install
       - run: go test -race ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Scan this repository with itself
         run: go run ./cmd/wardori scan . --strict
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod}
+      - run: go vet ./...
+      - name: Build Windows binaries and verify SHA-256 checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $env:CGO_ENABLED = '0'
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          go build -trimpath -o dist/wardori_windows_amd64.exe ./cmd/wardori
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:GOARCH = 'arm64'
+          go build -trimpath -o dist/wardori_windows_arm64.exe ./cmd/wardori
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $lines = @()
+          foreach ($f in @('wardori_windows_amd64.exe', 'wardori_windows_arm64.exe')) {
+            $h = (Get-FileHash -LiteralPath "dist/$f" -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines += "$h  $f"
+          }
+          Set-Content -LiteralPath dist/checksums.txt -Value $lines
+          foreach ($line in Get-Content -LiteralPath dist/checksums.txt) {
+            $want, $name = $line -split '\s+', 2
+            $got = (Get-FileHash -LiteralPath "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($got -ne $want) { throw "checksum mismatch for $name" }
+          }
+          ./dist/wardori_windows_amd64.exe --version
+          ./dist/wardori_windows_amd64.exe tools list
+      - name: Validate install.ps1 syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path install.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }
+      - name: Run Windows-native tests
+        run: |
+          go test -race ./internal/tools/... ./internal/mcp/... ./internal/policy/... ./internal/model/... ./internal/report/... ./internal/notices/... ./internal/intel/... ./internal/keycheck/... ./internal/rules/...
+          go test -run "TestMoveFileCrossDeviceFallback|TestRemoveAllReadOnlyFilesAndDirs|TestResolveToolPathWindowsShims|TestVerifyShellSpec|TestVenvAndSanitizedEnvWindows" ./internal/fix/...
+          go test -run "TestJobRelWindowsPaths|TestJobErrorTextRedactsWindowsPaths|TestGitleaksConfigMatchesWindowsSeparators|TestEnvironWindowsVarsAndMerge" ./internal/scanner/...
+          go test -run "TestGitBashPath|TestGitPreCommitSnippetWindows|TestInstallReleaseWindowsZipVerifiedAndTampered" ./cmd/wardori/...
   image:
     strategy:
       matrix:

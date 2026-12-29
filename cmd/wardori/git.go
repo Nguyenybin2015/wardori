@@ -211,7 +211,7 @@ func exportCommit(ctx context.Context, dir, commit string) (string, func(), erro
 	if tmp, err = filepath.EvalSymlinks(tmp); err != nil { // scanners report real paths
 		return fail(err)
 	}
-	root := strings.TrimRight(string(top), "\r\n")
+	root := filepath.FromSlash(strings.TrimRight(string(top), "\r\n"))
 	files := filepath.Join(tmp, "files")
 	var env []string
 	if commit != "" {
@@ -220,7 +220,7 @@ func exportCommit(ctx context.Context, dir, commit string) (string, func(), erro
 			return fail(err)
 		}
 	}
-	if _, err := gitOutputEnv(ctx, root, env, "checkout-index", "--all", "--ignore-skip-worktree-bits", "--prefix="+files+"/"); err != nil {
+	if _, err := gitOutputEnv(ctx, root, env, "checkout-index", "--all", "--ignore-skip-worktree-bits", "--prefix="+filepath.ToSlash(files)+"/"); err != nil {
 		return fail(err)
 	}
 	out := filepath.Join(files, filepath.FromSlash(strings.TrimRight(string(prefix), "\r\n")))
@@ -237,7 +237,7 @@ func gitHooksDir(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("not a git repository: %w", err)
 	}
-	p := strings.TrimSpace(string(out))
+	p := filepath.FromSlash(strings.TrimSpace(string(out)))
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(dir, p)
 	}

@@ -8,11 +8,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -294,16 +292,30 @@ func rollbackFiles(dir string, changed []string, snapshots map[string]fileSnapsh
 	return rolledBack, errors.Join(errs...)
 }
 
+func verifyShellSpec(goos, verifyCmd string, getenv func(string) string) (prog string, args []string) {
+	if goos != "windows" {
+		return "/bin/sh", []string{"-c", verifyCmd}
+	}
+	switch strings.ToLower(strings.TrimSpace(getenv("WARDORI_SHELL"))) {
+	case "powershell":
+		return "powershell.exe", []string{"-NoProfile", "-NonInteractive", "-Command", verifyCmd}
+	case "pwsh":
+		return "pwsh.exe", []string{"-NoProfile", "-NonInteractive", "-Command", verifyCmd}
+	default:
+		comspec := strings.TrimSpace(getenv("COMSPEC"))
+		if comspec == "" {
+			comspec = "cmd.exe"
+		}
+		return comspec, []string{"/D", "/S", "/C", verifyCmd}
+	}
+}
+
 func runVerify(ctx context.Context, dir, verifyCmd string, env []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.CommandContext(ctx, "cmd", "/C", verifyCmd)
-	} else {
-		cmd = exec.CommandContext(ctx, "/bin/sh", "-c", verifyCmd)
-	}
+	cmd := buildVerifyCmd(ctx, verifyCmd)
 	cmd.Dir = dir
+	configureProcess(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = sanitizedEnv(env)
 	var stdout, stderr bytes.Buffer

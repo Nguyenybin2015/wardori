@@ -104,3 +104,46 @@ func TestServerLifecycleAndTools(t *testing.T) {
 		t.Fatalf("expected -32601 for unknown method, got: %+v", r7.Error)
 	}
 }
+
+func TestServerCRLFAndBOMFraming(t *testing.T) {
+	srv := NewServer("wardori", "v0.4.5")
+	srv.Register(Tool{
+		Name:        "wardori_win_echo",
+		Description: "Returns Windows paths and CRLF text.",
+		InputSchema: map[string]any{"type": "object"},
+	}, func(_ context.Context, _ json.RawMessage) (any, error) {
+		return map[string]string{
+			"path": `C:\repo\sub\app.go`,
+			"text": "line1\r\nline2\nline3",
+		}, nil
+	})
+
+	input := "\xEF\xBB\xBF" +
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}` + "\r\n" +
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wardori_win_echo","arguments":{}}}` + "\r\n"
+
+	var out bytes.Buffer
+	if err := srv.Serve(context.Background(), strings.NewReader(input), &out); err != nil {
+		t.Fatalf("Serve failed: %v", err)
+	}
+	raw := out.Bytes()
+	if bytes.ContainsRune(raw, '\r') {
+		t.Fatalf("output contains raw CR byte: %q", string(raw))
+	}
+	if !bytes.HasSuffix(raw, []byte("\n")) {
+		t.Fatalf("output does not end with LF: %q", string(raw))
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 LF-delimited frames, got %d: %q", len(lines), string(raw))
+	}
+	var resp struct {
+		Result callToolResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &resp); err != nil {
+		t.Fatalf("invalid JSON-RPC frame %q: %v", lines[1], err)
+	}
+	if len(resp.Result.Content) != 1 || !strings.Contains(resp.Result.Content[0].Text, `C:\\repo\\sub\\app.go`) {
+		t.Fatalf("unexpected tool content: %+v", resp.Result)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime"
 	"sync/atomic"
 	"time"
 )
@@ -38,7 +39,9 @@ func (sp *spool) read(w http.ResponseWriter, r *http.Request, limit int64) (up *
 	if err != nil {
 		return nil, err
 	}
-	os.Remove(f.Name()) // on Unix the file lives on until closed, and a crash leaves nothing behind
+	if runtime.GOOS != "windows" {
+		os.Remove(f.Name()) // on Unix the file lives on until closed, and a crash leaves nothing behind
+	}
 	up = &upload{File: f, sp: sp}
 	defer func() {
 		if err != nil {

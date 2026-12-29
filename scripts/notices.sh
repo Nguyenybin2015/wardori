@@ -18,7 +18,7 @@ section() { # title, file
   echo "Part 1: code compiled into the wardori program"
   section "Go standard library $(go env GOVERSION)" "$(go env GOROOT)/LICENSE"
   # Every released platform, because some modules are only linked on one of them.
-  for os in linux darwin; do
+  for os in linux darwin windows; do
     GOOS=$os go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/wardori
   done | sort -u | while read -r path version dir; do
     found=0

@@ -119,7 +119,7 @@ func applyPyProject(ctx context.Context, dir, file string, ups []Upgrade) ([]str
 // applyPoetry updates direct constraints in pyproject.toml (if present) and
 // refreshes poetry.lock in an isolated staging directory via poetry.
 func applyPoetry(ctx context.Context, dir, file string, ups []Upgrade) ([]string, error) {
-	if _, err := lookPath("poetry"); err != nil {
+	if _, err := resolveTool("poetry"); err != nil {
 		return nil, errors.New("poetry is not installed on PATH; upgrade manually")
 	}
 	base := path.Dir(file)
@@ -151,7 +151,7 @@ func applyPoetry(ctx context.Context, dir, file string, ups []Upgrade) ([]string
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { _ = removeAll(stage) }()
 
 	if err := os.WriteFile(filepath.Join(stage, "pyproject.toml"), []byte(manifestAfter), 0o600); err != nil {
 		return nil, err
@@ -181,7 +181,7 @@ func applyPoetry(ctx context.Context, dir, file string, ups []Upgrade) ([]string
 // applyUV updates direct constraints in pyproject.toml (if present) and
 // refreshes uv.lock in an isolated staging directory via uv.
 func applyUV(ctx context.Context, dir, file string, ups []Upgrade) ([]string, error) {
-	if _, err := lookPath("uv"); err != nil {
+	if _, err := resolveTool("uv"); err != nil {
 		return nil, errors.New("uv is not installed on PATH; upgrade manually")
 	}
 	base := path.Dir(file)
@@ -208,7 +208,7 @@ func applyUV(ctx context.Context, dir, file string, ups []Upgrade) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { _ = removeAll(stage) }()
 
 	if err := os.WriteFile(filepath.Join(stage, "pyproject.toml"), []byte(manifestAfter), 0o600); err != nil {
 		return nil, err

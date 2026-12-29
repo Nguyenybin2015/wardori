@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ## Unreleased
 
 ### Added
+- Native Windows support (`windows/amd64` and `windows/arm64` binaries): `install.ps1` PowerShell installer, Git Bash support in
+  `install.sh`, SHA-256-verified `.zip` scanner downloads with companion DLL extraction and repair, cross-volume copy-and-remove
+  fallback and Windows shell/`.cmd` shim handling in `wardori fix`, Git Bash-compatible pre-commit hooks, LF-safe MCP stdio framing,
+  and Windows self-update (`wardori update`)
 - AI triage: members can ask Claude whether an issue is likely a real problem, and get a reason and what to check first. It
   is a suggestion only and changes nothing. It uses your own Anthropic API key, sends the details and the code of that one issue, never
   leaked secrets, and has a daily limit. A feature flag, off at first; set it up under Settings, AI triage

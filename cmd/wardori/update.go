@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -16,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -77,8 +79,8 @@ func runUpdate(c *cobra.Command, uc *updateClient, targetVersion string, check, 
 	ctx := c.Context()
 	out := c.OutOrStdout()
 
-	if uc.goos != "linux" && uc.goos != "darwin" {
-		return fmt.Errorf("self-update is only supported on linux and darwin (current: %s)", uc.goos)
+	if uc.goos != "linux" && uc.goos != "darwin" && uc.goos != "windows" {
+		return fmt.Errorf("self-update is only supported on linux, darwin and windows (current: %s)", uc.goos)
 	}
 	if uc.goarch != "amd64" && uc.goarch != "arm64" {
 		return fmt.Errorf("self-update is only supported on amd64 and arm64 (current: %s)", uc.goarch)
@@ -120,6 +122,9 @@ func runUpdate(c *cobra.Command, uc *updateClient, targetVersion string, check, 
 	}
 	if isHomebrewPath(exePath) {
 		return errors.New("wardori is managed by Homebrew; update with `brew upgrade wardori`")
+	}
+	if uc.goos == "windows" {
+		_ = os.Remove(exePath + ".old")
 	}
 
 	fmt.Fprintf(c.ErrOrStderr(), "Updating wardori (%s -> %s)...\n", versionString(), tag)
@@ -169,7 +174,13 @@ func (uc *updateClient) latestTag(ctx context.Context) (string, error) {
 }
 
 func (uc *updateClient) installRelease(ctx context.Context, tag, destPath string) error {
-	archiveName := fmt.Sprintf("wardori_%s_%s.tar.gz", uc.goos, uc.goarch)
+	ext := ".tar.gz"
+	binName := "wardori"
+	if uc.goos == "windows" {
+		ext = ".zip"
+		binName = "wardori.exe"
+	}
+	archiveName := fmt.Sprintf("wardori_%s_%s%s", uc.goos, uc.goarch, ext)
 	base := uc.webBase + "/releases/download/" + url.PathEscape(tag)
 
 	checksumBytes, err := uc.fetch(ctx, base+"/checksums.txt", updateMaxMeta)
@@ -191,11 +202,16 @@ func (uc *updateClient) installRelease(ctx context.Context, tag, destPath string
 		return fmt.Errorf("checksum mismatch for %s: expected %s, got %s", archiveName, expectedHex, actualHex)
 	}
 
-	binBytes, err := extractBinaryFromTarGz(archiveBytes)
+	var binBytes []byte
+	if uc.goos == "windows" {
+		binBytes, err = extractBinaryFromZip(archiveBytes, binName)
+	} else {
+		binBytes, err = extractBinaryFromTarGz(archiveBytes)
+	}
 	if err != nil {
 		return err
 	}
-	return atomicWriteExecutable(destPath, binBytes)
+	return atomicWriteExecutableForOS(destPath, binBytes, uc.goos)
 }
 
 func (uc *updateClient) fetch(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
@@ -285,7 +301,46 @@ func extractBinaryFromTarGz(archive []byte) ([]byte, error) {
 	return nil, errors.New("wardori binary not found in release archive")
 }
 
+func extractBinaryFromZip(archive []byte, binName string) ([]byte, error) {
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, fmt.Errorf("open zip archive: %w", err)
+	}
+	for _, f := range zr.File {
+		if !f.Mode().IsRegular() {
+			continue
+		}
+		clean := path.Clean(strings.ReplaceAll(f.Name, "\\", "/"))
+		if strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") || clean == ".." {
+			continue
+		}
+		if strings.EqualFold(path.Base(clean), binName) {
+			rc, err := f.Open()
+			if err != nil {
+				return nil, fmt.Errorf("open %s in archive: %w", binName, err)
+			}
+			bin, readErr := io.ReadAll(io.LimitReader(rc, updateMaxArchive+1))
+			closeErr := rc.Close()
+			if readErr != nil {
+				return nil, fmt.Errorf("extract %s binary: %w", binName, readErr)
+			}
+			if closeErr != nil {
+				return nil, fmt.Errorf("close %s entry: %w", binName, closeErr)
+			}
+			if int64(len(bin)) > updateMaxArchive {
+				return nil, errors.New("extracted binary exceeds size limit")
+			}
+			return bin, nil
+		}
+	}
+	return nil, fmt.Errorf("%s binary not found in release archive", binName)
+}
+
 func atomicWriteExecutable(destPath string, data []byte) error {
+	return atomicWriteExecutableForOS(destPath, data, runtime.GOOS)
+}
+
+func atomicWriteExecutableForOS(destPath string, data []byte, goos string) error {
 	dir := filepath.Dir(destPath)
 	tmp, err := os.CreateTemp(dir, ".wardori-update-*")
 	if err != nil {
@@ -303,9 +358,11 @@ func atomicWriteExecutable(destPath string, data []byte) error {
 		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Chmod(0o755); err != nil {
-		_ = tmp.Close()
-		return err
+	if goos != "windows" {
+		if err := tmp.Chmod(0o755); err != nil {
+			_ = tmp.Close()
+			return err
+		}
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
@@ -315,6 +372,21 @@ func atomicWriteExecutable(destPath string, data []byte) error {
 		return err
 	}
 	if err := os.Rename(tmpPath, destPath); err != nil {
+		if goos == "windows" {
+			if _, statErr := os.Stat(destPath); statErr == nil {
+				oldPath := destPath + ".old"
+				_ = os.Remove(oldPath)
+				if rerr := os.Rename(destPath, oldPath); rerr == nil {
+					if ierr := os.Rename(tmpPath, destPath); ierr != nil {
+						_ = os.Rename(oldPath, destPath)
+						return fmt.Errorf("replace binary %s: %w", destPath, ierr)
+					}
+					_ = os.Remove(oldPath)
+					cleanup = false
+					return nil
+				}
+			}
+		}
 		return fmt.Errorf("replace binary %s: %w", destPath, err)
 	}
 	cleanup = false

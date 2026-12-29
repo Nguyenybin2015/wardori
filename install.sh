@@ -2,6 +2,7 @@
 # Installs the wardori command and its scanners:
 #   curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
 # WARDORI_VERSION=v0.1.0 picks a release, WARDORI_BIN the directory (default ~/.local/bin).
+# On Windows PowerShell, use install.ps1 instead.
 set -eu
 
 tmp=""
@@ -27,15 +28,23 @@ validate_version() {
 main() {
   repo=https://github.com/Nguyenybin2015/wardori
   bin=${WARDORI_BIN:-$HOME/.local/bin}
+  ext=""
   case $(uname -s) in
     Linux) os=linux ;;
     Darwin) os=darwin ;;
-    *) fail "only Linux and macOS are supported (on Windows use WSL2)" ;;
+    MINGW* | MSYS* | CYGWIN*) os=windows; ext=".exe" ;;
+    *) fail "only Linux, macOS, and Windows are supported (on Windows PowerShell use install.ps1)" ;;
   esac
-  case $(uname -m) in
+  raw_arch=$(uname -m)
+  if [ "$os" = "windows" ]; then
+    case "${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-}}" in
+      ARM64 | arm64) raw_arch=arm64 ;;
+    esac
+  fi
+  case "$raw_arch" in
     x86_64 | amd64) arch=amd64 ;;
     aarch64 | arm64) arch=arm64 ;;
-    *) fail "no build for $(uname -m)" ;;
+    *) fail "no build for $raw_arch" ;;
   esac
   if [ -n "${WARDORI_VERSION:-}" ]; then
     validate_version "$WARDORI_VERSION"
@@ -43,7 +52,11 @@ main() {
   else
     url=$repo/releases/latest/download
   fi
-  file=wardori_${os}_$arch.tar.gz
+  if [ "$os" = "windows" ]; then
+    file=wardori_${os}_$arch.zip
+  else
+    file=wardori_${os}_$arch.tar.gz
+  fi
 
   trap cleanup EXIT
   trap 'exit 129' HUP
@@ -61,17 +74,42 @@ main() {
   fi
   [ -n "$want" ] && [ "${got%% *}" = "$want" ] || fail "checksum of $file does not match"
 
-  tar -xzf "$tmp/$file" -C "$tmp" wardori
+  if [ "$os" = "windows" ]; then
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q -o "$tmp/$file" "wardori$ext" -d "$tmp" || fail "failed to extract $file"
+    elif command -v tar >/dev/null 2>&1; then
+      tar -xf "$tmp/$file" -C "$tmp" "wardori$ext" || fail "failed to extract $file"
+    elif command -v powershell.exe >/dev/null 2>&1; then
+      powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$(cygpath -w "$tmp/$file")' -DestinationPath '$(cygpath -w "$tmp")' -Force" || fail "failed to extract $file"
+    else
+      fail "no zip extractor found (install unzip or run install.ps1 in PowerShell)"
+    fi
+  else
+    tar -xzf "$tmp/$file" -C "$tmp" "wardori$ext"
+  fi
   mkdir -p "$bin"
   # A unique file and a rename, so that a running wardori is not overwritten
   # and a pre-existing symlink at a fixed temp name cannot be followed.
   bin_tmp=$(mktemp "$bin/.wardori.XXXXXX")
-  cp "$tmp/wardori" "$bin_tmp"
+  cp "$tmp/wardori$ext" "$bin_tmp"
   chmod 755 "$bin_tmp"
-  mv -f "$bin_tmp" "$bin/wardori"
+  if ! mv -f "$bin_tmp" "$bin/wardori$ext" 2>/dev/null; then
+    if [ "$os" = "windows" ] && [ -e "$bin/wardori$ext" ]; then
+      rm -f "$bin/wardori$ext.old"
+      mv -f "$bin/wardori$ext" "$bin/wardori$ext.old"
+      if mv -f "$bin_tmp" "$bin/wardori$ext"; then
+        rm -f "$bin/wardori$ext.old" 2>/dev/null || true
+      else
+        mv -f "$bin/wardori$ext.old" "$bin/wardori$ext" 2>/dev/null || true
+        fail "failed to replace $bin/wardori$ext"
+      fi
+    else
+      fail "failed to replace $bin/wardori$ext"
+    fi
+  fi
   bin_tmp=""
-  "$bin/wardori" tools install
-  "$bin/wardori" --version
+  "$bin/wardori$ext" tools install
+  "$bin/wardori$ext" --version
   case :$PATH: in
     *":$bin:"*) echo "Ready. Run: wardori scan ." ;;
     *) echo "Installed to $bin, which is not in PATH. Add this line to your shell profile:"

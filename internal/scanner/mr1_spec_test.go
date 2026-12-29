@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,9 @@ import (
 
 func TestV3GitleaksIgnoreSymlink(t *testing.T) {
 	t.Run("symlink to /dev/null is rejected", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlink to /dev/null is Unix-only")
+		}
 		dir := t.TempDir()
 		if err := os.Symlink("/dev/null", filepath.Join(dir, ".gitleaksignore")); err != nil {
 			t.Fatal(err)
@@ -38,6 +42,9 @@ func TestV3GitleaksIgnoreSymlink(t *testing.T) {
 	})
 
 	t.Run("symlink to /etc/shadow is rejected without following", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("POSIX /etc/shadow symlink test is Unix-only")
+		}
 		if os.Getuid() == 0 {
 			t.Skip("root can read /etc/shadow")
 		}
@@ -102,6 +109,9 @@ func TestV7RedactMultilineAndDockerfileEnv(t *testing.T) {
 }
 
 func TestV8CoverExcludedUnreadableDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX chmod read denial not supported on Windows")
+	}
 	if os.Getuid() == 0 {
 		t.Skip("root can read everything")
 	}
