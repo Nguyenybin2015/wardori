@@ -83,7 +83,7 @@ To scan without a network: scan once online, run `wardori tools update-db .`, th
 
 Release archives and the container image are built by the release workflow in this repository and covered by a
 build provenance attestation; the image is also signed with Cosign (keyless, through Sigstore). Replace
-`v0.5.0` below with the version you downloaded.
+`v0.6.0` below with the version you downloaded.
 
 The image, with Cosign:
 
@@ -91,13 +91,13 @@ The image, with Cosign:
 cosign verify \
   --certificate-identity-regexp '^https://github\.com/Nguyenybin2015/wardori/\.github/workflows/release\.yml@refs/tags/v.*$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/nguyenybin2015/wardori:v0.5.0
+  ghcr.io/nguyenybin2015/wardori:v0.6.0
 ```
 
 The image, with the GitHub CLI:
 
 ```bash
-gh attestation verify oci://ghcr.io/nguyenybin2015/wardori:v0.5.0 --repo Nguyenybin2015/wardori
+gh attestation verify oci://ghcr.io/nguyenybin2015/wardori:v0.6.0 --repo Nguyenybin2015/wardori
 ```
 
 A release archive you downloaded from the releases page, with the GitHub CLI, and against `checksums.txt`
@@ -108,7 +108,7 @@ gh attestation verify wardori_linux_amd64.tar.gz --repo Nguyenybin2015/wardori
 sha256sum --check --ignore-missing checksums.txt
 ```
 
-Each release after 0.5.0 also has two lists of components (SBOM, CycloneDX JSON): `wardori_source.cdx.json` for the source, and
+Each release since 0.6.0 also has two lists of components (SBOM, CycloneDX JSON): `wardori_source.cdx.json` for the source, and
 `wardori_image_linux_amd64.cdx.json` for the image with the scanners in it. They are in `checksums.txt` and can be verified
 the same way.
 
