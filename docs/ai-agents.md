@@ -50,6 +50,8 @@ wardori verify --baseline before.json .
 
 `wardori verify` re-runs the relevant checks fail-closed (`exit 2` if any scanner errors), confirms target findings are gone, and flags any newly introduced findings. It checks every file that changed since the branch left the default branch, committed or not, and unchanged files in which the change causes a new code or infrastructure finding. It reads `.wardori.yml` from that commit. Use `--base <ref>` to compare with another commit and `--staged` to check what is staged instead of the working tree. In a repository whose default branch is checked out and has no remote, commits cannot be told apart: only uncommitted changes are checked and the report says so.
 
+Following data between files can take minutes in a large repository. `--fast` checks the code of each changed file by itself, which takes seconds, and says so in the report. Use it while editing or before a commit (`wardori hook install --fast`), and keep the full check in CI. It has no effect on more than 200 changed files.
+
 For dependency upgrades, combine with `wardori fix . --apply --verify` so Wardori installs the upgrades in a temporary copy of the project, runs `verify_cmd` from `.wardori.yml` there, and changes your manifests and lockfiles only if it passes.
 
 With `--format json` the result is one JSON object: `status` (`planned`, `applied`, `verified` or `not_applied`), `changed`, the plan as `automatic` and `manual`, and on a failure `failure` with the `step` (`edit`, `install`, `verify`, or `changed` when somebody edited the project meanwhile), `exitCode`, `timedOut` and the last 2,000 bytes of `output`. The exit code is `2` then.

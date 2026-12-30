@@ -154,6 +154,7 @@ func buildMCPServer() *mcp.Server {
 					"items":       map[string]any{"type": "string", "enum": []string{"sca", "code", "iac", "secret", "license"}},
 					"description": "Limit verification to specific kinds",
 				},
+				"fast":      map[string]any{"type": "boolean", "description": "Check the code of each changed file by itself: much faster in large repositories, but misses flaws across files. Finish with a check without it"},
 				"offline":   map[string]any{"type": "boolean", "description": "Run without network access using cached databases"},
 				"untrusted": map[string]any{"type": "boolean", "description": "Avoid contacting external hosts named in scanned files"},
 				"limit":     map[string]any{"type": "integer", "description": "Maximum findings to return (default: 50, max: 200)"},
@@ -599,6 +600,7 @@ func handleMCPVerify(ctx context.Context, raw json.RawMessage) (any, error) {
 		Base      string   `json:"base"`
 		Baseline  string   `json:"baseline"`
 		Only      []string `json:"only"`
+		Fast      bool     `json:"fast"`
 		Offline   bool     `json:"offline"`
 		Untrusted bool     `json:"untrusted"`
 		Limit     int      `json:"limit"`
@@ -619,6 +621,7 @@ func handleMCPVerify(ctx context.Context, raw json.RawMessage) (any, error) {
 		base:      in.Base,
 		baseline:  in.Baseline,
 		only:      in.Only,
+		fast:      in.Fast,
 		offline:   in.Offline,
 		untrusted: in.Untrusted,
 		jobs:      4,

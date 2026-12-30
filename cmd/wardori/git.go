@@ -137,6 +137,7 @@ func defaultVerifyBase(ctx context.Context, dir string) (base, note string, err 
 // gitChanges is what differs from Base, a commit or "INDEX" before the first one.
 type gitChanges struct {
 	Files []string // slash-separated, relative to the directory
+	Gone  []string // removed, or renamed to one of Files
 	Base  string
 	Note  string // what the comparison cannot see
 }
@@ -154,7 +155,7 @@ func gitChangedFiles(ctx context.Context, dir, baseRef string, staged bool) (c g
 	}
 
 	seen := map[string]bool{}
-	list := func(args ...string) error {
+	list := func(to *[]string, args ...string) error {
 		raw, err := gitOutput(ctx, dir, args...)
 		if err != nil {
 			return err
@@ -165,12 +166,12 @@ func gitChangedFiles(ctx context.Context, dir, baseRef string, staged bool) (c g
 				continue
 			}
 			seen[p] = true
-			c.Files = append(c.Files, p)
+			*to = append(*to, p)
 		}
 		return nil
 	}
 
-	diff := []string{"diff", "--name-only", "-z", "--diff-filter=ACMRT", "--relative"}
+	diff := []string{"diff", "--name-only", "-z", "--relative"}
 	c.Base = baseRef
 	if baseRef == "" {
 		if git(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD") == "" {
@@ -189,12 +190,16 @@ func gitChangedFiles(ctx context.Context, dir, baseRef string, staged bool) (c g
 		}
 		diff = append(diff, commit)
 	}
-	if err := list(append(diff, "--")...); err != nil {
+	if err := list(&c.Files, append(diff, "--diff-filter=ACMRT", "--")...); err != nil {
 		return c, err
 	}
 	if !staged {
-		err = list("ls-files", "--others", "--exclude-standard", "-z")
+		if err := list(&c.Files, "ls-files", "--others", "--exclude-standard", "-z"); err != nil {
+			return c, err
+		}
 	}
+	// Last, because a file that only left the index counts as removed for git.
+	err = list(&c.Gone, append(diff, "--diff-filter=D", "--no-renames", "--")...)
 	return c, err
 }
 

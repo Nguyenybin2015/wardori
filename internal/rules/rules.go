@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -18,8 +19,14 @@ import (
 var files embed.FS
 
 // Materialize writes the rule files below dir and returns the directory to
-// pass to opengrep's --config. dir is created when it does not exist.
-func Materialize(dir string) (path string, err error) {
+// pass to opengrep's --config. dir is created when it does not exist. Given
+// languages, named as the directories below rules, it leaves out the others.
+func Materialize(dir string, languages ...string) (path string, err error) {
+	for _, l := range languages {
+		if _, err := fs.Stat(files, "rules/"+l); err != nil {
+			return "", fmt.Errorf("rules: no rules for %q", l)
+		}
+	}
 	if dir, err = filepath.Abs(dir); err != nil {
 		return "", fmt.Errorf("rules: %w", err)
 	}
@@ -29,6 +36,9 @@ func Materialize(dir string) (path string, err error) {
 		}
 		target := filepath.Join(dir, filepath.FromSlash(name))
 		if d.IsDir() {
+			if name != "rules" && len(languages) > 0 && !slices.Contains(languages, d.Name()) {
+				return fs.SkipDir
+			}
 			return os.MkdirAll(target, 0o755)
 		}
 		data, err := files.ReadFile(name)

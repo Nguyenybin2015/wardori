@@ -21,7 +21,7 @@ import (
 type verifyFlags struct {
 	base, baseline, format, failOn, config, policyRef string
 	only, exclude                                     []string
-	offline, untrusted, noFail, staged                bool
+	offline, untrusted, noFail, staged, fast          bool
 	jobs, limit                                       int
 }
 
@@ -50,6 +50,7 @@ func verifyCmd() *cobra.Command {
 	fl := c.Flags()
 	fl.StringVar(&f.base, "base", "", "git ref to diff against (default: where HEAD left origin's default branch, or main)")
 	fl.BoolVar(&f.staged, "staged", false, "check what is staged for commit instead of the working tree")
+	fl.BoolVar(&f.fast, "fast", false, "check the code of each changed file by itself, without following data between files; the report says so")
 	fl.StringVar(&f.baseline, "baseline", "", "optional Wardori JSON report to compare with; only new findings are reported")
 	fl.StringVarP(&f.format, "format", "f", "agent", "stdout format: agent, table, json, sarif, html, markdown")
 	fl.StringVar(&f.failOn, "fail-on", "", "lowest severity that fails verification (overrides policy)")
@@ -65,6 +66,9 @@ func verifyCmd() *cobra.Command {
 	c.MarkFlagsMutuallyExclusive("policy-dir", "policy-ref")
 	return c
 }
+
+// maxFastFiles keeps the command line of the scanner within the limits of every system.
+const maxFastFiles = 200
 
 type verifyOutcome struct {
 	Project        string
@@ -229,6 +233,11 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 	}
 
 	cfg.Kinds = inferVerifyKinds(filteredChanged, explicitKinds)
+	cfg.Languages = verifyLanguages(slices.Concat(filteredChanged, changes.Gone))
+	if f.fast && len(filteredChanged) <= maxFastFiles && (cfg.Kinds == nil || cfg.Kinds[model.KindCode]) {
+		cfg.Files = filteredChanged
+		notes = append(notes, "fast check: code was not checked for flaws that involve more than one file; leave out --fast for that")
+	}
 	r, err := engine.Scan(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -407,6 +416,41 @@ func inferVerifyKinds(changedFiles []string, explicit map[model.Kind]bool) map[m
 	return kinds
 }
 
+// verifyLanguages returns the languages whose code rules a change can make
+// match, or nil for all. No rule follows data from one language to another, and
+// scanning a large repository for all of them takes minutes.
+func verifyLanguages(files []string) []string {
+	var out []string
+	for _, f := range files {
+		base := strings.ToLower(path.Base(f))
+		ext := path.Ext(base)
+		lang := ""
+		switch {
+		case codeLanguages[ext] != "":
+			lang = codeLanguages[ext]
+		case base == "go.mod" || base == "go.sum":
+			lang = "go"
+		case base == "package.json", base == "package-lock.json", base == "yarn.lock", base == "pnpm-lock.yaml",
+			strings.HasPrefix(base, "tsconfig") && ext == ".json": // they say what an import means
+			lang = "javascript"
+		case isDocOrAssetFile(ext), isIaCFile(base, base, ext):
+			continue
+		default: // such as a script without an extension
+			return nil
+		}
+		if !slices.Contains(out, lang) {
+			out = append(out, lang)
+		}
+	}
+	return out
+}
+
+var codeLanguages = map[string]string{
+	".go": "go", ".java": "java", ".cs": "csharp", ".php": "php", ".rb": "ruby", ".py": "python", ".pyi": "python",
+	".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
+	".ts": "javascript", ".tsx": "javascript", ".mts": "javascript", ".cts": "javascript",
+}
+
 func isDependencyFile(base string) bool {
 	switch base {
 	case "go.mod", "go.sum",
@@ -462,6 +506,7 @@ func filterFindingsByFiles(findings []model.Finding, changedFiles []string) []mo
 	exact := make(map[string]bool, len(changedFiles))
 	depDirs := map[string]bool{}
 	for _, f := range changedFiles {
+		f = strings.ReplaceAll(f, `\`, "/") // as in findings
 		norm := path.Clean(strings.TrimPrefix(strings.TrimPrefix(f, "./"), "/"))
 		exact[norm] = true
 		if isDependencyFile(strings.ToLower(path.Base(norm))) {

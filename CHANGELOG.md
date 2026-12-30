@@ -12,8 +12,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 ### Added
 - `wardori fix --format json` tells programs what was changed or, if nothing was, which step failed and the end of its output
 - `wardori fix --verify-timeout`, for tests that need more than 5 minutes
+- `wardori verify --fast` and `wardori hook install --fast` check the code of each changed file by itself, in seconds instead of
+  minutes in large repositories. Flaws that involve more than one file are not found that way, and the report says so
+
+### Changed
+- `wardori verify` runs only the code rules for the languages that a change touches
 
 ### Fixed
+- `wardori verify` left out secrets in files with a backslash in their name
 - `wardori fix --apply --verify` showed only what the tests wrote to stderr. The reason is often on stdout, as with `go test`
 - `wardori fix --apply --verify` no longer applies upgrades when the project was edited while the tests ran: they tested other code
 

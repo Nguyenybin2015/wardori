@@ -19,7 +19,7 @@ func runOpengrep(ctx context.Context, j *job) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
 	}
-	ruleDir, err := rules.Materialize(dir)
+	ruleDir, err := rules.Materialize(dir, j.opts.Languages...)
 	if err != nil {
 		return fmt.Errorf("write rules: %w", err)
 	}
@@ -40,16 +40,23 @@ func (j *job) runOpengrep(ctx context.Context, ruleDir, name string, extra ...st
 	report := j.path(name)
 	args := []string{
 		"scan", "--config=" + ruleDir, "--no-rewrite-rule-ids", "--json", "--quiet", "--dataflow-traces", "--output=" + report,
-		// No interfile depth limit: the default stops taint chains at depth 3
-		// and reports the truncation as a warning, which --strict rightly
-		// treats as unchecked. The timeout still bounds the search.
-		"--jobs=" + strconv.Itoa(j.opts.Jobs), "--taint-intrafile", "--enable-interfile", "--interfile-timeout=300", "--interfile-depth=-1",
+		"--jobs=" + strconv.Itoa(j.opts.Jobs), "--taint-intrafile",
 		// Only .wardori.yml may hide findings: it leaves a visible, explained
 		// trace. The --x- flag also turns off a built-in list that skips tests.
 		"--project-root=" + j.opts.Target, "--no-git-ignore", "--x-ignore-semgrepignore-files", "--disable-nosem",
 		"--max-target-bytes=0", "--exclude=*.min.js", "--exclude-minified-files", // build output takes minutes and repeats first-party code
 	}
 	bracket := strings.NewReplacer("[", `\[`, "]", `\]`)
+	if j.opts.Files == nil {
+		// No interfile depth limit: the default stops taint chains at depth 3
+		// and reports the truncation as a warning, which --strict rightly
+		// treats as unchecked. The timeout still bounds the search.
+		args = append(args, "--enable-interfile", "--interfile-timeout=300", "--interfile-depth=-1")
+	}
+	literal := strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "?", `\?`)
+	for _, f := range j.opts.Files {
+		args = append(args, "--include=/"+literal.Replace(f))
+	}
 	for _, p := range dirGlobs(thirdPartyDirs(j.opts.Target), j.opts.Exclude) {
 		args = append(args, "--exclude=/"+bracket.Replace(p)+"/")
 	}
