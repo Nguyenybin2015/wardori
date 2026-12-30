@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -66,13 +69,23 @@ func sbomCmd() *cobra.Command {
 
 func fixCmd() *cobra.Command {
 	var apply, pr, update, major, verify bool
-	var from, base, verifyCmd, policyRef string
+	var from, base, verifyCmd, policyRef, format string
+	var verifyTimeout time.Duration
 	c := &cobra.Command{
 		Use:   "fix [directory]",
 		Short: "Plan, apply or open a pull request with dependency upgrades",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			ctx, out := c.Context(), c.OutOrStdout()
+			if format != "text" && format != "json" {
+				return fmt.Errorf("unknown format %q (use text or json)", format)
+			}
+			if format == "json" && pr {
+				return errors.New("--format json is not supported with --pr")
+			}
+			if verifyTimeout <= 0 {
+				return errors.New("--verify-timeout must be positive")
+			}
 			dir := "."
 			if len(args) == 1 {
 				dir = args[0]
@@ -122,11 +135,16 @@ func fixCmd() *cobra.Command {
 			if failed := failedScanners(r); len(failed) > 0 {
 				return fmt.Errorf("no plan, because the scan is incomplete: %s", strings.Join(failed, "; "))
 			}
-			printPlan(c, plan)
+			if format == "text" {
+				printPlan(c, plan)
+			}
 			for _, gap := range partialScanners(r) {
 				fmt.Fprintln(c.ErrOrStderr(), "warning:", gap)
 			}
 			if len(plan.Upgrades) == 0 || (!apply && !pr) {
+				if format == "json" {
+					return writeFixResult(out, plan, nil, false, nil)
+				}
 				return nil
 			}
 			if pr {
@@ -166,13 +184,16 @@ func fixCmd() *cobra.Command {
 			}
 			var changed []string
 			if verify {
-				changed, err = fix.ApplyVerified(ctx, dir, plan, resolvedVerifyCmd)
+				changed, err = fix.ApplyVerifiedWithin(ctx, dir, plan, resolvedVerifyCmd, verifyTimeout)
 				var ve *fix.VerifyError
-				if errors.As(err, &ve) {
+				if format == "text" && errors.As(err, &ve) {
 					fmt.Fprintln(c.ErrOrStderr(), "not applied:", ve.Error())
 				}
 			} else {
 				changed, err = fix.Apply(ctx, dir, plan)
+			}
+			if format == "json" {
+				return errors.Join(err, writeFixResult(out, plan, changed, verify, err))
 			}
 			for _, f := range changed {
 				fmt.Fprintln(out, "changed", f)
@@ -189,11 +210,81 @@ func fixCmd() *cobra.Command {
 	c.Flags().BoolVar(&major, "allow-major", false, "include major version upgrades")
 	c.Flags().BoolVar(&verify, "verify", false, "with --apply: install the upgrades in a temporary copy, run verify_cmd there and keep the edits only if it passes (use --policy-ref or --verify-cmd on untrusted repos)")
 	c.Flags().StringVar(&verifyCmd, "verify-cmd", "", "shell command to verify upgrades after --apply (overrides verify_cmd in .wardori.yml)")
+	c.Flags().DurationVar(&verifyTimeout, "verify-timeout", fix.VerifyTimeout, "how long verify_cmd may take")
+	c.Flags().StringVarP(&format, "format", "f", "text", "stdout format: text or json; json says why an upgrade was not applied")
 	c.Flags().StringVar(&policyRef, "policy-ref", "", "read .wardori.yml (including verify_cmd) from this git commit or branch")
 	c.Flags().StringVar(&from, "from", "", "use this JSON report instead of scanning")
 	c.Flags().StringVar(&base, "base", "", "base branch for --pr (default: current branch)")
 	c.MarkFlagsMutuallyExclusive("apply", "pr")
 	return c
+}
+
+// fixResult is the outcome of wardori fix for programs.
+type fixResult struct {
+	Status    string       `json:"status"` // planned, applied, verified, not_applied
+	Changed   []string     `json:"changed"`
+	Automatic []fixUpgrade `json:"automatic"`
+	Manual    []fixUpgrade `json:"manual"`
+	Failed    []fixUpgrade `json:"failed,omitempty"` // part of Automatic
+	Failure   *fixFailure  `json:"failure,omitempty"`
+}
+
+// fixUpgrade is fix.Upgrade with names like those of the other fields.
+type fixUpgrade struct {
+	Ecosystem string   `json:"ecosystem"`
+	Name      string   `json:"name"`
+	From      string   `json:"from"`
+	To        string   `json:"to"`
+	File      string   `json:"file"`
+	Direct    bool     `json:"direct"`
+	Major     bool     `json:"major"`
+	Fixes     []string `json:"fixes"`
+	Reason    string   `json:"reason,omitempty"`
+}
+
+type fixFailure struct {
+	Step     string   `json:"step"` // edit, install, verify, or changed: somebody else edited the project meanwhile
+	Error    string   `json:"error"`
+	Command  string   `json:"command,omitempty"`
+	ExitCode *int     `json:"exitCode,omitempty"`
+	TimedOut bool     `json:"timedOut,omitempty"`
+	Output   string   `json:"output,omitempty"` // the end of it
+	Files    []string `json:"files,omitempty"`
+}
+
+func writeFixResult(w io.Writer, plan fix.Plan, changed []string, verified bool, err error) error {
+	list := func(ups []fix.Upgrade) []fixUpgrade {
+		out := make([]fixUpgrade, len(ups))
+		for i, u := range ups {
+			out[i] = fixUpgrade(u)
+		}
+		return out
+	}
+	res := fixResult{Status: "planned", Changed: append([]string{}, changed...), Automatic: list(plan.Upgrades), Manual: list(plan.Manual), Failed: list(fix.Failed(err))}
+	switch {
+	case len(changed) > 0 && verified:
+		res.Status = "verified"
+	case len(changed) > 0:
+		res.Status = "applied"
+	case err != nil:
+		res.Status = "not_applied"
+	}
+	if err != nil {
+		f := &fixFailure{Step: "edit", Error: err.Error()}
+		if ve, ok := errors.AsType[*fix.VerifyError](err); ok {
+			f.Step, f.Command, f.TimedOut, f.Output = ve.Step, ve.Command, ve.TimedOut(), ve.Output
+			f.Error = ve.Err.Error() // the rest is in the other fields
+			if code := ve.ExitCode(); code >= 0 {
+				f.ExitCode = &code
+			}
+		} else if stale, ok := errors.AsType[*fix.StaleError](err); ok {
+			f.Step, f.Files = "changed", stale.Files
+		}
+		res.Failure = f
+	}
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(res)
 }
 
 func reportForFix(ctx context.Context, dir, from string) (*model.Report, error) {

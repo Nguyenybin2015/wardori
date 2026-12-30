@@ -64,7 +64,7 @@ example a coding agent that works without review.
 `--policy-ref <commit>` reads the file from another commit. The CI templates use it so a pull request cannot relax
 its own check.
 
-`verify_cmd` runs in the root of a temporary copy of the project, for at most 5 minutes, after the upgraded
+`verify_cmd` runs in the root of a temporary copy of the project, for at most 5 minutes (`--verify-timeout 20m` changes that), after the upgraded
 dependencies were installed there:
 
 - npm, pnpm and yarn projects are installed as locked. Install scripts of the packages run.
@@ -74,6 +74,7 @@ dependencies were installed there:
 - Go needs no installation.
 
 Most environment variables, including tokens, are not passed on, so a private registry has to be configured in your
-user settings. Manifests and lockfiles are written to the project only if the command exits with 0; install the
+user settings. Manifests and lockfiles are written to the project only if the command exits with 0 and no file of the
+project changed in the meantime; files that git ignores do not count. Install the
 dependencies there afterwards, for example with `npm ci`. The copy protects your files, not your machine: the
 command and the upgraded packages run as you.

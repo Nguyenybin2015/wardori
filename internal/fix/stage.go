@@ -72,7 +72,7 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 				}
 				return filepath.SkipDir
 			}
-			if _, err := os.Lstat(filepath.Join(name, "pyvenv.cfg")); err == nil {
+			if isVenv(name) {
 				return filepath.SkipDir
 			}
 			if err := os.MkdirAll(to, info.Mode().Perm()|0o700); err != nil {
@@ -129,6 +129,11 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 		}
 		return nil // sockets and the like
 	})
+}
+
+func isVenv(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, "pyvenv.cfg"))
+	return err == nil
 }
 
 func copyFile(src, dst string, mode fs.FileMode) (err error) {
