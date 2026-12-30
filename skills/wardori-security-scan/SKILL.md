@@ -35,6 +35,9 @@ wardori scan . --format agent
 wardori scan . -o json=wardori-report.json
 ```
 
+In `--format agent`, `gate` is `fails` for findings that break the policy and
+`passes: <reason>` for the others. Fix the first group, and mention the second.
+
 Useful variants:
 
 - `wardori scan . --only secret` — leaked passwords and keys only; fast.

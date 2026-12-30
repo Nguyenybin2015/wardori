@@ -212,34 +212,39 @@ func (p *Policy) Apply(fs []model.Finding, pkgs []model.Package, now time.Time) 
 
 // Violations returns the findings that must fail the build.
 func (p *Policy) Violations(fs []model.Finding) []model.Finding {
-	if p.FailOn == FailNever {
-		return nil
+	var out []model.Finding
+	for _, f := range fs {
+		if p.Passes(f) == "" {
+			out = append(out, f)
+		}
 	}
+	return out
+}
+
+// Passes tells why a finding does not violate the policy, or returns "" if it does.
+func (p *Policy) Passes(f model.Finding) string {
 	threshold := p.FailOn
 	if threshold == "" {
 		threshold = model.High
 	}
-	var out []model.Finding
-	for _, f := range fs {
-		if f.Ignored {
-			continue
-		}
-		if !f.KEV && f.Severity.Rank() < threshold.Rank() {
-			continue
-		}
-		if f.Test && !p.FailOnTests {
-			continue
-		}
-		vulnerablePackage := f.Kind == model.KindSCA || f.Kind == model.KindContainer
-		if p.FailOnFixableOnly && vulnerablePackage && (f.Package == nil || f.Package.FixedVersion == "") {
-			continue
-		}
-		if p.FailOnReachableOnly && f.Kind == model.KindSCA && (f.Reachability == model.ReachNotCalled || f.Reachability == model.ReachNotImported) {
-			continue
-		}
-		out = append(out, f)
+	vulnerablePackage := f.Kind == model.KindSCA || f.Kind == model.KindContainer
+	switch {
+	case f.Ignored:
+		return "ignored"
+	case p.FailOn == FailNever:
+		return "fail_on is none"
+	case !f.KEV && f.Severity.Rank() < threshold.Rank():
+		return "below " + string(threshold)
+	case f.Test && !p.FailOnTests:
+		return "in test code"
+	case p.FailOnFixableOnly && vulnerablePackage && (f.Package == nil || f.Package.FixedVersion == ""):
+		return "no fixed version"
+	case p.FailOnReachableOnly && f.Kind == model.KindSCA && f.Reachability == model.ReachNotCalled:
+		return "the vulnerable function is not called"
+	case p.FailOnReachableOnly && f.Kind == model.KindSCA && f.Reachability == model.ReachNotImported:
+		return "the package is not imported"
 	}
-	return out
+	return ""
 }
 
 func (r IgnoreRule) until() *time.Time {

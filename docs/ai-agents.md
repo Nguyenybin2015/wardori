@@ -42,6 +42,8 @@ When an agent invokes the CLI directly instead of MCP, full JSON or SARIF output
 wardori scan . --format agent
 ```
 
+`gate` tells what each finding means for the exit code: `fails`, or `passes: ` and the reason, such as `passes: the package is not imported`. Findings that fail come first, so `--limit` cuts them last. Nothing is dropped silently: `scan` and `verify` also print how many open findings do not violate the policy, and why.
+
 After the agent edits code or upgrades dependencies, verify the fix instead of assuming it worked:
 
 ```bash

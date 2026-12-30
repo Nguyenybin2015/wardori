@@ -239,7 +239,24 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 	if err != nil {
 		return err
 	}
-	opt := report.Options{Color: useColor(f), Verbose: f.verbose, Limit: f.limit}
+	passes := cfg.Policy.Passes
+	candidates, compared := r.Findings, ""
+	if base != nil {
+		added, fixed := engine.Diff(base, r)
+		compared = fmt.Sprintf("Compared with baseline: %d new, %d fixed\n", len(added), len(fixed))
+		candidates = added
+		isNew := map[string]bool{}
+		for _, f := range added {
+			isNew[f.Fingerprint] = true
+		}
+		passes = func(f model.Finding) string {
+			if !isNew[f.Fingerprint] {
+				return "in the baseline"
+			}
+			return cfg.Policy.Passes(f)
+		}
+	}
+	opt := report.Options{Color: useColor(f), Verbose: f.verbose, Limit: f.limit, Passes: passes}
 	if err := report.Write(c.OutOrStdout(), f.format, r, opt); err != nil {
 		return err
 	}
@@ -249,7 +266,7 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 		}
 	}
 	for _, o := range outputs {
-		if err := writeReportFile(o, r); err != nil {
+		if err := writeReportFile(o, r, passes); err != nil {
 			return err
 		}
 	}
@@ -268,11 +285,9 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 	if gaps := partialScanners(r); len(gaps) > 0 && f.strict {
 		return fmt.Errorf("not everything was checked (--strict): %s", strings.Join(gaps, "; "))
 	}
-	candidates := r.Findings
-	if base != nil {
-		added, fixed := engine.Diff(base, r)
-		fmt.Fprintf(c.ErrOrStderr(), "Compared with baseline: %d new, %d fixed\n", len(added), len(fixed))
-		candidates = added
+	fmt.Fprint(c.ErrOrStderr(), compared)
+	if line := report.PassingLine(candidates, passes); line != "" {
+		fmt.Fprintln(c.ErrOrStderr(), line)
 	}
 	if v := cfg.Policy.Violations(candidates); len(v) > 0 {
 		fmt.Fprintf(c.ErrOrStderr(), "%d finding(s) violate the policy\n", len(v))
@@ -347,14 +362,14 @@ func checkWritable(path string) error {
 	return os.Remove(path)
 }
 
-func writeReportFile(o outputFile, r *model.Report) (err error) {
+func writeReportFile(o outputFile, r *model.Report, passes func(model.Finding) string) (err error) {
 	// Reports list exploitable weaknesses: keep them private to the user.
 	f, err := os.OpenFile(o.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	return report.Write(f, o.format, r, report.Options{Verbose: true})
+	return report.Write(f, o.format, r, report.Options{Verbose: true, Passes: passes})
 }
 
 func readReport(path string) (*model.Report, error) {

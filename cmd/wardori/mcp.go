@@ -141,7 +141,7 @@ func buildMCPServer() *mcp.Server {
 		Name: "wardori_verify",
 		Description: "Fast, fail-closed verification of files changed since the branch left the default branch, committed or not (or since base) " +
 			"with optional baseline diffing. Reads .wardori.yml from that commit so edits " +
-			"cannot relax the policy. Returns token-minimal findings (file, line, ruleId, score, " +
+			"cannot relax the policy. Returns token-minimal findings (file, line, ruleId, severity, score, gate, " +
 			"reachability, why, exactFix) and sets incomplete=true if any scanner fails or a lockfile is missing.",
 		InputSchema: map[string]any{
 			"type": "object",
@@ -630,7 +630,7 @@ func handleMCPVerify(ctx context.Context, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ar := report.BuildAgentReport(outcome.FilteredReport, report.Options{Limit: limit, Known: outcome.Known})
+	ar := report.BuildAgentReport(outcome.FilteredReport, report.Options{Limit: limit, Known: outcome.Known, Passes: outcome.Passes})
 	status := "clean"
 	switch {
 	case outcome.Incomplete:

@@ -1,10 +1,12 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/Nguyenybin2015/wardori/internal/model"
@@ -17,7 +19,9 @@ type AgentFinding struct {
 	Line         int    `json:"line,omitempty"`
 	Commit       string `json:"commit,omitempty"`
 	RuleID       string `json:"ruleId"`
+	Severity     string `json:"severity"`
 	Score        int    `json:"score"`
+	Gate         string `json:"gate,omitempty"` // "fails", or "passes: " and why; empty if not known
 	Reachability string `json:"reachability"`
 	Uses         string `json:"uses,omitempty"` // what the code uses of the package, and where
 	Why          string `json:"why"`
@@ -51,6 +55,7 @@ func ToAgentFinding(f model.Finding) AgentFinding {
 		Line:         f.Location.StartLine,
 		Commit:       clean(f.Location.Commit),
 		RuleID:       clean(f.RuleID),
+		Severity:     clean(string(f.Severity)),
 		Score:        f.Score,
 		Reachability: reach,
 		Uses:         usesText(f.Uses),
@@ -87,13 +92,26 @@ func BuildAgentReport(r *model.Report, opt Options) AgentReport {
 	}
 
 	shown := s.Active
+	if opt.Passes != nil { // a limit must not cut what fails
+		shown = slices.Clone(shown)
+		slices.SortStableFunc(shown, func(a, b model.Finding) int {
+			return cmp.Compare(min(len(opt.Passes(a)), 1), min(len(opt.Passes(b)), 1))
+		})
+	}
 	if opt.Limit > 0 && len(shown) > opt.Limit {
 		shown = shown[:opt.Limit]
 		out.Truncated = true
 	}
 	out.Findings = make([]AgentFinding, 0, len(shown))
 	for _, f := range shown {
-		out.Findings = append(out.Findings, ToAgentFinding(f))
+		af := ToAgentFinding(f)
+		if opt.Passes != nil {
+			af.Gate = "fails"
+			if why := opt.Passes(f); why != "" {
+				af.Gate = "passes: " + why
+			}
+		}
+		out.Findings = append(out.Findings, af)
 	}
 
 	switch {
