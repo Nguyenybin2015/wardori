@@ -2,22 +2,20 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.6.0 - 2026-12-31
 
 ### Security
 - `wardori verify` could run a command chosen by a stranger: a cloned repository may contain the files of another, bare
-  repository, and git obeyed its config for whoever ran `verify` inside that directory. Such
-  directories are now refused, also by `fix --pr` and by the search for secrets in earlier commits
+  repository, and git obeyed its config for whoever ran `verify` inside that directory. Such directories
+  are now refused, also by `fix --pr` and by the search for secrets in earlier commits
 
 ### Added
 - `wardori fix --format json` tells programs what was changed or, if nothing was, which step failed and the end of its output
 - `wardori fix --verify-timeout`, for tests that need more than 5 minutes
 - `wardori verify --fast` and `wardori hook install --fast` check the code of each changed file by itself, in seconds instead of
   minutes in large repositories. Flaws that involve more than one file are not found that way, and the report says so
-
 - `--format agent` and `wardori_verify` tell for each finding its severity and whether it fails the policy or why it passes.
   Those that fail come first. `scan` and `verify` print how many open findings do not violate the policy, and why
-
 - Releases contain an SBOM of the source and of the image, covered by `checksums.txt` and the build provenance
 - A page that tells for each language [what is checked](docs/coverage.md) and what is only a suggestion. CI proves it on small
   projects with known flaws, with the real scanners and package managers
