@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 - `wardori verify --fast` and `wardori hook install --fast` check the code of each changed file by itself, in seconds instead of
   minutes in large repositories. Flaws that involve more than one file are not found that way, and the report says so
 
+- `--format agent` and `wardori_verify` tell for each finding its severity and whether it fails the policy or why it passes.
+  Those that fail come first. `scan` and `verify` print how many open findings do not violate the policy, and why
+
 ### Changed
 - `wardori verify` runs only the code rules for the languages that a change touches
 

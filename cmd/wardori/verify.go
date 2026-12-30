@@ -81,6 +81,7 @@ type verifyOutcome struct {
 	CoverageGaps   []string
 	Incomplete     bool
 	Known          int
+	Passes         func(model.Finding) string
 }
 
 func runVerify(c *cobra.Command, f verifyFlags, dir string) error {
@@ -91,7 +92,7 @@ func runVerify(c *cobra.Command, f verifyFlags, dir string) error {
 	if err != nil {
 		return err
 	}
-	opt := report.Options{Limit: f.limit, Known: res.Known}
+	opt := report.Options{Limit: f.limit, Known: res.Known, Passes: res.Passes}
 	if err := report.Write(c.OutOrStdout(), f.format, res.FilteredReport, opt); err != nil {
 		return err
 	}
@@ -100,6 +101,9 @@ func runVerify(c *cobra.Command, f verifyFlags, dir string) error {
 		reasons = append(reasons, res.FailedScanners...)
 		reasons = append(reasons, res.CoverageGaps...)
 		return fmt.Errorf("verification incomplete (fail-closed): %s", strings.Join(reasons, "; "))
+	}
+	if line := report.PassingLine(res.FilteredReport.Findings, res.Passes); line != "" {
+		fmt.Fprintln(c.ErrOrStderr(), line)
 	}
 	if len(res.Violations) > 0 {
 		fmt.Fprintf(c.ErrOrStderr(), "%d new finding(s) violate the policy\n", len(res.Violations))
@@ -229,6 +233,7 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 			FilteredReport: r,
 			CoverageGaps:   gaps,
 			Incomplete:     len(gaps) > 0,
+			Passes:         cfg.Policy.Passes,
 		}, nil
 	}
 
@@ -303,6 +308,7 @@ func executeVerify(ctx context.Context, dir string, f verifyFlags) (*verifyOutco
 		CoverageGaps:   gaps,
 		Incomplete:     incomplete,
 		Known:          known,
+		Passes:         cfg.Policy.Passes,
 	}, nil
 }
 

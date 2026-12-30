@@ -46,7 +46,7 @@ Scanners get only a short list of variables: proxies, certificates, cache direct
 |---|---|
 | `fail_on` | `critical`, `high` (default), `medium`, `low`, `unknown`, or `none` (CISA KEV findings fail regardless of threshold unless ignored or `fail_on: none`) |
 | `fail_on_fixable_only` | Dependencies without a fix do not fail the build |
-| `fail_on_reachable_only` | Skip SCA failures only when proven `not_called` or `not_imported` (`unknown` reachability fails closed; non-SCA findings like secrets, SAST, and IaC still fail per `fail_on`) |
+| `fail_on_reachable_only` | Skip SCA failures only when proven `not_called` or `not_imported` (`unknown` reachability fails closed; non-SCA findings like secrets, SAST, and IaC still fail per `fail_on`). The skipped findings stay in the report, and `scan` prints how many there are and why |
 | `fail_on_tests` | Code and infrastructure findings in test code also fail the build (default `false`, see below) |
 | `verify_cmd` | Shell command run by `wardori fix --apply --verify` (or override with `--verify-cmd`) to verify tests/builds, see below |
 | `ignore` | Rules with `id`, `path` or `package`, a required `reason`, and an optional `expires` date (expired rules stop applying automatically) |

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -34,6 +35,31 @@ type Options struct {
 	Limit int
 	// Known is the number of open findings left out because a baseline has them.
 	Known int
+	// Passes tells why a finding does not fail the policy, "" if it does. Only
+	// agent uses it. nil: not known.
+	Passes func(model.Finding) string
+}
+
+// PassingLine counts the open findings that do not fail the policy, by reason,
+// so that a relaxed policy hides nothing. It is empty if there are none.
+func PassingLine(fs []model.Finding, passes func(model.Finding) string) string {
+	counts, total := map[string]int{}, 0
+	for _, f := range fs {
+		if why := passes(f); why != "" && !f.Ignored {
+			counts[why]++
+			total++
+		}
+	}
+	if total == 0 {
+		return ""
+	}
+	reasons := slices.SortedFunc(maps.Keys(counts), func(a, b string) int {
+		return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b))
+	})
+	for i, why := range reasons {
+		reasons[i] = fmt.Sprintf("%d %s", counts[why], why)
+	}
+	return fmt.Sprintf("%d open finding(s) do not violate the policy: %s", total, strings.Join(reasons, ", "))
 }
 
 // Write renders r in one of Formats.
