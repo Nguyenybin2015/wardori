@@ -128,6 +128,9 @@ func TestFilterFindingsByFiles(t *testing.T) {
 		{RuleID: "sca-sibling", Package: &model.Package{Name: "lodash", File: "web/package-lock.json"}},
 		{RuleID: "sca-other-dir", Package: &model.Package{Name: "axios", File: "api/package-lock.json"}},
 	}
+	if got := filterFindingsByFiles([]model.Finding{{Location: model.Location{File: "a/b.env"}}}, []string{`a\b.env`}); len(got) != 1 {
+		t.Error("lost the finding in a file with a backslash in its name")
+	}
 	got := filterFindingsByFiles(findings, []string{"src/app.go", "web/package.json"})
 	if len(got) != 2 {
 		t.Fatalf("got %d findings (%+v), want 2", len(got), got)

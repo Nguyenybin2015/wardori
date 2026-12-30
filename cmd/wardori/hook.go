@@ -150,6 +150,7 @@ func hookInstallCmd() *cobra.Command {
 	var targets []string
 	var dryRun bool
 	var base string
+	var fast bool
 	c := &cobra.Command{
 		Use:   "install [directory]",
 		Short: "Install Wardori verify hooks for git pre-commit, Claude Code, and Cursor",
@@ -173,7 +174,11 @@ func hookInstallCmd() *cobra.Command {
 			if _, err := validateHookBaseRef(base); err != nil {
 				return err
 			}
-			results, err := installHooks(c.Context(), abs, selected, base, dryRun)
+			var extra []string
+			if fast {
+				extra = []string{"--fast"}
+			}
+			results, err := installHooks(c.Context(), abs, selected, base, dryRun, extra...)
 			if err != nil {
 				return err
 			}
@@ -194,6 +199,7 @@ func hookInstallCmd() *cobra.Command {
 	c.Flags().StringSliceVarP(&targets, "target", "t", []string{"all"}, "targets to install: all, git, claude, cursor")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "preview changes without writing any files")
 	c.Flags().StringVar(&base, "base", "", "optional git ref to pass to wardori verify --base")
+	c.Flags().BoolVar(&fast, "fast", false, "pass --fast to wardori verify: seconds instead of minutes in large repositories, but flaws across files are left to CI")
 	return c
 }
 
@@ -233,7 +239,7 @@ func parseHookTargets(raw []string) ([]string, error) {
 	return out, nil
 }
 
-func verifyCommandString(base string, staged bool) string {
+func verifyCommandString(base string, staged bool, extra ...string) string {
 	cmd := "wardori verify"
 	if staged {
 		cmd += " --staged"
@@ -241,7 +247,7 @@ func verifyCommandString(base string, staged bool) string {
 	if base != "" {
 		cmd += " --base " + shellSingleQuote(base)
 	}
-	return cmd + " --format agent"
+	return strings.Join(append([]string{cmd}, extra...), " ") + " --format agent"
 }
 
 // claudeHookMark is in every command that this program wrote for Claude Code.
@@ -252,20 +258,20 @@ const claudeHookMark = "(exit 1 -> 2 to block Claude Code)"
 // 1 shows the start of stderr to the user. Claude is sent back once per turn:
 // it cannot clear a false positive or repair a scanner, and Claude Code would
 // repeat this until its own limit and end the turn without an answer.
-func claudeVerifyCommandString(base string) string {
-	return `input=$(cat); out=$(` + verifyCommandString(base, false) + ` 2>&1); rc=$?; if [ "$rc" -eq 0 ]; then exit 0; fi; ` +
+func claudeVerifyCommandString(base string, extra ...string) string {
+	return `input=$(cat); out=$(` + verifyCommandString(base, false, extra...) + ` 2>&1); rc=$?; if [ "$rc" -eq 0 ]; then exit 0; fi; ` +
 		`if [ "$rc" -eq 1 ]; then msg="policy violations found ` + claudeHookMark + `"; else msg="verification incomplete or scanner failed (exit $rc). This is not a pass"; fi; ` +
 		`if printf '%s' "$input" | grep -Eq '"stop_hook_active": *true'; then printf 'wardori: still not clean, check it yourself: %s\n%s\n' "$msg" "$out" >&2; exit 1; fi; ` +
 		`printf 'wardori: %s. Fix what is real without breaking the feature. If a finding is a false positive, leave the code and tell the user why.\n%s\n' "$msg" "$out" >&2; exit 2`
 }
 
-func installHooks(ctx context.Context, dir string, targets []string, base string, dryRun bool) ([]hookInstallResult, error) {
+func installHooks(ctx context.Context, dir string, targets []string, base string, dryRun bool, extra ...string) ([]hookInstallResult, error) {
 	validBase, err := validateHookBaseRef(base)
 	if err != nil {
 		return nil, err
 	}
-	verifyCmdStr := verifyCommandString(validBase, false)
-	claudeCmdStr := claudeVerifyCommandString(validBase)
+	verifyCmdStr := verifyCommandString(validBase, false, extra...)
+	claudeCmdStr := claudeVerifyCommandString(validBase, extra...)
 	var results []hookInstallResult
 	for _, t := range targets {
 		var (
@@ -274,7 +280,7 @@ func installHooks(ctx context.Context, dir string, targets []string, base string
 		)
 		switch t {
 		case "git":
-			res, err = installGitPreCommit(ctx, dir, verifyCommandString(validBase, true), dryRun)
+			res, err = installGitPreCommit(ctx, dir, verifyCommandString(validBase, true, extra...), dryRun)
 		case "claude":
 			res, err = installClaudeHook(dir, claudeCmdStr, dryRun)
 		case "cursor":

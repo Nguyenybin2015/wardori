@@ -37,6 +37,8 @@ type Options struct {
 	Untrusted  bool                // target may be hostile: never contact hosts it names
 	Kinds      map[model.Kind]bool // nil = all
 	Extra      map[string]bool     // opt-in scanners: checkov, grype, gitleaks-history
+	Languages  []string            // only the code rules for these, see rules.Materialize; nil = all
+	Files      []string            // code rules look only at these, each by itself, relative to Target; nil = all, together
 	Exclude    []string            // globs relative to target, see policy.MatchGlob
 	Jobs       int                 // 0 = number of CPUs
 
