@@ -2,7 +2,7 @@
 
 For the maintainer. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which smoke-tests the
 container image, pushes it to `ghcr.io/nguyenybin2015/wardori` for linux/amd64 and linux/arm64, signs it with
-Cosign and attests its provenance, then builds the release archives, attests them and publishes the release. The steps below are manual and
+Cosign and attests its provenance, then builds the release archives and the SBOMs, attests them and publishes the release. The steps below are manual and
 cannot be automated from the workflow.
 
 ## Before tagging

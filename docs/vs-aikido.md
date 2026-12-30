@@ -43,9 +43,9 @@ automatically (`--verify` / `verify_cmd`).
   import-level analysis, and other languages report `unknown`.
 - Auto-fix covers `npm`, `pnpm`, `yarn`, Go modules, `requirements.txt`,
   `pyproject.toml`, `poetry`, and `uv`; Bun lockfiles remain manual.
-- Secrets are searched in current files, not git history.
-- No IDE plugin, two-way Jira/Linear sync, SAML/SCIM, or native Windows binary
-  yet.
+- Secrets are searched in current files. Earlier commits need
+  `--with gitleaks-history`.
+- No IDE plugin, two-way Jira/Linear sync, or SAML/SCIM yet.
 - Vulnerability data is public (Trivy DB, OSV); there is no private research
   feed and no support contract.
 

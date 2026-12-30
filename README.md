@@ -135,6 +135,8 @@ environment. See [Sign-in and access](docs/sign-in.md).
 
 ## Limits
 
+See [what is checked per language](docs/coverage.md) for a table.
+
 - Automatic fixes cover `package-lock.json` (npm), `pnpm-lock.yaml` (pnpm), `yarn.lock` (Classic v1 & Berry v2+), Go modules, pinned `requirements.txt`, `pyproject.toml`, `poetry.lock` (Poetry), and `uv.lock` (uv). Bun lockfiles (`bun.lock`/`bun.lockb`) and other ecosystems get a `Manual` recommendation only. Missing ecosystem CLIs fail closed to `Manual`.
 - Reachability: call graph for Go only (`--deep` via `govulncheck`); import-level analysis for JS/TS and Python, with a list of the names your code uses of the package (no advisory database says which npm or PyPI function is vulnerable); other languages report `unknown`.
 - Code analysis follows data across files for ES modules and Python imports, but not through CommonJS `require` with destructuring.
@@ -148,7 +150,7 @@ environment. See [Sign-in and access](docs/sign-in.md).
 - Transitive dependencies of a plain `requirements.txt` are not resolved.
 - `# trivy:ignore` comments in infrastructure files still hide findings.
 - SSO is OpenID Connect only: no SAML, no SCIM, no custom roles.
-- No IDE plugin, two-way Jira/Linear sync, DAST, CSPM, or native Windows binary yet.
+- No IDE plugin, two-way Jira/Linear sync, DAST or CSPM yet.
 - Vulnerability data is public (Trivy DB, OSV); there is no private research feed.
 
 ## Data that leaves your machine

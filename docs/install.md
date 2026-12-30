@@ -2,14 +2,20 @@
 
 [Tiếng Việt](install.vi.md)
 
-Linux and macOS are supported; on Windows use WSL2. You need about 3 GB of free disk space, most of it for
+Linux, macOS and Windows are supported. You need about 3 GB of free disk space, most of it for
 vulnerability data.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
 ```
 
-This installs `wardori` to `~/.local/bin` and downloads the scanners. To update later, run `wardori update`
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.ps1 | iex
+```
+
+This installs `wardori` to `~/.local/bin` (on Windows `%LOCALAPPDATA%\wardori\bin`) and downloads the scanners. To update later, run `wardori update`
 (or `wardori update --check` to check without changing anything).
 
 To build from source instead, get the code and have Go 1.27 and Node 22 ready:
@@ -101,6 +107,10 @@ from the same release:
 gh attestation verify wardori_linux_amd64.tar.gz --repo Nguyenybin2015/wardori
 sha256sum --check --ignore-missing checksums.txt
 ```
+
+Each release after 0.5.0 also has two lists of components (SBOM, CycloneDX JSON): `wardori_source.cdx.json` for the source, and
+`wardori_image_linux_amd64.cdx.json` for the image with the scanners in it. They are in `checksums.txt` and can be verified
+the same way.
 
 A verification failure means the file or image was not produced by this repository's release workflow.
 Do not run it; download it again from the release page, and report it if it still fails.

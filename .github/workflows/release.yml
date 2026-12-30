@@ -7,7 +7,7 @@ permissions: {}
 jobs:
   # The release is published last, so its notes never point to an image that does not exist.
   release:
-    needs: [image, windows-test]
+    needs: [image, windows-test, sbom]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -24,6 +24,9 @@ jobs:
       - run: npm ci --ignore-scripts && npm run build
         working-directory: web
       - run: scripts/release.sh "$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: sbom, path: dist}
+      - run: cd dist && sha256sum ./*.cdx.json | sed 's#\./##' >> checksums.txt
       - name: Verify release archives and checksums
         run: |
           cd dist
@@ -44,9 +47,35 @@ jobs:
           subject-path: |
             dist/wardori_*.tar.gz
             dist/wardori_*.zip
+            dist/wardori_*.cdx.json
       - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes dist/*
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # Lists what the source and the image contain. It runs the scanners, so it gets no right to publish.
+  sbom:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod, cache: false}
+      - env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          [[ "$DIGEST" == sha256:* ]]
+          mkdir sbom
+          go build -o "$RUNNER_TEMP/wardori" ./cmd/wardori
+          "$RUNNER_TEMP/wardori" tools install
+          "$RUNNER_TEMP/wardori" sbom . -o sbom/wardori_source.cdx.json
+          "$RUNNER_TEMP/wardori" sbom --image "ghcr.io/${GITHUB_REPOSITORY,,}@$DIGEST" -o sbom/wardori_image_linux_amd64.cdx.json
+          for f in sbom/*.cdx.json; do jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$f"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: sbom, path: sbom, if-no-files-found: error}
 
   windows-test:
     runs-on: windows-latest
@@ -152,6 +181,8 @@ jobs:
   image:
     needs: image-build
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     timeout-minutes: 15
     permissions:
       contents: read

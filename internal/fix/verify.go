@@ -148,7 +148,7 @@ func ApplyVerifiedWithin(ctx context.Context, dir string, p Plan, verifyCmd stri
 	if err != nil {
 		ve := &VerifyError{Step: StepInstall, Upgrades: applied, Err: err}
 		if ce, ok := errors.AsType[*commandError](err); ok {
-			ve.Command, ve.Output, ve.Err = ce.command, ce.output, ce.err
+			ve.Command, ve.Output, ve.Err = ce.command, ce.output, fmt.Errorf("%s: %w", ce.command, ce.err)
 		}
 		ve.Err = fmt.Errorf("install upgraded dependencies: %w", ve.Err)
 		return nil, errors.Join(applyErr, ve)

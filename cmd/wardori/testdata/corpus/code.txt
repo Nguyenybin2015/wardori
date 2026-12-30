@@ -1,0 +1,39 @@
+Each pair of files does the same thing, once with a flaw and once without.
+-- sql_bad.py --
+import sqlite3
+
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.route("/user")
+def user():
+    db = sqlite3.connect("app.db")
+    return str(db.execute("SELECT * FROM users WHERE name = '" + request.args["name"] + "'").fetchall())
+-- sql_good.py --
+import sqlite3
+
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.route("/user")
+def user():
+    db = sqlite3.connect("app.db")
+    return str(db.execute("SELECT * FROM users WHERE name = ?", (request.args["name"],)).fetchall())
+-- exec_bad.js --
+const { exec } = require("child_process");
+const app = require("express")();
+
+app.get("/ping", (req, res) => {
+  exec("ping -c 1 " + req.query.host, (err, out) => res.type("text").send(out));
+});
+-- exec_good.js --
+const { execFile } = require("child_process");
+const app = require("express")();
+
+app.get("/ping", (req, res) => {
+  execFile("ping", ["-c", "1", "--", String(req.query.host)], (err, out) => res.type("text").send(out));
+});

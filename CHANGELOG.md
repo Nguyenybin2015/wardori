@@ -18,6 +18,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 - `--format agent` and `wardori_verify` tell for each finding its severity and whether it fails the policy or why it passes.
   Those that fail come first. `scan` and `verify` print how many open findings do not violate the policy, and why
 
+- Releases contain an SBOM of the source and of the image, covered by `checksums.txt` and the build provenance
+- A page that tells for each language [what is checked](docs/coverage.md) and what is only a suggestion. CI proves it on small
+  projects with known flaws, with the real scanners and package managers
+
 ### Changed
 - `wardori verify` runs only the code rules for the languages that a change touches
 

@@ -46,9 +46,9 @@ two can complement each other.
   import-level analysis.
 - Auto-fix covers `npm`, `pnpm`, `yarn`, Go modules, `requirements.txt`,
   `pyproject.toml`, `poetry`, and `uv`; Bun lockfiles remain manual.
-- Secrets are searched in current files, not git history.
-- No IDE plugin, two-way Jira/Linear sync, SAML/SCIM, or native Windows binary
-  yet.
+- Secrets are searched in current files. Earlier commits need
+  `--with gitleaks-history`.
+- No IDE plugin, two-way Jira/Linear sync, or SAML/SCIM yet.
 - Triage depth (SLAs, risk acceptance, many issue trackers) is where
   DefectDojo is ahead; Wardori's dashboard is intentionally minimal.
 
