@@ -44,11 +44,11 @@ self-hosted edition).
   import-level analysis, and other languages report `unknown`.
 - Auto-fix covers `npm`, `pnpm`, `yarn`, Go modules, `requirements.txt`,
   `pyproject.toml`, `poetry`, and `uv`; Bun lockfiles remain manual.
-- Secrets are searched in current files, not git history.
+- Secrets are searched in current files. Earlier commits need
+  `--with gitleaks-history`.
 - Dependencies without a lockfile or exact version are reported as `WARNING`,
   not checked.
-- No IDE plugin, two-way Jira/Linear sync, SAML/SCIM, or native Windows binary
-  yet.
+- No IDE plugin, two-way Jira/Linear sync, or SAML/SCIM yet.
 - It is a young project: fewer ecosystems, integrations, and years of
   production use than Snyk.
 

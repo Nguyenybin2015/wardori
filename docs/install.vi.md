@@ -2,7 +2,7 @@
 
 Bản tiếng Anh: [dòng lệnh](install.md), [tự host](self-hosting.md) (đầy đủ hơn về sao lưu, khôi phục, nâng cấp)
 
-Mỗi khối lệnh copy và chạy nguyên khối. Hỗ trợ Linux và macOS (Windows: dùng WSL2).
+Mỗi khối lệnh copy và chạy nguyên khối. Hỗ trợ Linux, macOS và Windows.
 
 | Bạn cần | Làm phần |
 |---|---|
@@ -19,7 +19,13 @@ Mỗi khối lệnh copy và chạy nguyên khối. Hỗ trợ Linux và macOS (
 curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
 ```
 
-Lệnh này cài `wardori` vào `~/.local/bin` và tải các công cụ quét. Chạy lại để cập nhật.
+Trên Windows, trong PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.ps1 | iex
+```
+
+Lệnh này cài `wardori` vào `~/.local/bin` (Windows: `%LOCALAPPDATA%\wardori\bin`) và tải các công cụ quét. Chạy lại để cập nhật.
 
 Nếu muốn tự build, lấy mã nguồn và chuẩn bị Go 1.27, Node 22:
 

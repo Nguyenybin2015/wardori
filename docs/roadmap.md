@@ -35,7 +35,6 @@ and OIDC SSO/RBAC — stays open source without feature paywalls.
 ### 3. Distribution and packaging
 - Official Homebrew tap (`brew install Nguyenybin2015/tap/wardori`) and GitHub
   Actions Marketplace listing.
-- Native Windows CLI builds alongside Linux and macOS (currently supported via WSL2).
 
 ## Anti-Roadmap (What Wardori deliberately will not build)
 

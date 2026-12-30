@@ -1,0 +1,8 @@
+Python: yaml is imported, jinja2 is not. A Python package can be used without an import that names it, so that is "unknown".
+-- requirements.txt --
+PyYAML==5.3
+Jinja2==2.11.2
+MarkupSafe==1.1.1
+-- app.py --
+import yaml
+print(yaml.dump({}))

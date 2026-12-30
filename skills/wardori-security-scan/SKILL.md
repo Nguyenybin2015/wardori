@@ -1,6 +1,6 @@
 ---
 name: wardori-security-scan
-description: Scan a repository or container image for security problems with Wardori — vulnerable dependencies, code flaws (SAST), infrastructure misconfiguration, leaked secrets and licence issues — merged into one ranked list, with fail-closed verification and self-verifying auto-fix. Use when the user asks for a security scan, vulnerability check, secret check, SBOM, fix verification, or to fix/upgrade vulnerable dependencies. No account or API key needed. Linux and macOS.
+description: Scan a repository or container image for security problems with Wardori — vulnerable dependencies, code flaws (SAST), infrastructure misconfiguration, leaked secrets and licence issues — merged into one ranked list, with fail-closed verification and self-verifying auto-fix. Use when the user asks for a security scan, vulnerability check, secret check, SBOM, fix verification, or to fix/upgrade vulnerable dependencies. No account or API key needed. Linux, macOS and Windows.
 ---
 
 # Wardori security scan
@@ -13,7 +13,9 @@ before they stick. It runs locally with no account, API key, or scan quota.
 
 ## Install
 
-If `wardori` is not on PATH (Linux and macOS; on Windows use WSL2):
+If `wardori` is not on PATH (Linux and macOS; on Windows run
+`irm https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.ps1 | iex`
+in PowerShell):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
@@ -129,5 +131,5 @@ directly:
   and checking that exit code is `0` (or the target finding is absent with zero
   scanner errors).
 - A clean scan is not proof of absolute safety: secrets are searched in current
-  files only (not git history), and dependencies without a lockfile are
+  files only (and in git history only with `--with gitleaks-history`), and dependencies without a lockfile are
   reported as unchecked, not verified.

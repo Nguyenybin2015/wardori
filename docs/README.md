@@ -12,6 +12,7 @@ verifies auto-fixes with automatic rollback.
 | Connect Claude Code, Cursor, Codex, or Gemini CLI (7 MCP tools, `--format agent`, hooks) | [AI coding agents](ai-agents.md) |
 | Gate every pull request fail-closed | [Run in CI](ci.md) |
 | Configure `.wardori.yml` (`fail_on_reachable_only`, `verify_cmd`, expiring ignores) | [Configuration](configuration.md) |
+| See what is checked per language, and what is only a suggestion | [Coverage](coverage.md) |
 | Host the minimal governance dashboard for your team | [Self-hosting](self-hosting.md) |
 | Sign in with Google, Entra ID, Okta or Keycloak, and limit who sees what | [Sign-in and access](sign-in.md) |
 | See what is planned and what Wardori refuses to build | [Roadmap and Anti-Roadmap](roadmap.md) |
