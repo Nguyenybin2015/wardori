@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Security
+- `wardori verify` could run a command chosen by a stranger: a cloned repository may contain the files of another, bare
+  repository, and git obeyed its config for whoever ran `verify` inside that directory. Such
+  directories are now refused, also by `fix --pr` and by the search for secrets in earlier commits
+
 ## 0.5.0 - 2026-12-29
 
 ### Added

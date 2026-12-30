@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Nguyenybin2015/wardori/internal/fix"
+	"github.com/Nguyenybin2015/wardori/internal/gitsafe"
 )
 
 const gitTimeout = 5 * time.Minute
@@ -370,6 +371,9 @@ func (g *git) runNetwork(ctx context.Context, args ...string) (string, error) {
 func (g *git) exec(ctx context.Context, withAuth bool, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
+	if err := gitsafe.Check(g.dir); err != nil {
+		return "", err
+	}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = g.dir
 	cmd.WaitDelay = 5 * time.Second
@@ -379,7 +383,7 @@ func (g *git) exec(ctx context.Context, withAuth bool, args ...string) (string, 
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	config := [][2]string{{"core.hooksPath", os.DevNull}, {"core.fsmonitor", "false"}}
+	config := [][2]string{{"core.hooksPath", os.DevNull}, {"core.fsmonitor", "false"}, {"safe.bareRepository", "explicit"}}
 	config = append(config, g.config...)
 	if withAuth {
 		config = append(config, g.authConfig...)

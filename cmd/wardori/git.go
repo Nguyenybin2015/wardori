@@ -9,14 +9,25 @@ import (
 	"strings"
 
 	"github.com/Nguyenybin2015/wardori/internal/forge"
+	"github.com/Nguyenybin2015/wardori/internal/gitsafe"
 	"github.com/Nguyenybin2015/wardori/internal/policy"
 )
 
 type repoInfo struct{ name, repoURL, branch, commit string }
 
+// gitCommand runs git in a directory whose content may come from strangers. A
+// clone can contain the files of a bare repository, and git would take that
+// one's config, with commands in it, for whoever works there.
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false"}, args...)...)
+	if err := gitsafe.Check(dir); err != nil {
+		cmd.Err = err // git is not started
+	}
+	return cmd
+}
+
 func git(ctx context.Context, dir string, args ...string) string {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	out, err := cmd.Output()
+	out, err := gitCommand(ctx, dir, args...).Output()
 	if err != nil {
 		return ""
 	}
@@ -63,7 +74,7 @@ func policyAt(ctx context.Context, dir, ref string) (string, func(), error) {
 		if git(ctx, dir, "cat-file", "-t", object) != "blob" {
 			continue
 		}
-		data, err := exec.CommandContext(ctx, "git", "-C", dir, "cat-file", "blob", object).Output()
+		data, err := gitCommand(ctx, dir, "cat-file", "blob", object).Output()
 		if err == nil {
 			err = os.WriteFile(filepath.Join(tmp, name), data, 0o600)
 		}
@@ -80,8 +91,7 @@ func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) 
 }
 
 func gitOutputEnv(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
-	full := append([]string{"-C", dir, "-c", "core.quotepath=false"}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd := gitCommand(ctx, dir, append([]string{"-c", "core.quotepath=false"}, args...)...)
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.Output()
 	if err != nil {

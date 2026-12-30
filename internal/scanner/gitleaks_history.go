@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Nguyenybin2015/wardori/internal/gitsafe"
 )
 
 const historyTimeout = 20 * time.Minute
@@ -51,6 +53,9 @@ func runGitleaksHistory(ctx context.Context, j *job) error {
 }
 
 func (j *job) gitleaksHistory(ctx context.Context) error {
+	if err := gitsafe.Check(j.opts.Target); err != nil {
+		return err
+	}
 	gitDir, err := j.git(ctx, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return err
