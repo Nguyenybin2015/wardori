@@ -2,10 +2,10 @@ package fix
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -18,6 +18,7 @@ import (
 
 const (
 	commandTimeout = 5 * time.Minute
+	VerifyTimeout  = 5 * time.Minute // for verify_cmd, unless the caller says otherwise
 	maxFileSize    = 64 << 20
 )
 
@@ -273,18 +274,28 @@ func run(ctx context.Context, dir string, extraEnv []string, name string, args .
 	configureProcess(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = sanitizedEnv(extraEnv)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	var stdout bytes.Buffer
+	all := &outputTail{limit: 2000}
+	cmd.Stdout, cmd.Stderr = io.MultiWriter(&stdout, all), all
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		msg := strings.TrimSpace(cmp.Or(stderr.String(), stdout.String()))
-		sub := ""
 		if len(args) > 0 {
-			sub = " " + args[0]
+			name += " " + args[0]
 		}
-		return nil, fmt.Errorf("%s%s: %w: %s", name, sub, err, msg[max(0, len(msg)-2000):])
+		if len(args) > 1 && args[0] == "-m" {
+			name += " " + args[1]
+		}
+		return nil, &commandError{name, all.String(), err}
 	}
 	return stdout.Bytes(), nil
 }
+
+type commandError struct {
+	command, output string
+	err             error
+}
+
+func (e *commandError) Error() string { return fmt.Sprintf("%s: %v: %s", e.command, e.err, e.output) }
+func (e *commandError) Unwrap() error { return e.err }

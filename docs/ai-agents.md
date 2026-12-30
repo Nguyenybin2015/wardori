@@ -52,6 +52,8 @@ wardori verify --baseline before.json .
 
 For dependency upgrades, combine with `wardori fix . --apply --verify` so Wardori installs the upgrades in a temporary copy of the project, runs `verify_cmd` from `.wardori.yml` there, and changes your manifests and lockfiles only if it passes.
 
+With `--format json` the result is one JSON object: `status` (`planned`, `applied`, `verified` or `not_applied`), `changed`, the plan as `automatic` and `manual`, and on a failure `failure` with the `step` (`edit`, `install`, `verify`, or `changed` when somebody edited the project meanwhile), `exitCode`, `timedOut` and the last 2,000 bytes of `output`. The exit code is `2` then.
+
 ## 3. Install local agent hooks (`wardori hook install`)
 
 To run Wardori automatically inside your agent loop without relying on the model to remember to invoke it:

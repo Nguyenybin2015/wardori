@@ -9,6 +9,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
   repository, and git obeyed its config for whoever ran `verify` inside that directory. Such
   directories are now refused, also by `fix --pr` and by the search for secrets in earlier commits
 
+### Added
+- `wardori fix --format json` tells programs what was changed or, if nothing was, which step failed and the end of its output
+- `wardori fix --verify-timeout`, for tests that need more than 5 minutes
+
+### Fixed
+- `wardori fix --apply --verify` showed only what the tests wrote to stderr. The reason is often on stdout, as with `go test`
+- `wardori fix --apply --verify` no longer applies upgrades when the project was edited while the tests ran: they tested other code
+
 ## 0.5.0 - 2026-12-29
 
 ### Added

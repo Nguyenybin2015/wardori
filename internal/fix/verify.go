@@ -2,23 +2,25 @@ package fix
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
 // VerifyError reports that the upgraded dependencies could not be installed or
 // that verify_cmd failed with them. The project itself was not changed.
 type VerifyError struct {
+	Step     string // StepInstall or StepVerify
 	Command  string
 	Upgrades []Upgrade
 	Output   string
@@ -47,6 +49,32 @@ func (e *VerifyError) Error() string {
 
 func (e *VerifyError) Unwrap() error { return e.Err }
 
+const (
+	StepInstall = "install"
+	StepVerify  = "verify"
+)
+
+// ExitCode is that of the command, or -1 if it did not end by itself.
+func (e *VerifyError) ExitCode() int {
+	if ee, ok := errors.AsType[*exec.ExitError](e.Err); ok {
+		return ee.ExitCode()
+	}
+	return -1
+}
+
+func (e *VerifyError) TimedOut() bool { return errors.Is(e.Err, context.DeadlineExceeded) }
+
+// StaleError reports that the project is no longer the one that was tested.
+type StaleError struct{ Files []string }
+
+func (e *StaleError) Error() string {
+	names := e.Files
+	if len(names) > 5 {
+		names = append(slices.Clone(names[:5]), fmt.Sprintf("%d more", len(names)-5))
+	}
+	return strings.Join(names, ", ") + " changed during verification; no files were changed, run the command again"
+}
+
 type fileSnapshot struct {
 	exists bool
 	data   []byte
@@ -57,8 +85,15 @@ type fileSnapshot struct {
 // dependencies there and runs verifyCmd in the copy with a sanitized
 // environment. Only if that succeeds are the changed manifests and lockfiles
 // written to dir. Otherwise dir stays as it was and the error holds a
-// *VerifyError naming the upgrades.
+// *VerifyError naming the upgrades. It also stays as it was, with a
+// *StaleError, if somebody changed the project in the meantime: the result
+// would be about code that is no longer there.
 func ApplyVerified(ctx context.Context, dir string, p Plan, verifyCmd string) (changedFiles []string, err error) {
+	return ApplyVerifiedWithin(ctx, dir, p, verifyCmd, VerifyTimeout)
+}
+
+// ApplyVerifiedWithin is ApplyVerified with a limit for how long verifyCmd may take.
+func ApplyVerifiedWithin(ctx context.Context, dir string, p Plan, verifyCmd string, timeout time.Duration) (changedFiles []string, err error) {
 	verifyCmd = strings.TrimSpace(verifyCmd)
 	if verifyCmd == "" {
 		return nil, errors.New("verify command is empty")
@@ -84,6 +119,10 @@ func ApplyVerified(ctx context.Context, dir string, p Plan, verifyCmd string) (c
 	}
 	defer func() { err = errors.Join(err, removeAll(tmp)) }()
 	stage := filepath.Join(tmp, "project", filepath.Base(dir)) // some tools use the name of the directory
+	tested, err := projectState(dir, tmp)
+	if err != nil {
+		return nil, err
+	}
 	if err := copyProject(ctx, dir, stage, tmp, jsProjectDirs(p.Upgrades)); err != nil {
 		return nil, fmt.Errorf("copy project for verification: %w", err)
 	}
@@ -107,10 +146,22 @@ func ApplyVerified(ctx context.Context, dir string, p Plan, verifyCmd string) (c
 	})
 	env, err := installUpgraded(ctx, stage, filepath.Join(tmp, "venv"), applied)
 	if err != nil {
-		return nil, errors.Join(applyErr, &VerifyError{Command: verifyCmd, Upgrades: applied, Err: fmt.Errorf("install upgraded dependencies: %w", err)})
+		ve := &VerifyError{Step: StepInstall, Upgrades: applied, Err: err}
+		if ce, ok := errors.AsType[*commandError](err); ok {
+			ve.Command, ve.Output, ve.Err = ce.command, ce.output, ce.err
+		}
+		ve.Err = fmt.Errorf("install upgraded dependencies: %w", ve.Err)
+		return nil, errors.Join(applyErr, ve)
 	}
-	if out, err := runVerify(ctx, stage, verifyCmd, env); err != nil {
-		return nil, errors.Join(applyErr, &VerifyError{Command: verifyCmd, Upgrades: applied, Output: out, Err: err})
+	if out, err := runVerify(ctx, stage, verifyCmd, env, timeout); err != nil {
+		return nil, errors.Join(applyErr, &VerifyError{Step: StepVerify, Command: verifyCmd, Upgrades: applied, Output: out, Err: err})
+	}
+	now, err := projectState(dir, tmp)
+	if err != nil {
+		return nil, errors.Join(applyErr, err)
+	}
+	if files := notIgnored(ctx, dir, tested.changed(now)); len(files) > 0 {
+		return nil, errors.Join(applyErr, &StaleError{files})
 	}
 	if err := writeVerified(dir, changed, after, snapshots); err != nil {
 		return nil, errors.Join(applyErr, err)
@@ -125,7 +176,7 @@ func writeVerified(dir string, changed []string, after map[string][]byte, before
 		old, known := before[rel]
 		now, ok := captureSnapshot(dir, rel)
 		if !known || !ok || now.exists != old.exists || !bytes.Equal(now.data, old.data) {
-			return fmt.Errorf("%s changed during verification; no files were changed, run the command again", rel)
+			return &StaleError{[]string{rel}}
 		}
 	}
 	for i, rel := range changed {
@@ -310,26 +361,53 @@ func verifyShellSpec(goos, verifyCmd string, getenv func(string) string) (prog s
 	}
 }
 
-func runVerify(ctx context.Context, dir, verifyCmd string, env []string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+func runVerify(ctx context.Context, dir, verifyCmd string, env []string, timeout time.Duration) (string, error) {
+	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := buildVerifyCmd(ctx, verifyCmd)
+	cmd := buildVerifyCmd(limited, verifyCmd)
 	cmd.Dir = dir
 	configureProcess(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = sanitizedEnv(env)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// Test runners report failures on one stream and progress on the other.
+	out := &outputTail{limit: 2000}
+	cmd.Stdout, cmd.Stderr = out, out
 	err := cmd.Run()
-	if err != nil {
-		if ctx.Err() != nil {
-			err = ctx.Err()
-		}
-		msg := strings.TrimSpace(cmp.Or(stderr.String(), stdout.String()))
-		if len(msg) > 2000 {
-			msg = msg[len(msg)-2000:]
-		}
-		return msg, err
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		err = ctx.Err()
+	case limited.Err() != nil:
+		err = fmt.Errorf("the command took longer than %s: %w", timeout, limited.Err())
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	return out.String(), err
+}
+
+// outputTail keeps the end of what is written to it.
+type outputTail struct {
+	limit int
+	mu    sync.Mutex // stdout and stderr may be written at the same time
+	b     []byte
+	cut   bool
+}
+
+func (o *outputTail) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.cut = o.cut || len(o.b)+len(p) > o.limit
+	o.b = append(o.b, p[max(0, len(p)-o.limit):]...)
+	o.b = append(o.b[:0], o.b[max(0, len(o.b)-o.limit):]...)
+	return len(p), nil
+}
+
+func (o *outputTail) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	b := o.b
+	if o.cut { // do not start in the middle of a line, unless there is only one
+		if i := bytes.IndexByte(b, '\n'); i >= 0 && i < len(b)-1 {
+			b = b[i+1:]
+		}
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(string(b), ""))
 }
