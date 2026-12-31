@@ -13,6 +13,7 @@ import (
 	"github.com/Nguyenybin2015/wardori/internal/mcp"
 	"github.com/Nguyenybin2015/wardori/internal/model"
 	"github.com/Nguyenybin2015/wardori/internal/report"
+	"github.com/Nguyenybin2015/wardori/internal/scanner"
 	"github.com/Nguyenybin2015/wardori/internal/tools"
 )
 
@@ -624,7 +625,7 @@ func handleMCPVerify(ctx context.Context, raw json.RawMessage) (any, error) {
 		fast:      in.Fast,
 		offline:   in.Offline,
 		untrusted: in.Untrusted,
-		jobs:      4,
+		jobs:      scanner.DefaultJobs(),
 		limit:     limit,
 	})
 	if err != nil {

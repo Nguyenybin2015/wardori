@@ -49,7 +49,7 @@ func (f *scanFlags) bind(c *cobra.Command) {
 	fl.BoolVar(&f.push, "push", false, "send the report to WARDORI_URL using WARDORI_TOKEN")
 	fl.BoolVarP(&f.verbose, "verbose", "v", false, "show more detail")
 	fl.BoolVar(&f.noColor, "no-color", false, "disable colour")
-	fl.IntVar(&f.jobs, "jobs", 4, "parallel jobs per scanner")
+	fl.IntVar(&f.jobs, "jobs", scanner.DefaultJobs(), "parallel jobs per scanner")
 	fl.IntVar(&f.limit, "limit", 0, "maximum findings in the table (0: default)")
 }
 
@@ -158,7 +158,7 @@ func scanConfig(target, targetType, policyDir string) (engine.Config, error) {
 	return engine.Config{
 		Options: scanner.Options{
 			Target: target, TargetType: targetType, Extra: extra,
-			Exclude: slices.Clone(p.Exclude), Jobs: 4,
+			Exclude: slices.Clone(p.Exclude), Jobs: scanner.DefaultJobs(),
 		},
 		Policy: p, ToolVersion: versionString(),
 	}, nil

@@ -22,8 +22,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 
 ### Changed
 - `wardori verify` runs only the code rules for the languages that a change touches
+- Code checks are faster where they used to scan more than once. To tell whether a flow starts in test code, and to compare with the
+  base commit in `verify`, only the rules in question run again instead of all. On Wardori's own source a scan went from 141
+  to 38 seconds and `verify` from 197 to 23
+- `--jobs` defaults to the number of CPUs, from 4 up to 8, instead of always 4. Code checks then need about a third more memory
 
 ### Fixed
+- Files that match a pattern in `exclude`, such as `**/*_test.go`, were still read by the code scanner, and data that came from or
+  through them could be reported in other files. Only excluded directories were really skipped
 - `wardori verify` left out secrets in files with a backslash in their name
 - `wardori fix --apply --verify` showed only what the tests wrote to stderr. The reason is often on stdout, as with `go test`
 - `wardori fix --apply --verify` no longer applies upgrades when the project was edited while the tests ran: they tested other code

@@ -31,16 +31,18 @@ const (
 )
 
 type Options struct {
-	Target     string              // absolute directory, or image reference
-	TargetType string              // directory | image
-	Offline    bool                // no database updates and no network
-	Untrusted  bool                // target may be hostile: never contact hosts it names
-	Kinds      map[model.Kind]bool // nil = all
-	Extra      map[string]bool     // opt-in scanners: checkov, grype, gitleaks-history
-	Languages  []string            // only the code rules for these, see rules.Materialize; nil = all
-	Files      []string            // code rules look only at these, each by itself, relative to Target; nil = all, together
-	Exclude    []string            // globs relative to target, see policy.MatchGlob
-	Jobs       int                 // 0 = number of CPUs
+	Target      string              // absolute directory, or image reference
+	TargetType  string              // directory | image
+	Offline     bool                // no database updates and no network
+	Untrusted   bool                // target may be hostile: never contact hosts it names
+	Kinds       map[model.Kind]bool // nil = all
+	Extra       map[string]bool     // opt-in scanners: checkov, grype, gitleaks-history
+	Languages   []string            // only the code rules for these, see rules.Materialize; nil = all
+	Rules       []string            // only the code rules with these ids; nil = all
+	NoTestFlows bool                // leave Finding.Test unset for flows that start in tests, which takes a second scan
+	Files       []string            // code rules look only at these, each by itself, relative to Target; nil = all, together
+	Exclude     []string            // globs relative to target, see policy.MatchGlob
+	Jobs        int                 // 0 = DefaultJobs()
 
 	KeepSecrets bool // fill Result.Secrets
 
@@ -79,11 +81,16 @@ var adapters = []adapter{
 	{name: "grype", tool: "grype", targetType: TargetImage, kinds: []model.Kind{model.KindContainer}, optIn: true, run: runGrype},
 }
 
+// DefaultJobs is the number of CPUs this process may use, within limits: more
+// than 8 make the code scanner no faster but need more memory, and fewer than 4
+// would let scanners that mostly wait for the network queue up.
+func DefaultJobs() int { return min(max(runtime.GOMAXPROCS(0), 4), 8) }
+
 // Run executes all applicable scanners concurrently. Every scanner that was
 // asked for has an entry in the result, also when it could not run.
 func Run(ctx context.Context, opts Options) []Result {
 	if opts.Jobs <= 0 {
-		opts.Jobs = runtime.NumCPU()
+		opts.Jobs = DefaultJobs()
 	}
 	target, targetErr := checkTarget(opts.Target, opts.TargetType)
 	if targetErr == nil {

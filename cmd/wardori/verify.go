@@ -61,7 +61,7 @@ func verifyCmd() *cobra.Command {
 	fl.StringVar(&f.policyRef, "policy-ref", "", "read .wardori.yml from this git commit or branch (default: --base / HEAD)")
 	fl.BoolVar(&f.offline, "offline", false, "no network access; uses cached databases")
 	fl.BoolVar(&f.untrusted, "untrusted", false, "never contact hosts named by scanned code")
-	fl.IntVar(&f.jobs, "jobs", 4, "parallel jobs per scanner")
+	fl.IntVar(&f.jobs, "jobs", scanner.DefaultJobs(), "parallel jobs per scanner")
 	fl.IntVar(&f.limit, "limit", 0, "maximum findings in agent/table/markdown output (0: all)")
 	c.MarkFlagsMutuallyExclusive("policy-dir", "policy-ref")
 	return c
@@ -324,10 +324,14 @@ func newFindingsElsewhere(ctx context.Context, dir, base string, cfg engine.Conf
 	}
 	kinds := map[model.Kind]bool{}
 	var candidates []model.Finding
+	rules := []string{} // no other can tell a candidate from an old finding
 	for _, f := range all {
 		if !seen[f.Fingerprint] && !f.Ignored && (f.Kind == model.KindCode || f.Kind == model.KindIaC) {
 			kinds[f.Kind] = true
 			candidates = append(candidates, f)
+			if f.Kind == model.KindCode && !slices.Contains(rules, f.RuleID) {
+				rules = append(rules, f.RuleID)
+			}
 		}
 	}
 	if len(candidates) == 0 {
@@ -338,7 +342,8 @@ func newFindingsElsewhere(ctx context.Context, dir, base string, cfg engine.Conf
 		return nil, nil, err
 	}
 	defer cleanup()
-	cfg.Target, cfg.Kinds = old, kinds
+	cfg.Target, cfg.Kinds, cfg.Rules = old, kinds, rules
+	cfg.NoTestFlows = true // only fingerprints matter
 	r, err := engine.Scan(ctx, cfg)
 	if err != nil {
 		return nil, nil, fmt.Errorf("scan %s: %w", base, err)

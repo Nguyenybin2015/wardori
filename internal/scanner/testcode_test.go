@@ -45,6 +45,18 @@ func both(name string) { os.ReadFile("/data/" + name) }
 
 func handler(w http.ResponseWriter, r *http.Request) { both(r.FormValue("name")) }
 `,
+		// Another rule, so that more than one needs the second scan.
+		"cmd.go": `package app
+
+import (
+	"net/http"
+	"os/exec"
+)
+
+func command(name string) { exec.Command("sh", "-c", name).Run() }
+
+func handler2(w http.ResponseWriter, r *http.Request) { command(r.FormValue("name")) }
+`,
 		"app_test.go": `package app
 
 import (
@@ -55,6 +67,7 @@ import (
 func fake(w http.ResponseWriter, r *http.Request) {
 	onlyTests(r.FormValue("name"))
 	both(r.FormValue("name"))
+	command(r.FormValue("name"))
 	os.ReadFile("/data/" + r.FormValue("name"))
 }
 `,
@@ -73,7 +86,30 @@ func fake(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// The engine marks app_test.go by its path.
-	if len(got) != 3 || !got["only.go"] || got["both.go"] || got["app_test.go"] {
+	if len(got) != 4 || !got["only.go"] || got["both.go"] || got["cmd.go"] || got["app_test.go"] {
 		t.Errorf("file -> needs tests: %v", got)
+	}
+}
+
+func TestOnlyRules(t *testing.T) {
+	need(t, "opengrep")
+	dir := t.TempDir()
+	src := "import subprocess, hashlib\nfrom flask import request\ndef f():\n    hashlib.md5(b'x')\n    subprocess.run(request.args['c'], shell=True)\n"
+	if err := os.WriteFile(filepath.Join(dir, "app.py"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		rules  []string
+		status string
+		found  int
+	}{
+		{[]string{"wdr-py-command-injection"}, "ok", 1},
+		{[]string{"wdr-py-sql-injection"}, "ok", 0},
+		{[]string{"no-such-rule"}, "error", 0}, // never clean without a check
+	} {
+		r := Run(context.Background(), Options{Target: dir, TargetType: TargetDirectory, Kinds: only(model.KindCode), Rules: c.rules})[0]
+		if r.Run.Status != c.status || len(r.Findings) != c.found {
+			t.Errorf("%v: status %s, %d findings; want %s, %d (%s)", c.rules, r.Run.Status, len(r.Findings), c.status, c.found, r.Run.Error)
+		}
 	}
 }

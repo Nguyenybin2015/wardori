@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,4 +113,59 @@ func load() ([]rule, error) {
 		return nil
 	})
 	return all, err
+}
+
+// Select copies the rules with the given ids, and no others, from the rule
+// directory src to dst. It is an error if one of them does not exist.
+func Select(src, dst string, ids ...string) error {
+	left := map[string]bool{}
+	for _, id := range ids {
+		left[id] = true
+	}
+	err := filepath.WalkDir(src, func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		// Plain values, because a rule may refer to an anchor in one that is left out.
+		var doc struct {
+			Rules []map[string]any `yaml:"rules"`
+		}
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		doc.Rules = slices.DeleteFunc(doc.Rules, func(r map[string]any) bool {
+			id, _ := r["id"].(string)
+			if !slices.Contains(ids, id) {
+				return true
+			}
+			delete(left, id)
+			return false
+		})
+		if len(doc.Rules) == 0 {
+			return nil
+		}
+		if data, err = yaml.Marshal(doc); err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, name)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		return fmt.Errorf("rules: %w", err)
+	}
+	if len(left) > 0 {
+		return fmt.Errorf("rules: no rule %s", strings.Join(slices.Sorted(maps.Keys(left)), ", "))
+	}
+	return nil
 }
