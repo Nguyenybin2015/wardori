@@ -33,8 +33,11 @@ tracks it over time in a self-hosted dashboard.
         Untrusted  bool            // never contact hosts named by the target
         Kinds      map[model.Kind]bool // nil = all
         Extra      map[string]bool     // opt-in scanners: checkov, grype, gitleaks-history
+        Languages  []string            // only the code rules for these; nil = all
+        Rules      []string            // only the code rules with these ids; nil = all
+        NoTestFlows bool               // do not find out which flows start in tests
         Exclude    []string            // globs relative to target
-        Jobs       int
+        Jobs       int                 // 0 = DefaultJobs()
       }
       type Result struct { Run model.ScannerRun; Findings []model.Finding; Packages []model.Package }
       type Coverage struct { Unreadable, Unlocked []string; Excluded int }

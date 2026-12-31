@@ -1,6 +1,8 @@
 package scanner
 
 import (
+	"io/fs"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,6 +38,47 @@ func dirGlobs(patterns ...[]string) []string {
 		if d, ok := dirGlob(p); ok {
 			out = append(out, d)
 		}
+	}
+	return out
+}
+
+var plainGlob = regexp.MustCompile(`^[A-Za-z0-9_.*/-]+$`)
+
+// fileGlobs returns the patterns for files that a scanner with gitignore syntax
+// can apply itself. There a pattern that matches a directory also hides all
+// files in it, so **/*.js would hide next.js/server.ts: such patterns are left
+// to the filter of the results, as is every pattern that may not mean the same
+// in both syntaxes, for example with spaces, brackets or question marks.
+func fileGlobs(root string, patterns []string) []string {
+	var out []string
+	for _, p := range patterns {
+		if _, dir := dirGlob(p); dir || !plainGlob.MatchString(p) {
+			continue
+		}
+		if p = policy.NormalizeGlob(p); p != "." && p != "**" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	err := filepath.WalkDir(root, func(name string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || name == root {
+			return nil // what cannot be read cannot be scanned either
+		}
+		rel, err := filepath.Rel(root, name)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if globs(thirdParty).match(rel + "/x") { // never scanned
+			return filepath.SkipDir
+		}
+		out = slices.DeleteFunc(out, func(p string) bool { return policy.MatchGlob(p, rel) })
+		return nil
+	})
+	if err != nil {
+		return nil
 	}
 	return out
 }

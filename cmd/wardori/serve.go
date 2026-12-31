@@ -148,6 +148,7 @@ func serverScanConfig(dir string, p server.ScanRequest) (engine.Config, error) {
 	cfg.Exclude = nil
 	cfg.Policy.Exclude = nil
 	cfg.Extra = map[string]bool{}
+	cfg.Jobs = 4 // more would need more memory, which the server shares with its other work
 	cfg.Policy.Scanners = nil
 	if p.History {
 		cfg.Extra[model.HistoryScanner] = true

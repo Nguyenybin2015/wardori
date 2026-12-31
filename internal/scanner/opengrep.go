@@ -23,6 +23,13 @@ func runOpengrep(ctx context.Context, j *job) error {
 	if err != nil {
 		return fmt.Errorf("write rules: %w", err)
 	}
+	if j.opts.Rules != nil {
+		all := ruleDir
+		ruleDir = j.path("selected-rules")
+		if err := rules.Select(all, ruleDir, j.opts.Rules...); err != nil {
+			return err
+		}
+	}
 	return j.opengrep(ctx, ruleDir)
 }
 
@@ -31,7 +38,10 @@ func (j *job) opengrep(ctx context.Context, ruleDir string) error {
 	if err != nil {
 		return err
 	}
-	viaTests := j.markTestFlows(ctx, ruleDir, r)
+	var viaTests map[resultKey]bool
+	if !j.opts.NoTestFlows {
+		viaTests = j.markTestFlows(ctx, ruleDir, r)
+	}
 	j.parseOpengrep(r, viaTests)
 	return j.opengrepErrors(r, out)
 }
@@ -60,6 +70,9 @@ func (j *job) runOpengrep(ctx context.Context, ruleDir, name string, extra ...st
 	for _, p := range dirGlobs(thirdPartyDirs(j.opts.Target), j.opts.Exclude) {
 		args = append(args, "--exclude=/"+bracket.Replace(p)+"/")
 	}
+	for _, p := range fileGlobs(j.opts.Target, j.opts.Exclude) {
+		args = append(args, "--exclude=/"+p)
+	}
 	out, err := j.exec(ctx, nil, slices.Concat(args, extra, []string{"--", j.opts.Target})...)
 	if err != nil {
 		return nil, out, err
@@ -77,9 +90,11 @@ func (j *job) runOpengrep(ctx context.Context, ruleDir, name string, extra ...st
 // markTestFlows returns the results in shipped code that exist only because
 // test code passes data to it. Opengrep shows one flow per result, so a flow
 // that starts in a test may hide one that does not: a second scan without the
-// tests tells them apart. Results stay as they are when it saw less.
+// tests tells them apart. It runs only the rules in question, since each rule
+// adds to its time. Results stay as they are when it saw less.
 func (j *job) markTestFlows(ctx context.Context, ruleDir string, r *opengrepReport) map[resultKey]bool {
 	viaTests := map[resultKey]bool{}
+	var ids []string
 	for i := range r.Results {
 		m := &r.Results[i]
 		if IsTestPath(j.rel(m.Path)) {
@@ -87,12 +102,17 @@ func (j *job) markTestFlows(ctx context.Context, ruleDir string, r *opengrepRepo
 		}
 		if m.Extra.Trace.any(func(file string) bool { return IsTestPath(j.rel(file)) }) {
 			viaTests[m.key()] = true
+			ids = append(ids, m.CheckID)
 		}
 	}
 	if len(viaTests) == 0 {
 		return nil
 	}
-	without, out, err := j.runOpengrep(ctx, ruleDir, "opengrep-without-tests.json", testExcludes()...)
+	few := j.path("rules-via-tests")
+	if err := rules.Select(ruleDir, few, ids...); err != nil {
+		return nil
+	}
+	without, out, err := j.runOpengrep(ctx, few, "opengrep-without-tests.json", testExcludes()...)
 	if err != nil || out.code != 0 || len(without.Paths.Scanned) == 0 {
 		return nil
 	}
