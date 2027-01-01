@@ -76,6 +76,13 @@ func Verify(t Tool) error {
 		return err
 	}
 	if _, err := os.Lstat(t.path()); errors.Is(err, fs.ErrNotExist) {
+		managed, err := t.managed()
+		switch {
+		case err != nil:
+			return fmt.Errorf("%s: %w", t.Name, err)
+		case managed:
+			return fmt.Errorf("%s: %w: %s is missing", t.Name, ErrIntegrity, t.path())
+		}
 		return fmt.Errorf("%s: %w", t.Name, ErrNotInstalled)
 	}
 	if !verifyInstalled(t, a, filepath.Dir(t.path()), false) {
@@ -135,6 +142,31 @@ func (t Tool) binName() string {
 
 func (t Tool) path() string {
 	return filepath.Join(Dir(), t.Name+"-"+t.Version, t.binName())
+}
+
+// recordPath marks that t was installed here. It is outside the version
+// directory, so it outlives a deleted one, and it names no version, so that a
+// new pinned version does not open the way to PATH.
+func (t Tool) recordPath() string {
+	return filepath.Join(Dir(), t.Name+".installed")
+}
+
+func (t Tool) record() error {
+	return os.WriteFile(t.recordPath(), []byte(t.Version+"\n"), 0o644)
+}
+
+// managed reports whether t has ever been installed here. A version directory
+// counts without a record: an earlier release or a broken install left it.
+func (t Tool) managed() (bool, error) {
+	for _, p := range []string{t.recordPath(), filepath.Dir(t.path())} {
+		switch _, err := os.Lstat(p); {
+		case err == nil:
+			return true, nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 func (t Tool) archivePath() string {
@@ -498,14 +530,12 @@ func find(ts []Tool, name string) (string, bool, error) {
 		if t.Name != name {
 			continue
 		}
-		// The version directory is what an install leaves behind, so a binary
-		// that is missing from it was removed.
-		switch _, err := os.Lstat(filepath.Dir(t.path())); {
-		case err == nil:
+		managed, err := t.managed()
+		if err != nil {
+			return "", false, fmt.Errorf("%s: %w", name, err)
+		}
+		if managed {
 			if err := Verify(t); err != nil {
-				if errors.Is(err, ErrNotInstalled) {
-					err = fmt.Errorf("%s: %w: %s is missing", name, ErrIntegrity, t.path())
-				}
 				fix := "wardori tools install"
 				if t.Optional {
 					fix += " --all"
@@ -513,8 +543,6 @@ func find(ts []Tool, name string) (string, bool, error) {
 				return "", false, fmt.Errorf("%w (run `%s`)", err, fix)
 			}
 			return t.path(), true, nil
-		case !errors.Is(err, fs.ErrNotExist):
-			return "", false, fmt.Errorf("%s: %w", name, err)
 		}
 		switch v := os.Getenv("WARDORI_STRICT_TOOLS"); v {
 		case "", "0", "false":
@@ -536,6 +564,13 @@ func find(ts []Tool, name string) (string, bool, error) {
 // Cached binaries (and cached archives for .tar.gz/.zip tools) are verified against the
 // pinned SHA-256 before reuse; tampered entries are removed before re-downloading.
 func Install(ctx context.Context, t Tool) error {
+	if err := install(ctx, t); err != nil {
+		return err
+	}
+	return t.record()
+}
+
+func install(ctx context.Context, t Tool) error {
 	a, err := t.asset()
 	if err != nil {
 		return err

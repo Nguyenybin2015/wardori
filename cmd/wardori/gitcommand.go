@@ -13,7 +13,8 @@ import (
 
 // This file finds the repositories that a shell command commits or pushes in.
 // It reads as much of the shell as that takes; it does not run or expand
-// anything. What it cannot follow keeps the current directory checked.
+// anything. What it cannot follow keeps the current directory checked, except
+// for a directory that only the shell knows: a commit or push there is an error.
 
 const maxShellDepth = 8
 
@@ -30,8 +31,10 @@ type shellWord struct {
 	dynamic bool // holds something that only the shell knows
 }
 
+var errUnknownDir = errors.New("cannot tell which repository the command commits or pushes in; write the path out")
+
 type gitFinder struct {
-	dir   string // where the next command runs
+	dir   string // where the next command runs; "" when only the shell knows
 	dirs  []string
 	depth int
 	err   error
@@ -52,6 +55,10 @@ func publishDirs(command, cwd string, powershell bool) ([]string, error) {
 }
 
 func (f *gitFinder) add(dir string) {
+	if dir == "" {
+		f.err = errors.Join(f.err, errUnknownDir)
+		return
+	}
 	if !slices.Contains(f.dirs, dir) {
 		f.dirs = append(f.dirs, dir)
 	}
@@ -255,31 +262,43 @@ func (f *gitFinder) command(words []shellWord, powershell bool) {
 		env[name] = shellWord{value, words[i].dynamic}
 	}
 	dir := f.dir
-	if i < len(words) && slices.Contains(commandWrappers, programName(words[i].text)) {
-		wrapper := programName(words[i].text)
-		for i++; i < len(words); i++ {
-			w := words[i]
-			if name, value, ok := strings.Cut(w.text, "="); ok && assignment.MatchString(w.text) {
-				env[name] = shellWord{value, w.dynamic}
-				continue
-			}
-			if i+1 < len(words) && (wrapper == "env" && (w.text == "-C" || w.text == "--chdir") ||
-				wrapper == "sudo" && (w.text == "-D" || w.text == "--chdir")) {
-				i++
-				next, err := resolvePath(dir, words[i])
-				if err != nil {
-					f.err = errors.Join(f.err, err)
-					return
-				}
-				dir = next
-				continue
-			}
-			p := programName(w.text)
-			// "sudo -u git git commit": the first of the two is a user.
-			if p == "git" && (i+1 == len(words) || programName(words[i+1].text) != "git") ||
-				p == "eval" || p == "cmd" || p == "pwsh" || p == "powershell" || slices.Contains(posixShells, p) {
+	// Wrappers can be chained, and each one has its own options.
+	wrapper := ""
+loop:
+	for ; i < len(words); i++ {
+		w := words[i]
+		p := programName(w.text)
+		if wrapper == "" {
+			if !slices.Contains(commandWrappers, p) {
 				break
 			}
+			wrapper = p
+			continue
+		}
+		if name, value, ok := strings.Cut(w.text, "="); ok && assignment.MatchString(w.text) {
+			env[name] = shellWord{value, w.dynamic}
+			continue
+		}
+		if target, ok := chdirTarget(wrapper, words[i:]); ok {
+			if target.text == words[i].text {
+				i++
+				target = words[i]
+			}
+			next, err := resolvePath(dir, target)
+			if err != nil {
+				f.err = errors.Join(f.err, err)
+				return
+			}
+			dir = next
+			continue
+		}
+		switch {
+		// "sudo -u git git commit": the first of the two is a user.
+		case p == "git" && (i+1 == len(words) || programName(words[i+1].text) != "git"),
+			p == "eval", p == "cmd", p == "pwsh", p == "powershell", changesDir(p), slices.Contains(posixShells, p):
+			break loop
+		case slices.Contains(commandWrappers, p):
+			wrapper = p
 		}
 	}
 	if i >= len(words) {
@@ -305,10 +324,13 @@ func (f *gitFinder) command(words []shellWord, powershell bool) {
 		f.dir = back
 	}
 	switch {
-	case name == "cd" || name == "pushd" || name == "set-location":
-		// A target that cannot be followed leaves the directory as it is.
+	case changesDir(name):
+		// A target that only the shell knows makes the directory unknown. One
+		// that is not there leaves it as it is: such a cd fails.
 		args = slices.DeleteFunc(slices.Clone(args), func(w shellWord) bool { return strings.HasPrefix(w.text, "-") })
-		if len(args) == 1 {
+		if slices.ContainsFunc(args, func(w shellWord) bool { return w.dynamic }) {
+			f.dir = ""
+		} else if len(args) == 1 {
 			if next, err := resolvePath(f.dir, args[0]); err == nil {
 				if st, err := os.Stat(next); err == nil && st.IsDir() {
 					f.dir = next
@@ -352,6 +374,29 @@ func (f *gitFinder) command(words []shellWord, powershell bool) {
 	if mentions {
 		f.add(dir)
 	}
+}
+
+func changesDir(name string) bool {
+	return name == "cd" || name == "pushd" || name == "set-location"
+}
+
+// chdirTarget reads the option of env or sudo that moves the command. The
+// result is words[0] itself when the directory is the word after it.
+func chdirTarget(wrapper string, words []shellWord) (shellWord, bool) {
+	short := map[string]string{"env": "-C", "sudo": "-D"}[wrapper]
+	if short == "" {
+		return shellWord{}, false
+	}
+	w := words[0]
+	if w.text == short || w.text == "--chdir" {
+		return w, len(words) > 1
+	}
+	for _, prefix := range []string{"--chdir=", short} {
+		if value, ok := strings.CutPrefix(w.text, prefix); ok && value != "" {
+			return shellWord{value, w.dynamic}, true
+		}
+	}
+	return shellWord{}, false
 }
 
 // git adds the repository of a git commit or push, and reports whether the
@@ -426,6 +471,9 @@ func resolvePath(dir string, w shellWord) (string, error) {
 	}
 	if filepath.IsAbs(p) {
 		return filepath.Clean(p), nil
+	}
+	if dir == "" {
+		return "", errUnknownDir
 	}
 	return filepath.Join(dir, p), nil
 }

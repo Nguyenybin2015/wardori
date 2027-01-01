@@ -233,3 +233,64 @@ func TestHookInstallDefaultOnlyWhereClaudeCodeIsUsed(t *testing.T) {
 		})
 	}
 }
+
+func TestPreToolUseBlocksACommitAfterAnUnknownCd(t *testing.T) {
+	_, clean := dirtyAndClean(t)
+	for _, command := range []string{
+		`cd "$REPO" && git commit -m x`,
+		`cd $(mktemp -d); git push`,
+		"cd `pwd`/x && git commit -m x",
+		`pushd "$REPO" && git push`,
+		`cd -- "$REPO" && git commit -m x`,
+		`command cd "$REPO" && git commit -m x`,
+		`if cd "$REPO"; then git commit -m x; fi`,
+		`{ cd "$REPO"; git commit -m x; }`,
+		`cd "$REPO" && cd sub && git commit -m x`,
+		`cd "$REPO" && git -C sub commit -m x`,
+		`cd "$REPO" && bash -c "git commit -m x"`,
+		`bash -c 'cd "$REPO" && git commit -m x'`,
+		`env -C "$REPO" git commit -m x`,
+		`command env --chdir="$REPO" git commit -m x`,
+	} {
+		code, _, stderr := runStdin(t, bashPayload(t, clean, command), "hook", "pretooluse")
+		if code != 2 || !strings.Contains(stderr, "cannot tell which repository") {
+			t.Errorf("%q: exit %d %s", command, code, stderr)
+		}
+	}
+	// The unknown directory matters only for what is committed in it.
+	q := shellSingleQuote(clean)
+	for _, command := range []string{
+		`cd "$REPO" && cd ` + q + ` && git commit -m x`,
+		`cd "$REPO" && git -C ` + q + ` commit -m x`,
+		`(cd "$REPO" && ls); git commit -m x`,
+		`git commit -m x && cd "$REPO"`,
+	} {
+		code, _, stderr := runStdin(t, bashPayload(t, clean, command), "hook", "pretooluse")
+		if code != 0 {
+			t.Errorf("%q: exit %d %s", command, code, stderr)
+		}
+	}
+}
+
+func TestPreToolUseReadsChainedWrappers(t *testing.T) {
+	dirty, clean := dirtyAndClean(t)
+	q := shellSingleQuote(dirty)
+	for _, command := range []string{
+		"command env -C " + q + " git commit -m x",
+		"sudo env -C " + q + " git commit -m x",
+		"nohup timeout 5 env -C " + q + " git commit -m x",
+		"env VAR=1 command git -C " + q + " push",
+		"env -C " + q + " command git commit -m x",
+		"command sudo -D " + q + " git commit -m x",
+		"command env --chdir=" + q + " git commit -m x",
+		"env -C" + q + " git commit -m x",
+		`command env -C ` + q + ` bash -c "git commit -m x"`,
+		"command cd " + q + " && git commit -m x",
+		"if cd " + q + "; then git commit -m x; fi",
+	} {
+		code, _, stderr := runStdin(t, bashPayload(t, clean, command), "hook", "pretooluse")
+		if code != 2 || !strings.Contains(stderr, "app.py") {
+			t.Errorf("%q: exit %d %s", command, code, stderr)
+		}
+	}
+}

@@ -88,7 +88,7 @@ Remove the Claude Code hooks with `wardori hook uninstall --claude-code`; your o
 
 ### Which scanner binaries run
 
-A scanner that `wardori tools install` put in place is checked against its pinned SHA-256 each time before it is used. If it was changed or removed, the scan fails; a copy on `PATH` does not replace it. A scanner that was never installed is taken from `PATH` without a check. Set `WARDORI_STRICT_TOOLS=1` to refuse that too.
+A scanner that `wardori tools install` put in place is checked against its pinned SHA-256 each time before it is used. If it was changed or removed, the scan fails; a copy on `PATH` does not replace it. The same holds if its directory is deleted, and after an upgrade that pins a new version: run `wardori tools install` again. A scanner that was never installed is taken from `PATH` without a check. Set `WARDORI_STRICT_TOOLS=1` to refuse that too.
 
 ## 4. Install the Agent Skill
 
