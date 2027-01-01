@@ -781,3 +781,81 @@ app.get('/w2-leaves', async (req, res) => {
   // ok: wdr-js-open-redirect
   res.redirect(page);
 });
+app.get('/w3-do', async (req, res) => {
+  const u = new URL(req.query.url);
+  do {
+    if (!HOSTS.includes(u.hostname)) continue;
+  } while (false);
+  // ruleid: wdr-js-ssrf
+  await fetch(u);
+});
+app.get('/w3-raw-inside', async (req, res) => {
+  const raw = req.query.url;
+  const u = new URL(raw);
+  // ruleid: wdr-js-ssrf
+  if (!HOSTS.includes(u.hostname)) return fetch(raw);
+  const next = req.query.next;
+  const t = new URL(next, 'https://app.example.com');
+  // ruleid: wdr-js-open-redirect
+  if (t.origin !== 'https://app.example.com') return res.redirect(next);
+  res.end();
+});
+app.get('/w3-path', (req, res) => {
+  const u = new URL(req.query.next, 'https://app.example.com');
+  if (u.origin !== 'https://app.example.com') return res.sendStatus(400);
+  // ruleid: wdr-js-open-redirect
+  res.redirect(u.pathname);
+});
+app.get('/w3-inverted', (req, res) => {
+  const a = req.query.a;
+  if (!a.startsWith('/') && !a.startsWith('//') && !a.includes('\\')) {
+    // ruleid: wdr-js-open-redirect
+    res.redirect(a);
+  }
+  const b = req.query.b;
+  if (!isUnsafeUrl(b)) return;
+  // ruleid: wdr-js-open-redirect
+  res.redirect(b);
+  let c = req.query.c;
+  const ok = c.startsWith('/') && !c.startsWith('//') && !c.includes('\\');
+  if (!ok) return;
+  c = req.query.d;
+  // ruleid: wdr-js-open-redirect
+  res.redirect(c);
+});
+app.get('/w3-key', (req, res) => {
+  const { section, key, value } = req.body;
+  // ruleid: wdr-js-prototype-pollution
+  if (section === '__proto__' || (settings[section][key] = value)) return;
+});
+app.get('/w3-block', (req, res) => {
+  const { section, key, value } = req.body;
+  if (!BLOCK_KEYS.has(section)) return;
+  // ruleid: wdr-js-prototype-pollution
+  settings[section][key] = value;
+});
+app.get('/w3-fallback', (req, res) => {
+  let next = req.query.next;
+  if (!/^\/(?![/\\])/.test(next)) next = '/';
+  // ok: wdr-js-open-redirect
+  res.redirect(next);
+});
+app.get('/w3-regex-ok', (req, res) => {
+  const n = req.query.n;
+  // ok: wdr-js-open-redirect
+  res.redirect(n.startsWith('/') && !/^\/\//.test(n) && !/\\/.test(n) ? n : '/');
+});
+app.get('/w3-block-ok', (req, res) => {
+  if (!req.query.skip) {
+    const n = req.query.n;
+    if (n.startsWith('/') && !n.startsWith('//') && !n.includes('\\')) {
+      // ok: wdr-js-open-redirect
+      res.redirect(n);
+    }
+    const page = req.query.page;
+    if (isSafeUrl(page)) {
+      // ok: wdr-js-open-redirect
+      res.redirect(page);
+    }
+  }
+});

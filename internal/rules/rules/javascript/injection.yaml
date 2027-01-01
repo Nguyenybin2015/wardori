@@ -88,11 +88,10 @@ rules:
           - &js-exit
             metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?(?!(?:if|while|for|switch|with|catch)\b)[\w$]+(?:\.[\w$]+|(\((?:"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27|`(?:\\.|[^`\\])*`|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n|[^()"\x27`/]++|/(?![/*])|(?-1))*+\)))+(?:\s*;|\s*\n)(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
           - pattern-not: "if (<... $ALLOWED.$HAS($X) ...>) { ... <... $X ...>; ... }"
-          - pattern-not: "if (<... $ALLOWED.$HAS($X) ...>) return <... $X ...>;"
-          - pattern-not: "if (<... $ALLOWED.$HAS($X) ...>) throw <... $X ...>;"
+          - pattern-not: "if (<... $ALLOWED.$HAS($X) ...>) <... $X ...>"
           - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
-          - metavariable-regex: {metavariable: $ALLOWED, regex: '^(?!(?i:.*(block(ed|list)|black_?list|den(y|ied)|forbid|refused|reserved|unsafe|danger|banned|illegal|pollut)))[A-Za-z_$][\w$]*$'}
+          - metavariable-regex: {metavariable: $ALLOWED, regex: '^(?!(?i:.*(bad|proto|block|ban|black_?list|den(y|ied)|forbid|refused|reserved|unsafe|danger|illegal|pollut)))[A-Za-z_$][\w$]*$'}
           # The list must be one the request cannot choose or change.
           - &js-fixed-list
             pattern-not-inside:
@@ -150,8 +149,7 @@ rules:
               - pattern: "if ($X !== \"...\" && $X !== \"...\" || $D) $S"
           - *js-exit
           - pattern-not: "if ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "if ($C) return <... $X ...>;"
-          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($C) <... $X ...>"
           - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - *js-fixed-list
           - *js-fixed-mutated
@@ -237,8 +235,7 @@ rules:
               - pattern: "if (!$ALLOWED.$HAS($X.$FOLD()) || $D) $S"
           - *js-exit
           - pattern-not: "if ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "if ($C) return <... $X ...>;"
-          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($C) <... $X ...>"
           - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - metavariable-regex: {metavariable: $FOLD, regex: '^(toLowerCase|toUpperCase|trim)$'}
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
@@ -273,8 +270,7 @@ rules:
               - pattern: "if (!$RE.test($X) || $D) $S"
           - *js-exit
           - pattern-not: "if ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "if ($C) return <... $X ...>;"
-          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($C) <... $X ...>"
           - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - metavariable-regex: {metavariable: $RE, regex: '^/\^(?!(?:\\.|\[(?:\\.|[^\]\\])*\]|\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\)|[^\\\[(|/])*\|)(?!.*(\\[SWDsBb]|\[\^|\$(?!/)))[\w\\()|?:+*{},\[\]-]+\$/[iu]*$'}
           - *js-fixed-list
@@ -341,8 +337,7 @@ rules:
               - pattern: "if ($X.some(($V) => !$ALLOWED.$HAS($V)) || $D) $S"
           - *js-exit
           - pattern-not: "if ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "if ($C) return <... $X ...>;"
-          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($C) <... $X ...>"
           - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
@@ -633,8 +628,7 @@ rules:
               pattern-either:
                 - pattern: "path.resolve(...)"
           - pattern-not: "if ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "if ($C) return <... $X ...>;"
-          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($C) <... $X ...>"
           - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - *js-not-aliased
           - *js-not-swallowed
@@ -776,8 +770,7 @@ rules:
                       - pattern: "if (!$ALLOWED.some(($H) => $X.$PART === $H)) $S"
                       - pattern: "if (!$ALLOWED.some(($H) => $X.$PART === $H) || $D) $S"
                   - pattern-not: "if ($C) { ... <... $X ...>; ... }"
-                  - pattern-not: "if ($C) return <... $X ...>;"
-                  - pattern-not: "if ($C) throw <... $X ...>;"
+                  - pattern-not: "if ($C) <... $X ...>"
                   - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
               - patterns:
                   - pattern-either:
@@ -785,23 +778,25 @@ rules:
                           - pattern-either:
                               - pattern: "var $U = new URL($X, ...);\nif (!$ALLOWED.$HAS($U.$PART)) $S"
                               - pattern: "var $U = new URL($X, ...);\nif (!$ALLOWED.$HAS($U.$PART) || $D) $S"
-                              - pattern: "var $U = new URL($X, ...);\nif ($D || !$ALLOWED.$HAS($U.$PART)) $S"
+                              - pattern: "var $U = new URL($X, ...);\nif ($U.protocol !== $V || !$ALLOWED.$HAS($U.$PART)) $S"
                           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
                       - pattern: "var $U = new URL($X, ...);\nif ($U.$PART !== $ALLOWED) $S"
                       - pattern: "var $U = new URL($X, ...);\nif ($U.$PART !== $ALLOWED || $D) $S"
                       - pattern: "var $U = new URL($X, ...);\nif (!$ALLOWED.some(($H) => $U.$PART === $H)) $S"
                   - pattern-not: "var $U = new URL($X, ...);\nif ($C) { ... <... $U ...>; ... }"
-                  - pattern-not: "var $U = new URL($X, ...);\nif ($C) return <... $U ...>;"
-                  - pattern-not: "var $U = new URL($X, ...);\nif ($C) throw <... $U ...>;"
+                  - pattern-not: "var $U = new URL($X, ...);\nif ($C) <... $U ...>"
                   - pattern-not: "var $U = new URL($X, ...);\nif ($A || $G(..., <... $U ...>, ...)) $S"
+                  - pattern-not: "var $U = new URL($X, ...);\nif ($C) { ... <... $X ...>; ... }"
+                  - pattern-not: "var $U = new URL($X, ...);\nif ($C) <... $X ...>"
           - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?(?!(?:if|while|for|switch|with|catch)\b)[\w$]+(?:\.[\w$]+|(\((?:"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27|`(?:\\.|[^`\\])*`|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n|[^()"\x27`/]++|/(?![/*])|(?-1))*+\)))+(?:\s*;|\s*\n)(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw|continue)\b'}
           - metavariable-regex: {metavariable: $PART, regex: '^(host|hostname|origin)$'}
-          - metavariable-regex: {metavariable: $ALLOWED, regex: '^([A-Za-z_$][\w$]*|"[^"\\]*"|''[^''\\]*''|`[^`$\\]*`)$'}
+          - metavariable-regex: {metavariable: $ALLOWED, regex: '^((?!(?i:.*(bad|proto|block|ban|black_?list|den(y|ied)|forbid|refused|reserved|unsafe|danger|illegal|pollut)))[A-Za-z_$][\w$]*|"[^"\\]*"|''[^''\\]*''|`[^`$\\]*`)$'}
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
           - *js-not-aliased
           - *js-not-swallowed
+          - pattern-not-inside: "do { ... } while ($W);"
           - focus-metavariable: $X
       # Or the request is made only inside the check.
       - patterns:
@@ -814,9 +809,11 @@ rules:
                   - pattern-inside: "$U = new URL($X, ...);\n..."
                   - pattern-inside: "if ($ALLOWED.$HAS($U.$PART)) $T"
                   - pattern-not-inside: "if ($ALLOWED.$HAS($U.$PART)) $T\nelse $E"
+          - pattern-not-inside: "if ($ALLOWED.$HAS($Y.$PART)) { ... $X = $NEW; ... }"
+          - pattern-not-inside: "$U = new URL($X, ...);\n...\n$X = $NEW;\n..."
           - metavariable-regex: {metavariable: $PART, regex: '^(host|hostname|origin)$'}
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
-          - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
+          - metavariable-regex: {metavariable: $ALLOWED, regex: '^(?!(?i:.*(bad|proto|block|ban|black_?list|den(y|ied)|forbid|refused|reserved|unsafe|danger|illegal|pollut)))[A-Za-z_$][\w$]*$'}
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
@@ -930,6 +927,7 @@ rules:
               - pattern-inside: "if (!$CHECK($U, ...)) $S\n..."
               - pattern-inside: "if ($CHECK($U, ...) || $D) $S\n..."
               - pattern-inside: "if (!$CHECK($U, ...) || $D) $S\n..."
+          - pattern-not-inside: "if ($CHECK($U, ...)) { ... <... $U ...>; ... }"
           - *js-exit
           - metavariable-regex: {metavariable: $CHECK, regex: '(?i)^([\w.]+\.)?_?(is|has|assert|check|validate|ensure|verify|refuse|reject|block|allow|guard)\w*$'}
           - *js-not-swallowed
@@ -1085,26 +1083,30 @@ rules:
           - pattern-either:
               - patterns:
                   - pattern-either:
-                      - pattern: "if (!$CHECK($X, ...)) $S"
-                      - pattern: "if (!$CHECK($X, ...) || $D) $S"
-                      - pattern: "if (!$X || !$CHECK($X, ...)) $S"
-                  - metavariable-regex: {metavariable: $CHECK, regex: '^(.*\.)?((is|allow)(Safe|Allowed|Valid|Local|Relative|Internal)?\w*(Url|URL|Redirect|Next|Target)|is\w*(Url|URL|Redirect|Next|Target)(Safe|Allowed|Valid|Local|Relative|Internal))$'}
-              # Or a pattern that only lets a path on this site through, else it leaves or is replaced.
+                      - patterns:
+                          - pattern-either:
+                              - pattern: "if (!$CHECK($X, ...)) $S"
+                              - pattern: "if (!$CHECK($X, ...) || $D) $S"
+                              - pattern: "if (!$X || !$CHECK($X, ...)) $S"
+                          - metavariable-regex: {metavariable: $CHECK, regex: '^(?!(?i:.*(unsafe|bad|block|deny|forbid|external|invalid|open|untrusted)))(.*\.)?((is|allow)(Safe|Allowed|Valid|Local|Relative|Internal)?\w*(Url|URL|Redirect|Next|Target)|is\w*(Url|URL|Redirect|Next|Target)(Safe|Allowed|Valid|Local|Relative|Internal))$'}
+                      # Or a pattern that only lets a path on this site through, else it leaves or is replaced.
+                      - patterns:
+                          - pattern-either:
+                              - pattern: "if (!$RE.test($X)) $S"
+                              - pattern: "if (!$RE.test($X) || $D) $S"
+                              - pattern: "if (!$X || !$RE.test($X)) $S"
+                              - pattern: "if (typeof $X !== \"string\" || !$RE.test($X)) $S"
+                              - pattern: "if (typeof $X !== \"string\" || !$RE.test($X) || $D) $S"
+                          - metavariable-regex: {metavariable: $RE, regex: '^/\^\\/.*\[\\?/\\\\\]|^/\^\\/.*\[\\\\\\?/\]'}
+                  - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?(?!(?:if|while|for|switch|with|catch)\b)[\w$]+(?:\.[\w$]+|(\((?:"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27|`(?:\\.|[^`\\])*`|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n|[^()"\x27`/]++|/(?![/*])|(?-1))*+\)))+(?:\s*;|\s*\n)(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
+                  - pattern-not: "if ($C) { ... <... $X ...>; ... }"
+                  - pattern-not: "if ($C) <... $X ...>"
+                  - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
               - patterns:
                   - pattern-either:
-                      - pattern: "if (!$RE.test($X)) $S"
-                      - pattern: "if (!$RE.test($X) || $D) $S"
-                      - pattern: "if (!$X || !$RE.test($X)) $S"
-                      - pattern: "if (typeof $X !== \"string\" || !$RE.test($X)) $S"
-                      - pattern: "if (typeof $X !== \"string\" || !$RE.test($X) || $D) $S"
                       - pattern: "if (!$RE.test($X)) $X = \"...\";"
                       - pattern: "if (!$RE.test($X)) { $X = \"...\"; }"
                   - metavariable-regex: {metavariable: $RE, regex: '^/\^\\/.*\[\\?/\\\\\]|^/\^\\/.*\[\\\\\\?/\]'}
-          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?(?!(?:if|while|for|switch|with|catch)\b)[\w$]+(?:\.[\w$]+|(\((?:"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27|`(?:\\.|[^`\\])*`|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n|[^()"\x27`/]++|/(?![/*])|(?-1))*+\)))+(?:\s*;|\s*\n)(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
-          - pattern-not: "if ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "if ($C) return <... $X ...>;"
-          - pattern-not: "if ($C) throw <... $X ...>;"
-          - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - *js-not-aliased
           - *js-not-swallowed
           - focus-metavariable: $X
@@ -1119,7 +1121,8 @@ rules:
                       - pattern-inside: "if ($X && $CHECK($X, ...)) $T"
                       - pattern-inside: "if ($CHECK($X, ...) && $D) $T"
                   - pattern-not-inside: "if ($C) $T\nelse $E"
-          - metavariable-regex: {metavariable: $CHECK, regex: '^(.*\.)?((is|allow)(Safe|Allowed|Valid|Local|Relative|Internal)?\w*(Url|URL|Redirect|Next|Target)|is\w*(Url|URL|Redirect|Next|Target)(Safe|Allowed|Valid|Local|Relative|Internal))$'}
+                  - pattern-not-inside: "if (<... $CHECK($X, ...) ...>) { ... $X = $NEW; ... }"
+          - metavariable-regex: {metavariable: $CHECK, regex: '^(?!(?i:.*(unsafe|bad|block|deny|forbid|external|invalid|open|untrusted)))(.*\.)?((is|allow)(Safe|Allowed|Valid|Local|Relative|Internal)?\w*(Url|URL|Redirect|Next|Target)|is\w*(Url|URL|Redirect|Next|Target)(Safe|Allowed|Valid|Local|Relative|Internal))$'}
       # A check with a regular expression named for it.
       - patterns:
           - pattern: $X
@@ -1150,19 +1153,27 @@ rules:
           - pattern-either:
               - pattern-inside: "if (<... !$X.startsWith(\"/\") ...>) $S1\n..."
               - pattern-inside: "if (<... $X[0] !== \"/\" ...>) $S1\n..."
-          - pattern-either:
-              - pattern-inside: "if (<... $X.startsWith(\"//\") ...>) $S2\n..."
-              - pattern-inside: "if (<... $X.includes(\"//\") ...>) $S2\n..."
-              - pattern-inside: "if (<... $X[1] === \"/\" ...>) $S2\n..."
-              - patterns:
-                  - pattern-inside: "if (<... $RE2.test($X) ...>) $S2\n..."
-                  - metavariable-regex: {metavariable: $RE2, regex: '^/\^\\/(\\/|\[.*\\?/.*\]).*'}
-          - pattern-either:
-              - pattern-inside: "if (<... $X.includes(\"\\\\\") ...>) $S3\n..."
-              - pattern-inside: "if (<... $X.startsWith(\"/\\\\\") ...>) $S3\n..."
-              - patterns:
-                  - pattern-inside: "if (<... $RE3.test($X) ...>) $S3\n..."
-                  - metavariable-regex: {metavariable: $RE3, regex: '^/.*\\\\.*/\w*$'}
+          - pattern-inside: "if ($C2) $S2\n..."
+          - metavariable-regex: {metavariable: $C2, regex: '(?s)^(?!.*\?)(?!.*!\s*\(?\s*(/|[\w$.]+\.(includes\(|startsWith\(\s*["\x27`]/[/\\])))(?!.*(===?\s*false|!==?\s*true))'}
+          - metavariable-pattern:
+              metavariable: $C2
+              pattern-either:
+                - pattern: "<... $X.startsWith(\"//\") ...>"
+                - pattern: "<... $X.includes(\"//\") ...>"
+                - pattern: "<... $X[1] === \"/\" ...>"
+                - patterns:
+                    - pattern: "<... $RE2.test($X) ...>"
+                    - metavariable-regex: {metavariable: $RE2, regex: '(?s)^.?/\^\\/(\\/|\[.*\\?/.*\]).*'}
+          - pattern-inside: "if ($C3) $S3\n..."
+          - metavariable-regex: {metavariable: $C3, regex: '(?s)^(?!.*\?)(?!.*!\s*\(?\s*(/|[\w$.]+\.(includes\(|startsWith\(\s*["\x27`]/[/\\])))(?!.*(===?\s*false|!==?\s*true))'}
+          - metavariable-pattern:
+              metavariable: $C3
+              pattern-either:
+                - pattern: "<... $X.includes(\"\\\\\") ...>"
+                - pattern: "<... $X.startsWith(\"/\\\\\") ...>"
+                - patterns:
+                    - pattern: "<... $RE3.test($X) ...>"
+                    - metavariable-regex: {metavariable: $RE3, regex: '(?s)^.?/.*\\\\'}
           - metavariable-regex: {metavariable: $S1, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?(?!(?:if|while|for|switch|with|catch)\b)[\w$]+(?:\.[\w$]+|(\((?:"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27|`(?:\\.|[^`\\])*`|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n|[^()"\x27`/]++|/(?![/*])|(?-1))*+\)))+(?:\s*;|\s*\n)(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return)\b'}
           - pattern-not-inside: "if (<... $X ...>) $S1"
           - pattern-not-inside: "if (<... $A && $B ...>) $S1\n..."
@@ -1199,36 +1210,38 @@ rules:
                       - patterns:
                           - pattern-inside: "if (!$OK) $S\n..."
                           - *js-exit
-                          - pattern-not-inside: "if (!$OK) $S"
-          - metavariable-regex: {metavariable: $C, regex: '^(?!.*(\|\||!\())'}
+          - metavariable-regex: {metavariable: $C, regex: '(?s)^(?!.*(\|\||!\(|===?\s*false|!==?\s*true))(?!.*!\s*[\w$.]+\.startsWith\(\s*["\x27`]/["\x27`]\))'}
           - metavariable-pattern:
               metavariable: $C
               pattern-either: &js-path-yes2
                 - pattern: "<... !$X.startsWith(\"//\") ...>"
                 - pattern: "<... !$X.includes(\"//\") ...>"
                 - patterns:
-                    - pattern: <... !$RE.test($X) ...>
-                    - pattern-regex: '/\^\\/(\\/|\[[^\n]*\\?/[^\n]*\])[^\n]*/[a-z]*\.test\('
+                    - pattern: <... !$RE2.test($X) ...>
+                    - metavariable-regex: {metavariable: $RE2, regex: '(?s)^.?/\^\\/(\\/|\[[^\n]*\\?/[^\n]*\])[^\n]*'}
           - metavariable-pattern:
               metavariable: $C
               pattern-either: &js-path-yes3
                 - pattern: "<... !$X.includes(\"\\\\\") ...>"
                 - pattern: "<... !$X.startsWith(\"/\\\\\") ...>"
                 - patterns:
-                    - pattern: <... !$RE.test($X) ...>
-                    - pattern-regex: '/[^\n]*\\\\[^\n]*/[a-z]*\.test\('
+                    - pattern: <... !$RE3.test($X) ...>
+                    - metavariable-regex: {metavariable: $RE3, regex: '(?s)^.?/[^\n]*\\\\[^\n]*'}
+          - pattern-not-inside: "const $OK = <... $X.startsWith(\"/\") ...>;\n...\nif (!$OK) $T"
+          - pattern-not-inside: "const $OK = <... $X.startsWith(\"/\") ...>;\n...\n$X = $NEW;\n..."
       # The address is on this site once parsed, and the other case leaves.
       - by-side-effect: true
         patterns:
           - pattern-either:
               - pattern: "var $U = new URL($X, ...);\nif ($U.$PART !== $ALLOWED) $S"
               - pattern: "var $U = new URL($X, ...);\nif ($U.$PART !== $ALLOWED || $D) $S"
-              - pattern: "var $U = new URL($X, ...);\nif ($D || $U.$PART !== $ALLOWED) $S"
+              - pattern: "var $U = new URL($X, ...);\nif ($U.protocol !== $V || $U.$PART !== $ALLOWED) $S"
           - *js-exit
           - pattern-not: "var $U = new URL($X, ...);\nif ($C) { ... <... $U ...>; ... }"
-          - pattern-not: "var $U = new URL($X, ...);\nif ($C) return <... $U ...>;"
-          - pattern-not: "var $U = new URL($X, ...);\nif ($C) throw <... $U ...>;"
+          - pattern-not: "var $U = new URL($X, ...);\nif ($C) <... $U ...>"
           - pattern-not: "var $U = new URL($X, ...);\nif ($A || $G(..., <... $U ...>, ...)) $S"
+          - pattern-not: "var $U = new URL($X, ...);\nif ($C) { ... <... $X ...>; ... }"
+          - pattern-not: "var $U = new URL($X, ...);\nif ($C) <... $X ...>"
           - metavariable-regex: {metavariable: $PART, regex: '^(origin|host)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^([A-Za-z_$][\w$]*|"[^"\\]*"|''[^''\\]*''|`[^`$\\]*`)$'}
           - *js-fixed-list
@@ -1236,26 +1249,28 @@ rules:
           - *js-fixed-param
           - *js-not-aliased
           - *js-not-swallowed
+          - pattern-not-inside:
+              patterns:
+                - pattern: "var $U = new URL($X, ...);\n...\n$RES.$M(..., <... $U.pathname ...>);\n..."
+                - metavariable-regex: {metavariable: $M, regex: '^(redirect|location|setHeader)$'}
           - focus-metavariable: $X
       - patterns:
-          - pattern-either:
-              - pattern: $X
-              - pattern: $U.pathname
+          - pattern: $X
           - pattern-inside: "$U = new URL($X, ...);\n..."
           - pattern-either:
               - pattern-inside: "$U.$PART === $ALLOWED ? $X : $OTHER"
               - patterns:
                   - pattern-inside: "if ($U.$PART === $ALLOWED) $T"
                   - pattern-not-inside: "if ($U.$PART === $ALLOWED) $T\nelse $E"
-              - patterns:
-                  - pattern-inside: "if ($U.$PART !== $ALLOWED) $S\n..."
-                  - *js-exit
-                  - pattern-not-inside: "if ($U.$PART !== $ALLOWED) $T"
           - metavariable-regex: {metavariable: $PART, regex: '^(origin|host)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^([A-Za-z_$][\w$]*|"[^"\\]*"|''[^''\\]*''|`[^`$\\]*`)$'}
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
+          - pattern-not-inside:
+              patterns:
+                - pattern: "var $U = new URL($X, ...);\n...\n$RES.$M(..., <... $U.pathname ...>);\n..."
+                - metavariable-regex: {metavariable: $M, regex: '^(redirect|location|setHeader)$'}
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1631,6 +1646,7 @@ rules:
           - *js-exit
           - pattern-not-inside: "if ($CHECK($X)) $T"
           - pattern-not-inside: "if ($CHECK($X) || $D) $T"
+          - pattern-not-inside: "if (<... $CHECK($X) ...>) $S\n...\n$X = $NEW;\n..."
           - metavariable-regex: {metavariable: $CHECK, regex: '(?i).*(unsafe|dangerous|forbidden|pollut|proto).*'}
           - *js-not-swallowed
     pattern-sinks:
@@ -1703,9 +1719,9 @@ rules:
                   - metavariable-regex: {metavariable: $CHECK, regex: '(?i).*(unsafe|dangerous|forbidden|pollut|proto).*'}
           - *js-exit
           - pattern-not: "if ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "if ($C) return <... $X ...>;"
-          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($C) <... $X ...>"
           - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
+          - pattern-not: "if ($A || ($O[$X][$K] = $V)) $S"
           - *js-not-aliased
           - *js-not-swallowed
           - focus-metavariable: $X
@@ -1831,8 +1847,7 @@ rules:
                 - pattern: "path.resolve(...)"
                 - pattern: "path.join(...)"
           - pattern-not: "if ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "if ($C) return <... $X ...>;"
-          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($C) <... $X ...>"
           - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - *js-not-aliased
           - *js-not-swallowed
