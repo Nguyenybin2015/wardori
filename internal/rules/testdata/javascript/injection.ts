@@ -677,3 +677,107 @@ app.get('/r17_fp', async (req, res) => {
     res.status(500).end();
   }
 });
+
+// A check of the host, the path or the key counts only when every refused value leaves.
+const HOSTS = ['a.example.com'];
+const REFUSED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+app.get('/w2-host', async (req, res) => {
+  const target = new URL(req.query.url);
+  if (!HOSTS.includes(target.hostname) && req.query.strict) return;
+  // ruleid: wdr-js-ssrf
+  await fetch(target);
+});
+app.get('/w2-own-host', async (req, res) => {
+  const target = new URL(req.query.url);
+  const expected = req.query.host;
+  if (target.hostname !== expected) return;
+  // ruleid: wdr-js-ssrf
+  await fetch(target);
+});
+app.get('/w2-else', (req, res) => {
+  const next = req.query.next;
+  if (isSafeUrl(next)) {
+    log();
+  } else {
+    // ruleid: wdr-js-open-redirect
+    res.redirect(next);
+  }
+});
+app.get('/w2-no-exit', (req, res) => {
+  const next = req.query.next;
+  if (!next.startsWith('/')) log();
+  if (next.startsWith('//') || next.includes('\\')) log();
+  // ruleid: wdr-js-open-redirect
+  res.redirect(next);
+});
+app.get('/w2-own-origin', (req, res) => {
+  const next = req.query.next;
+  const url = new URL(next, 'https://app.example.com');
+  if (url.origin !== req.query.base) return;
+  // ruleid: wdr-js-open-redirect
+  res.redirect(next);
+});
+app.get('/w2-key-and', (req, res) => {
+  const { section, key, value } = req.body;
+  if (REFUSED_KEYS.has(section) && req.query.strict) return;
+  // ruleid: wdr-js-prototype-pollution
+  settings[section][key] = value;
+});
+app.get('/w2-key-inverted', (req, res) => {
+  const { section, key, value } = req.body;
+  if (!REFUSED_KEYS.has(section)) return;
+  // ruleid: wdr-js-prototype-pollution
+  settings[section][key] = value;
+});
+function w2Merge(target, source) {
+  for (const key in source) {
+    // ruleid: wdr-js-merge-prototype-pollution
+    if (typeof source[key] === 'object') w2Merge(target[key], source[key]);
+    else target[key] = source[key];
+  }
+}
+app.get('/w2-merge', (req, res) => {
+  if (hasUnsafeKey(req.body) && req.query.strict) return;
+  w2Merge(settings, req.body);
+});
+app.get('/w2-lookup', (req, res) => {
+  const url = new URL(req.query.url);
+  if (isPrivateUrl(url)) log();
+  // ruleid: wdr-js-ssrf-lookup-skips-ip
+  https.get(url, { lookup: publicLookup }, () => {});
+});
+app.get('/w2-swallowed-loop', (req, res) => {
+  const names = req.query.names.split(',');
+  try {
+    for (const c of names) {
+      if (!SAFE.includes(c)) throw new Error('bad');
+    }
+  } catch (e) {}
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT ${names.join(', ')} FROM t`);
+});
+app.get('/w2-logs-throw', (req, res) => {
+  try {
+    const a = req.query.a;
+    if (!SAFE.includes(a)) { console.warn('do not throw'); return; }
+    // ok: wdr-js-sql-injection
+    db.query('SELECT ' + a);
+  } catch (e) {}
+});
+app.get('/w2-leaves', async (req, res) => {
+  const raw = req.query.url;
+  const target = new URL(raw);
+  if (target.protocol !== 'https:' || !HOSTS.includes(target.hostname)) return res.sendStatus(400);
+  // ok: wdr-js-ssrf
+  await fetch(target);
+  // ok: wdr-js-ssrf
+  await fetch(raw);
+  const next = req.query.next;
+  if (!next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return res.sendStatus(400);
+  // ok: wdr-js-open-redirect
+  res.redirect(next);
+  const page = req.query.page;
+  if (!page || !isSafeUrl(page)) return res.sendStatus(400);
+  // ok: wdr-js-open-redirect
+  res.redirect(page);
+});
