@@ -50,6 +50,8 @@ var (
 	// ErrIntegrity means that an installed file is not the pinned one.
 	ErrIntegrity = errors.New("integrity check failed")
 	ErrNoBuild   = errors.New("no build for this platform")
+	// ErrUnpinned means that only an unchecked copy on PATH is there.
+	ErrUnpinned = errors.New("no pinned install")
 )
 
 var validSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -482,19 +484,52 @@ func removeDLLs(dir string) error {
 	return nil
 }
 
-// Find returns the pinned binary, falling back to PATH.
+// Find returns the pinned binary, checked against its SHA-256, or else the one
+// on PATH. PATH is used only for a scanner that was never installed here: a
+// damaged or changed install is an error. With WARDORI_STRICT_TOOLS=1 the
+// scanners in the manifest never come from PATH.
 func Find(name string) (path string, pinned bool, err error) {
-	for _, t := range All() {
-		if t.Name == name {
-			if st, e := os.Stat(t.path()); e == nil && st.Mode().IsRegular() {
-				return t.path(), true, nil
+	return find(All(), name)
+}
+
+func find(ts []Tool, name string) (string, bool, error) {
+	var strict bool
+	for _, t := range ts {
+		if t.Name != name {
+			continue
+		}
+		// The version directory is what an install leaves behind, so a binary
+		// that is missing from it was removed.
+		switch _, err := os.Lstat(filepath.Dir(t.path())); {
+		case err == nil:
+			if err := Verify(t); err != nil {
+				if errors.Is(err, ErrNotInstalled) {
+					err = fmt.Errorf("%s: %w: %s is missing", name, ErrIntegrity, t.path())
+				}
+				fix := "wardori tools install"
+				if t.Optional {
+					fix += " --all"
+				}
+				return "", false, fmt.Errorf("%w (run `%s`)", err, fix)
 			}
+			return t.path(), true, nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return "", false, fmt.Errorf("%s: %w", name, err)
+		}
+		switch v := os.Getenv("WARDORI_STRICT_TOOLS"); v {
+		case "", "0", "false":
+		default:
+			strict = true
 		}
 	}
-	if p, e := exec.LookPath(name); e == nil {
-		return p, false, nil
+	p, err := exec.LookPath(name)
+	switch {
+	case err != nil:
+		return "", false, fmt.Errorf("%s: %w (run `wardori tools install`)", name, ErrNotInstalled)
+	case strict:
+		return "", false, fmt.Errorf("%s: %w: WARDORI_STRICT_TOOLS is set, so %s is not used (run `wardori tools install`)", name, ErrUnpinned, p)
 	}
-	return "", false, fmt.Errorf("%s: %w (run `wardori tools install`)", name, ErrNotInstalled)
+	return p, false, nil
 }
 
 // Install downloads one tool and verifies its checksum before it is made executable.

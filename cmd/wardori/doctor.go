@@ -110,6 +110,45 @@ func matcherCovers(matcher, tool string) bool {
 	return matcher == "" || matcher == "*" || slices.Contains(strings.Split(matcher, "|"), tool)
 }
 
+// preToolUseBinary is the binary that a hook command of ours runs.
+func preToolUseBinary(cmd string) (string, bool) {
+	m := preToolUseLine.FindStringSubmatch(cmd)
+	if m == nil {
+		return "", false
+	}
+	bin := strings.ReplaceAll(m[1], `'\''`, "'")
+	if runtime.GOOS == "windows" {
+		bin = fromGitBashPath(bin)
+	}
+	return bin, true
+}
+
+func runnable(st os.FileInfo) bool {
+	return st.Mode().IsRegular() && (runtime.GOOS == "windows" || st.Mode().Perm()&0o111 != 0)
+}
+
+const movedBinary = "PreToolUse hook in %s: %s is missing or not executable (moved or removed, for example by an upgrade), " +
+	"so Claude Code blocks every shell command; run the fix in your own terminal"
+
+// checkStaleHook is for the settings files that hook install does not write here.
+func (d *doctor) checkStaleHook(s *claudeSettings, fix string) {
+	hooks, err := s.hooks()
+	if err != nil {
+		d.warn("check the file", "Claude Code settings: %v", err)
+		return
+	}
+	for _, h := range commandHooks(hooks["PreToolUse"], isPreToolUseCommand) {
+		cmd, _ := h.hook["command"].(string)
+		bin, ok := preToolUseBinary(cmd)
+		if !ok {
+			continue
+		}
+		if st, err := os.Stat(bin); err != nil || !runnable(st) {
+			d.fail(fix, movedBinary, s.path, bin)
+		}
+	}
+}
+
 func (d *doctor) checkClaude(dir, exe string) {
 	install := "wardori hook install --claude-code " + shellSingleQuote(dir)
 	const repair = "repair the JSON, then run wardori hook install --claude-code"
@@ -131,8 +170,13 @@ func (d *doctor) checkClaude(dir, exe string) {
 			}
 			continue
 		}
-		if i == 0 {
+		switch {
+		case i == 0:
 			project = s
+		case i == 1:
+			d.checkStaleHook(s, "remove the Wardori entry from "+shellSingleQuote(s.path))
+		default:
+			d.checkStaleHook(s, "wardori hook install --claude-code "+shellSingleQuote(f.dir))
 		}
 		if off, _ := s.root["disableAllHooks"].(bool); off {
 			disabledIn = append(disabledIn, s.path)
@@ -168,23 +212,18 @@ func (d *doctor) checkClaude(dir, exe string) {
 			d.fail(install, `PreToolUse hook: not fail-closed; it needs "type": "command", "onFailure": "block" and no async`)
 		}
 		cmd, _ := h.hook["command"].(string)
-		m := preToolUseLine.FindStringSubmatch(cmd)
-		if m == nil {
+		bin, ok := preToolUseBinary(cmd)
+		if !ok {
 			d.fail(install, "PreToolUse hook: the command was changed and may not block: %s", cmd)
 			continue
-		}
-		bin := strings.ReplaceAll(m[1], `'\''`, "'")
-		// Git Bash writes C:\ as /c/.
-		if runtime.GOOS == "windows" && len(bin) > 2 && bin[0] == '/' && bin[2] == '/' {
-			bin = bin[1:2] + ":" + bin[2:]
 		}
 		if !filepath.IsAbs(bin) {
 			d.fail(install, "PreToolUse hook: %q is not an absolute path", bin)
 			continue
 		}
 		st, err := os.Stat(bin)
-		if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm()&0o111 == 0 {
-			d.fail(install, "PreToolUse hook: %s is missing or not executable, so every shell command is blocked", bin)
+		if err != nil || !runnable(st) {
+			d.fail(install, movedBinary, project.path, bin)
 			continue
 		}
 		if self, err := os.Stat(exe); err == nil && !os.SameFile(self, st) {

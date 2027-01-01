@@ -11,7 +11,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 - `wardori hook uninstall --claude-code`
 - `wardori doctor` checks the binary, the SHA-256 of the installed scanners and the hooks, and says how to repair them
 
+### Security
+- A scanner installed by `wardori tools install` is checked against its pinned SHA-256 before each use. A changed
+  or removed one fails the scan and is not replaced by a copy on `PATH`. `WARDORI_STRICT_TOOLS=1` refuses copies
+  on `PATH` altogether. An install without its cached archive has to be installed again
+
 ### Changed
+- `wardori hook install` sets up Claude Code only where a `.claude` directory exists, unless you ask for it with
+  `--claude-code` or `--target claude`
+- The `PreToolUse` hook checks the repository that `git -C`, `cd` or `bash -c` point at
 - `.claude/settings.json` is copied to `settings.json.wardori-backup-<time>` before it is changed, and keeps its permissions
 - `wardori tools install` refuses a scanner without a pinned SHA-256 before it downloads anything
 

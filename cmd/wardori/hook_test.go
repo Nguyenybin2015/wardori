@@ -195,6 +195,9 @@ func TestHookInstallRejectsUnsafeBaseRef(t *testing.T) {
 	}
 
 	// Valid ref succeeds and is single-quoted in git pre-commit and claude settings.json.
+	if err := os.MkdirAll(filepath.Join(dir, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	c := rootCmd()
 	c.SetOut(&bytes.Buffer{})
 	c.SetErr(&bytes.Buffer{})

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -304,7 +305,8 @@ var (
 
 // publishesCode reports whether a shell command may commit or push. It does not
 // parse the shell: a command that only mentions both words is checked too,
-// which costs time but stops nothing that is clean.
+// which costs time but stops nothing that is clean. publishDirs then finds
+// where it would commit.
 func publishesCode(command string) bool {
 	s := unquote.Replace(command)
 	return gitWord.MatchString(s) && publishWord.MatchString(s)
@@ -371,17 +373,41 @@ func runPreToolUse(c *cobra.Command, f verifyFlags) error {
 	if err != nil {
 		return fmt.Errorf("blocked: %w", err)
 	}
-	// From the top, so that a commit from a subdirectory is checked whole.
-	top := git(ctx, dir, "rev-parse", "--show-toplevel")
-	if top == "" {
-		return fmt.Errorf("blocked: %s is not in a git repository, so nothing could be checked", dir)
+	dirs, err := publishDirs(*in.ToolInput.Command, dir, in.ToolName == "PowerShell")
+	if err != nil {
+		return fmt.Errorf("blocked: %w", err)
 	}
-	res, err := executeVerify(ctx, filepath.FromSlash(top), f)
+	var tops []string
+	for _, d := range dirs {
+		d, err = resolveDir(d)
+		if err != nil {
+			return fmt.Errorf("blocked: %w", err)
+		}
+		// From the top, so that a commit from a subdirectory is checked whole.
+		top := git(ctx, d, "rev-parse", "--show-toplevel")
+		if top == "" {
+			return fmt.Errorf("blocked: %s is not in a git repository, so nothing could be checked", d)
+		}
+		if !slices.Contains(tops, top) {
+			tops = append(tops, top)
+		}
+	}
+	for _, top := range tops {
+		if err := checkBeforePublish(ctx, c, filepath.FromSlash(top), f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkBeforePublish is nil only for a repository that passed the check.
+func checkBeforePublish(ctx context.Context, c *cobra.Command, top string, f verifyFlags) error {
+	res, err := executeVerify(ctx, top, f)
 	if err == nil {
 		err = ctx.Err()
 	}
 	if err != nil {
-		return fmt.Errorf("blocked: the check did not finish, which is not a pass: %w", err)
+		return fmt.Errorf("blocked: the check of %s did not finish, which is not a pass: %w", top, err)
 	}
 	if !res.Incomplete && len(res.Violations) == 0 {
 		return nil
@@ -391,9 +417,9 @@ func runPreToolUse(c *cobra.Command, f verifyFlags) error {
 		return fmt.Errorf("blocked: %w", err)
 	}
 	if res.Incomplete {
-		return fmt.Errorf("blocked: verification incomplete, which is not a pass: %s",
-			strings.Join(append(res.FailedScanners, res.CoverageGaps...), "; "))
+		return fmt.Errorf("blocked: verification of %s incomplete, which is not a pass: %s",
+			top, strings.Join(append(res.FailedScanners, res.CoverageGaps...), "; "))
 	}
-	return fmt.Errorf("blocked: %d new finding(s) violate the policy. Fix what is real before you commit or push; "+
-		"if a finding is a false positive, tell the user", len(res.Violations))
+	return fmt.Errorf("blocked: %d new finding(s) in %s violate the policy. Fix what is real before you commit or push; "+
+		"if a finding is a false positive, tell the user", len(res.Violations), top)
 }

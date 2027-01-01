@@ -157,8 +157,10 @@ func hookInstallCmd() *cobra.Command {
 		Short: "Install Wardori verify hooks for git pre-commit, Claude Code, and Cursor",
 		Long: "Install non-destructive, fail-closed verification hooks for git pre-commit, " +
 			"Claude Code (.claude/settings.json), and Cursor (.cursor/rules/wardori-verify.mdc). " +
+			"Without --claude-code or --target claude, Claude Code is set up only if a .claude directory exists " +
+			"in the project or your home. " +
 			"Claude Code gets a Stop hook and a PreToolUse hook, which checks before git commit and push " +
-			"and holds the absolute path of this binary. " +
+			"and holds the absolute path of this binary: install again after it moves, for example after an upgrade. " +
 			"Existing user hooks and settings are preserved. Use --dry-run to preview changes.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
@@ -184,9 +186,20 @@ func hookInstallCmd() *cobra.Command {
 			if fast {
 				extra = []string{"--fast"}
 			}
+			// "all" does not set up Claude Code where it is not used: its hook
+			// blocks shell commands when it cannot run.
+			skipClaude := slices.Contains(selected, "claude") && !namesClaude(targets) && !claudeCodeInUse(abs)
+			if skipClaude {
+				selected = slices.DeleteFunc(selected, func(t string) bool { return t == "claude" })
+			}
 			results, err := installHooks(c.Context(), abs, selected, base, dryRun, extra...)
 			if err != nil {
 				return err
+			}
+			if skipClaude {
+				results = append(results, hookInstallResult{Target: "claude", Action: "skipped",
+					Path: filepath.Join(abs, ".claude", "settings.json"),
+					Note: "no .claude directory here or in your home; use --claude-code to install"})
 			}
 			printHookResults(c.OutOrStdout(), results, dryRun)
 			return nil
@@ -208,6 +221,9 @@ func printHookResults(out io.Writer, results []hookInstallResult, dryRun bool) {
 	}
 	for _, r := range results {
 		fmt.Fprintf(out, "%s%-10s %-10s %s\n", prefix, r.Target, r.Action, r.Path)
+		if r.Note != "" {
+			fmt.Fprintf(out, "%-10s %-10s %s\n", r.Target, "note", r.Note)
+		}
 		if r.Backup != "" {
 			fmt.Fprintf(out, "%-10s %-10s %s\n", r.Target, "backup", r.Backup)
 		}
@@ -223,6 +239,26 @@ type hookInstallResult struct {
 	Action  string // created, updated, unchanged, skipped, removed
 	Preview string
 	Backup  string
+	Note    string
+}
+
+func namesClaude(targets []string) bool {
+	return slices.ContainsFunc(targets, func(t string) bool {
+		t = strings.ToLower(strings.TrimSpace(t))
+		return t == "claude" || t == "claude-code"
+	})
+}
+
+// claudeCodeInUse reports whether the project or the user has Claude Code files.
+func claudeCodeInUse(dir string) bool {
+	dirs := []string{dir}
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, home)
+	}
+	return slices.ContainsFunc(dirs, func(d string) bool {
+		st, err := os.Stat(filepath.Join(d, ".claude"))
+		return err == nil && st.IsDir()
+	})
 }
 
 func parseHookTargets(raw []string) ([]string, error) {
@@ -485,8 +521,11 @@ func installClaudeSettings(dir, verifyCmdStr, preCmd string, dryRun bool) (hookI
 		old["command"] = verifyCmdStr // written by an earlier version
 		changed = true
 	}
-	if preCmd != "" && addPreToolUse(hooksMap, preCmd) {
-		changed = true
+	if preCmd != "" {
+		stale := staleBinary(hooksMap, preCmd)
+		if addPreToolUse(hooksMap, preCmd) {
+			changed, res.Note = true, stale
+		}
 	}
 	if !changed {
 		return res, nil
@@ -507,6 +546,19 @@ func installClaudeSettings(dir, verifyCmdStr, preCmd string, dryRun bool) (hookI
 		}
 	}
 	return res, nil
+}
+
+// staleBinary says which other binary the installed PreToolUse hook runs, if
+// the command that replaces it runs a different one.
+func staleBinary(hooks map[string]any, command string) string {
+	want, _ := preToolUseBinary(command)
+	for _, h := range commandHooks(hooks["PreToolUse"], isPreToolUseCommand) {
+		cmd, _ := h.hook["command"].(string)
+		if old, ok := preToolUseBinary(cmd); ok && old != want {
+			return fmt.Sprintf("refreshed the binary path of the PreToolUse hook: %s -> %s", old, want)
+		}
+	}
+	return ""
 }
 
 // wardoriClaudeHook returns the hook that runs wardori verify, or nil.
