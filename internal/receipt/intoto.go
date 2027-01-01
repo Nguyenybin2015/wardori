@@ -25,8 +25,6 @@ const (
 	maxCoveragePaths = 100
 )
 
-var now = time.Now
-
 // ResourceDescriptor identifies an artifact or input by name and digest map,
 // matching the in-toto Statement v1 specification.
 type ResourceDescriptor struct {
@@ -94,7 +92,10 @@ type Mismatch struct {
 
 // Build constructs an in-toto Statement v1 coverage receipt.
 // Any empty or malformed pinned digest is rejected (fail-closed).
-func Build(in Inputs, r *model.Report, d Decision, cov scanner.Coverage) (Statement, error) {
+// When r lacks FinishedAt and StartedAt, an optional caller-supplied timestamp
+// in now is used instead of calling time.Now(), keeping canonical output
+// deterministic.
+func Build(in Inputs, r *model.Report, d Decision, cov scanner.Coverage, now ...time.Time) (Statement, error) {
 	commit := strings.ToLower(strings.TrimSpace(in.Commit))
 	if !gitCommitRe.MatchString(commit) {
 		return Statement{}, fmt.Errorf("%w: commit digest missing or invalid", ErrNoCommit)
@@ -139,7 +140,7 @@ func Build(in Inputs, r *model.Report, d Decision, cov scanner.Coverage) (Statem
 
 	repoName := "repository"
 	toolVersion := ""
-	ts := now().UTC().Format(time.RFC3339)
+	ts := ""
 	if r != nil {
 		if p := sanitize(r.Project); p != "" {
 			repoName = p
@@ -153,6 +154,9 @@ func Build(in Inputs, r *model.Report, d Decision, cov scanner.Coverage) (Statem
 		case !r.StartedAt.IsZero():
 			ts = r.StartedAt.UTC().Format(time.RFC3339)
 		}
+	}
+	if ts == "" && len(now) > 0 && !now[0].IsZero() {
+		ts = now[0].UTC().Format(time.RFC3339)
 	}
 
 	scanners := []ScannerEntry{}

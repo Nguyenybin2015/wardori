@@ -88,10 +88,14 @@ func Decide(r *model.Report, cov scanner.Coverage, violations int, o DecideOptio
 		})
 	}
 
+	hasNoCommit := false
 	for _, er := range o.ExtraReasons {
 		code := er.Code
 		if code == "" {
 			code = ReasonDigestFailed
+		}
+		if code == ReasonNoCommit {
+			hasNoCommit = true
 		}
 		add(code, er.Detail)
 	}
@@ -100,10 +104,14 @@ func Decide(r *model.Report, cov scanner.Coverage, violations int, o DecideOptio
 		add(ReasonPolicyInvalid, "policy file is invalid or unreadable")
 	}
 
+	requireCommit := o.RequireCommit || (r != nil && r.TargetType == scanner.TargetDirectory)
 	if r == nil {
+		if requireCommit && !hasNoCommit {
+			add(ReasonNoCommit, "git commit could not be resolved")
+		}
 		add(ReasonNoneRan, "no scan report produced")
 	} else {
-		if o.RequireCommit && strings.TrimSpace(r.Commit) == "" {
+		if requireCommit && !hasNoCommit && !gitCommitRe.MatchString(strings.ToLower(strings.TrimSpace(r.Commit))) {
 			add(ReasonNoCommit, "git commit could not be resolved")
 		}
 

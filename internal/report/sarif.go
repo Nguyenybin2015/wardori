@@ -73,6 +73,16 @@ type (
 	}
 )
 
+// MarshalJSON ensures suppressions is always emitted as a JSON array ([]),
+// never null or omitted, per SARIF 2.1.0.
+func (r sarifResult) MarshalJSON() ([]byte, error) {
+	type alias sarifResult
+	if r.Suppressions == nil {
+		r.Suppressions = []sarifSuppression{}
+	}
+	return json.Marshal(alias(r))
+}
+
 func writeSARIF(w io.Writer, r *model.Report) error {
 	s := summarize(r)
 	index := map[string]int{}

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -314,4 +315,42 @@ func TestSARIF_VersionControlProvenance_AndFingerprints(t *testing.T) {
 			t.Errorf("expected NO_VCS notification when Commit is set but SourceRepo is empty, got %+v", notifs)
 		}
 	})
+}
+
+func TestSARIF_SuppressionsAlwaysEmptyArrayNotNull(t *testing.T) {
+	// Zero-value sarifResult with nil Suppressions must still marshal "suppressions": [].
+	raw, err := json.Marshal(sarifResult{
+		RuleID:  "rule-1",
+		Level:   "warning",
+		Message: sarifMessage{Text: "msg"},
+	})
+	if err != nil {
+		t.Fatalf("marshal sarifResult: %v", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("unmarshal sarifResult: %v", err)
+	}
+	sup, ok := m["suppressions"].([]any)
+	if !ok || sup == nil {
+		t.Errorf("sarifResult.suppressions = %#v (raw=%s), want empty JSON array []", m["suppressions"], raw)
+	}
+
+	// Every result emitted by writeSARIF must have suppressions as a non-null JSON array.
+	out := render(t, "sarif", sample(), Options{})
+	if bytes.Contains([]byte(out), []byte(`"suppressions": null`)) {
+		t.Errorf("SARIF output contains null suppressions:\n%s", out)
+	}
+	doc := validateSARIFOffline(t, out)
+	results := doc["runs"].([]any)[0].(map[string]any)["results"].([]any)
+	if len(results) == 0 {
+		t.Fatal("expected non-empty results")
+	}
+	for i, rAny := range results {
+		res := rAny.(map[string]any)
+		arr, ok := res["suppressions"].([]any)
+		if !ok || arr == nil {
+			t.Errorf("results[%d].suppressions = %#v, want non-null array", i, res["suppressions"])
+		}
+	}
 }

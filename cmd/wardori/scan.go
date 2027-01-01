@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -175,6 +176,7 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 	if !slices.Contains(formats, f.format) {
 		return fmt.Errorf("unknown format %q (use %s)", f.format, strings.Join(formats, ", "))
 	}
+	failClosed := f.receiptPath != "" || os.Getenv("WARDORI_FAIL_CLOSED") == "1"
 	policyDir := f.config
 	if policyDir == "" && targetType == "directory" {
 		policyDir = target
@@ -182,6 +184,9 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 	if f.policyRef != "" {
 		dir, cleanup, err := policyAt(ctx, target, f.policyRef)
 		if err != nil {
+			if f.receiptPath != "" && targetType == "directory" {
+				return writePolicyInvalidReceipt(ctx, c, f, target, targetType, policyDir, outputs, err)
+			}
 			return err
 		}
 		defer cleanup()
@@ -189,6 +194,12 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 	}
 	cfg, err := scanConfig(target, targetType, policyDir)
 	if err != nil {
+		if f.receiptPath != "" && targetType == "directory" {
+			return writePolicyInvalidReceipt(ctx, c, f, target, targetType, policyDir, outputs, err)
+		}
+		if failClosed {
+			return fmt.Errorf("%w: %s: %v", errIncomplete, receipt.ReasonPolicyInvalid, err)
+		}
 		return err
 	}
 	cfg.Untrusted = f.untrusted
@@ -265,7 +276,6 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 	}
 
 	violations := cfg.Policy.Violations(candidates)
-	failClosed := f.receiptPath != "" || os.Getenv("WARDORI_FAIL_CLOSED") == "1"
 
 	var (
 		decision  receipt.Decision
@@ -300,7 +310,7 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 				PolicyRef:   f.policyRef,
 				IgnorePaths: ignore,
 			})
-			if inputErr != nil && f.receiptPath != "" {
+			if inputErr != nil {
 				code := receipt.ReasonDigestFailed
 				if errors.Is(inputErr, receipt.ErrNoCommit) {
 					code = receipt.ReasonNoCommit
@@ -316,14 +326,14 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 		decideOpts := receipt.DecideOptions{
 			Requested:     requestedKinds(cfg.Kinds, targetType),
 			Partial:       f.partial,
-			RequireCommit: f.receiptPath != "",
+			RequireCommit: targetType == "directory",
 			ExtraReasons:  extraReasons,
 		}
 		decision = receipt.Decide(r, cov, len(violations), decideOpts)
 
 		var predDigest string
 		if targetType == "directory" && inputErr == nil {
-			stmt, buildErr := receipt.Build(inputs, r, decision, cov)
+			stmt, buildErr := receipt.Build(inputs, r, decision, cov, time.Now().UTC())
 			if buildErr != nil {
 				digestErr = buildErr
 				decideOpts.ExtraReasons = append(decideOpts.ExtraReasons, receipt.Reason{
@@ -396,14 +406,14 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 		switch decision.Verdict {
 		case receipt.FailFindings:
 			fmt.Fprintf(c.ErrOrStderr(), "%d finding(s) violate the policy\n", len(violations))
-			if !f.noFail {
-				return errViolations
+			if f.noFail {
+				fmt.Fprintln(c.ErrOrStderr(), "warning: --no-fail is ignored when fail-closed mode or --receipt is enabled")
 			}
-			if !decision.Complete {
-				return fmt.Errorf("%w: %s", errIncomplete, formatReceiptReasons(decision.Reasons))
-			}
-			return nil
+			return errViolations
 		case receipt.UnknownIncomplete:
+			if f.noFail {
+				fmt.Fprintln(c.ErrOrStderr(), "warning: --no-fail is ignored when fail-closed mode or --receipt is enabled")
+			}
 			return fmt.Errorf("%w: %s", errIncomplete, formatReceiptReasons(decision.Reasons))
 		case receipt.Pass:
 			return nil
@@ -550,4 +560,61 @@ func describe(ctx context.Context, cfg *engine.Config, f scanFlags) {
 	if cfg.Project == "" {
 		cfg.Project = filepath.Base(cfg.Target)
 	}
+}
+
+// writePolicyInvalidReceipt emits an UNKNOWN_INCOMPLETE coverage receipt with
+// POLICY_INVALID when --receipt is set and .wardori.yml fails to load, then
+// returns errIncomplete (exit 2).
+func writePolicyInvalidReceipt(ctx context.Context, c *cobra.Command, f scanFlags, target, targetType, policyDir string, outputs []outputFile, policyErr error) error {
+	if f.receiptPath != "-" {
+		if err := checkWritable(f.receiptPath); err != nil {
+			return fmt.Errorf("%w: %v", errIncomplete, err)
+		}
+	}
+	cfg := engine.Config{
+		Options:     scanner.Options{Target: target, TargetType: targetType},
+		ToolVersion: versionString(),
+	}
+	describe(ctx, &cfg, f)
+	r := &model.Report{
+		SchemaVersion: 1,
+		ToolVersion:   cfg.ToolVersion,
+		Project:       cfg.Project,
+		Target:        target,
+		TargetType:    targetType,
+		Branch:        cfg.Branch,
+		Commit:        cfg.Commit,
+		SourceRepo:    cfg.SourceRepo,
+		Scanners:      []model.ScannerRun{},
+		Packages:      []model.Package{},
+		Findings:      []model.Finding{},
+	}
+
+	ignore := receiptIgnorePaths(target, f.receiptPath)
+	for _, o := range outputs {
+		ignore = append(ignore, receiptIgnorePaths(target, o.path)...)
+	}
+	inputs, inputErr := receipt.Compute(ctx, target, r, receipt.ComputeOptions{
+		PolicyDir:   policyDir,
+		PolicyRef:   f.policyRef,
+		IgnorePaths: ignore,
+	})
+	decision := receipt.Decide(r, scanner.Coverage{}, 0, receipt.DecideOptions{
+		PolicyInvalid: true,
+		RequireCommit: true,
+	})
+	if inputErr == nil {
+		if stmt, buildErr := receipt.Build(inputs, r, decision, scanner.Coverage{}, time.Now().UTC()); buildErr == nil {
+			if stmtBytes, marshalErr := stmt.MarshalCanonical(); marshalErr == nil {
+				if f.receiptPath == "-" {
+					if _, err := c.OutOrStdout().Write(stmtBytes); err != nil {
+						return err
+					}
+				} else if err := writeReceiptFile(f.receiptPath, stmtBytes); err != nil {
+					return fmt.Errorf("write receipt: %w", err)
+				}
+			}
+		}
+	}
+	return fmt.Errorf("%w: %s: %v", errIncomplete, receipt.ReasonPolicyInvalid, policyErr)
 }

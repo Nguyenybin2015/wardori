@@ -557,3 +557,65 @@ func TestDiffHash_ChangesWithWorktree(t *testing.T) {
 		t.Errorf("DiffHash unchanged after modifying tracked file: %s", in3.DiffHash)
 	}
 }
+
+func TestDecide_DirectoryWithoutCommit_UnknownIncomplete(t *testing.T) {
+	r := cleanReport()
+	r.Commit = ""
+	cov := scanner.Coverage{Walked: true, Files: 5}
+
+	d := receipt.Decide(r, cov, 0, receipt.DecideOptions{Requested: allKinds()})
+	if d.Verdict != receipt.UnknownIncomplete || d.Verdict.ExitCode() != 2 || d.Complete {
+		t.Fatalf("directory report without commit yielded %+v, want UNKNOWN_INCOMPLETE (2)", d)
+	}
+	hasNoCommit := false
+	for _, rs := range d.Reasons {
+		if rs.Code == receipt.ReasonNoCommit {
+			hasNoCommit = true
+		}
+	}
+	if !hasNoCommit {
+		t.Errorf("expected %s reason, got %+v", receipt.ReasonNoCommit, d.Reasons)
+	}
+}
+
+func TestBuild_DeterministicTimestampWhenReportMissingTimes(t *testing.T) {
+	r := cleanReport()
+	r.StartedAt = time.Time{}
+	r.FinishedAt = time.Time{}
+	cov := scanner.Coverage{Walked: true, Files: 5}
+	in := sampleInputs()
+	d := receipt.Decide(r, cov, 0, receipt.DecideOptions{Requested: allKinds()})
+
+	fixed := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+	s1, err := receipt.Build(in, r, d, cov, fixed)
+	if err != nil {
+		t.Fatalf("Build with explicit now: %v", err)
+	}
+	if s1.Predicate.Timestamp != "2026-02-03T04:05:06Z" {
+		t.Errorf("Timestamp = %q, want %q", s1.Predicate.Timestamp, "2026-02-03T04:05:06Z")
+	}
+	s2, err := receipt.Build(in, r, d, cov, fixed)
+	if err != nil {
+		t.Fatalf("second Build with explicit now: %v", err)
+	}
+	b1, err := s1.MarshalCanonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2, err := s2.MarshalCanonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b1, b2) {
+		t.Errorf("canonical JSON differs with same explicit now:\n1: %s\n2: %s", b1, b2)
+	}
+
+	// Without explicit now and without report timestamps, Build must not call time.Now().
+	sZero, err := receipt.Build(in, r, d, cov)
+	if err != nil {
+		t.Fatalf("Build without now: %v", err)
+	}
+	if sZero.Predicate.Timestamp != "" {
+		t.Errorf("Timestamp without report times or explicit now = %q, want empty string (no wall clock)", sZero.Predicate.Timestamp)
+	}
+}

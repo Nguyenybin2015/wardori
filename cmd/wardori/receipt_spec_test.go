@@ -311,4 +311,180 @@ func TestScan_ReceiptPolicyRefAndNonGitFailClosed(t *testing.T) {
 			t.Errorf("receipt file should not exist when commit digest could not be computed")
 		}
 	})
+
+	t.Run("WARDORI_FAIL_CLOSED=1 without --receipt fails closed with NO_COMMIT on non-git dir", func(t *testing.T) {
+		t.Setenv("WARDORI_FAIL_CLOSED", "1")
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "main.go"), "package main\n")
+		setupReceiptFakeScanners(t, "", "")
+
+		jsonPath := filepath.Join(t.TempDir(), "report.json")
+		c := rootCmd()
+		c.SetOut(&bytes.Buffer{})
+		c.SetErr(&bytes.Buffer{})
+		c.SetArgs([]string{"scan", dir, "--only", "sca", "--offline", "-o", "json=" + jsonPath})
+		err := c.ExecuteContext(t.Context())
+		if !errors.Is(err, errIncomplete) {
+			t.Fatalf("WARDORI_FAIL_CLOSED=1 on non-git dir: got err=%v, want errIncomplete (exit 2)", err)
+		}
+		if !strings.Contains(err.Error(), receipt.ReasonNoCommit) {
+			t.Errorf("expected NO_COMMIT in error, got %v", err)
+		}
+		raw, rerr := os.ReadFile(jsonPath)
+		if rerr != nil {
+			t.Fatalf("read json report: %v", rerr)
+		}
+		if !strings.Contains(string(raw), `"UNKNOWN_INCOMPLETE"`) || !strings.Contains(string(raw), `"NO_COMMIT"`) {
+			t.Errorf("expected UNKNOWN_INCOMPLETE and NO_COMMIT in report:\n%s", raw)
+		}
+	})
+}
+
+func TestScan_FailClosed_NoFailCannotOverrideExitCode(t *testing.T) {
+	trivyVuln := `{"Results":[{"Target":"go.sum","Class":"lang-pkgs","Type":"gomod","Packages":[{"ID":"foo@1.0.0","Name":"foo","Version":"1.0.0","Relationship":"direct","Identifier":{"PURL":"pkg:golang/foo@1.0.0","UID":"u1"}}],"Vulnerabilities":[{"VulnerabilityID":"CVE-2026-9999","PkgName":"foo","InstalledVersion":"1.0.0","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:golang/foo@1.0.0","UID":"u1"}}]}]}`
+
+	t.Run("--receipt with --no-fail still exits 1 on FAIL_FINDINGS", func(t *testing.T) {
+		dir := initTestGitRepo(t)
+		writeFile(t, filepath.Join(dir, "go.sum"), "example.com/a v1.0.0 h1:aaa=\n")
+		runGit(t, dir, "add", ".")
+		runGit(t, dir, "commit", "-q", "-m", "add go.sum")
+
+		setupReceiptFakeScanners(t, trivyVuln, "")
+		receiptPath := filepath.Join(t.TempDir(), "nofail.intoto.json")
+		c := rootCmd()
+		c.SetOut(&bytes.Buffer{})
+		c.SetErr(&bytes.Buffer{})
+		c.SetArgs([]string{"scan", dir, "--only", "sca", "--offline", "--no-fail", "--receipt", receiptPath})
+		err := c.ExecuteContext(t.Context())
+		if !errors.Is(err, errViolations) {
+			t.Fatalf("--receipt --no-fail on FAIL_FINDINGS: got err=%v, want errViolations (exit 1)", err)
+		}
+	})
+
+	t.Run("WARDORI_FAIL_CLOSED=1 with --no-fail still exits 1 on FAIL_FINDINGS", func(t *testing.T) {
+		t.Setenv("WARDORI_FAIL_CLOSED", "1")
+		dir := initTestGitRepo(t)
+		writeFile(t, filepath.Join(dir, "go.sum"), "example.com/a v1.0.0 h1:aaa=\n")
+		runGit(t, dir, "add", ".")
+		runGit(t, dir, "commit", "-q", "-m", "add go.sum")
+
+		setupReceiptFakeScanners(t, trivyVuln, "")
+		c := rootCmd()
+		c.SetOut(&bytes.Buffer{})
+		c.SetErr(&bytes.Buffer{})
+		c.SetArgs([]string{"scan", dir, "--only", "sca", "--offline", "--no-fail"})
+		err := c.ExecuteContext(t.Context())
+		if !errors.Is(err, errViolations) {
+			t.Fatalf("WARDORI_FAIL_CLOSED=1 --no-fail on FAIL_FINDINGS: got err=%v, want errViolations (exit 1)", err)
+		}
+	})
+}
+
+func TestScan_InvalidPolicyYAML_WritesReceiptAndExits2(t *testing.T) {
+	dir := initTestGitRepo(t)
+	writeFile(t, filepath.Join(dir, "go.sum"), "example.com/a v1.0.0 h1:aaa=\n")
+	writeFile(t, filepath.Join(dir, ".wardori.yml"), "version: 1\nfail_on: [broken\n")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-q", "-m", "add broken policy")
+
+	setupReceiptFakeScanners(t, "", "")
+	receiptPath := filepath.Join(t.TempDir(), "policy-invalid.intoto.json")
+	c := rootCmd()
+	c.SetOut(&bytes.Buffer{})
+	c.SetErr(&bytes.Buffer{})
+	c.SetArgs([]string{"scan", dir, "--only", "sca", "--offline", "--receipt", receiptPath})
+	err := c.ExecuteContext(t.Context())
+	if !errors.Is(err, errIncomplete) {
+		t.Fatalf("invalid .wardori.yml with --receipt: got err=%v, want errIncomplete (exit 2)", err)
+	}
+
+	raw, rerr := os.ReadFile(receiptPath)
+	if rerr != nil {
+		t.Fatalf("receipt was not written on invalid policy YAML: %v", rerr)
+	}
+	stmt, perr := receipt.ParseStatement(raw)
+	if perr != nil {
+		t.Fatalf("ParseStatement: %v", perr)
+	}
+	if stmt.Predicate.Verdict != receipt.UnknownIncomplete || stmt.Predicate.ExitCode != 2 || stmt.Predicate.Complete {
+		t.Errorf("unexpected predicate on invalid policy: %+v", stmt.Predicate)
+	}
+	hasPolicyInvalid := false
+	for _, rs := range stmt.Predicate.Reasons {
+		if rs.Code == receipt.ReasonPolicyInvalid {
+			hasPolicyInvalid = true
+		}
+	}
+	if !hasPolicyInvalid {
+		t.Errorf("expected %s reason in receipt, got %+v", receipt.ReasonPolicyInvalid, stmt.Predicate.Reasons)
+	}
+
+	// Receipt verify must pass against the directory.
+	v := rootCmd()
+	v.SetOut(&bytes.Buffer{})
+	v.SetErr(&bytes.Buffer{})
+	v.SetArgs([]string{"receipt", "verify", receiptPath, "--dir", dir})
+	if verr := v.ExecuteContext(t.Context()); verr != nil {
+		t.Fatalf("receipt verify failed on POLICY_INVALID receipt: %v", verr)
+	}
+}
+
+func TestScan_GoModAndPomUnlockedFailClosed(t *testing.T) {
+	t.Run("go.mod with require and missing go.sum returns UNLOCKED exit 2", func(t *testing.T) {
+		dir := initTestGitRepo(t)
+		writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/app\n\ngo 1.24\n\nrequire github.com/pkg/errors v0.9.1\n")
+		runGit(t, dir, "add", ".")
+		runGit(t, dir, "commit", "-q", "-m", "add go.mod without go.sum")
+
+		setupReceiptFakeScanners(t, "", "")
+		receiptPath := filepath.Join(t.TempDir(), "gomod-unlocked.intoto.json")
+		c := rootCmd()
+		c.SetOut(&bytes.Buffer{})
+		c.SetErr(&bytes.Buffer{})
+		c.SetArgs([]string{"scan", dir, "--only", "sca", "--offline", "--receipt", receiptPath})
+		err := c.ExecuteContext(t.Context())
+		if !errors.Is(err, errIncomplete) {
+			t.Fatalf("go.mod without go.sum: got err=%v, want errIncomplete (exit 2)", err)
+		}
+		raw, rerr := os.ReadFile(receiptPath)
+		if rerr != nil {
+			t.Fatalf("read receipt: %v", rerr)
+		}
+		stmt, perr := receipt.ParseStatement(raw)
+		if perr != nil {
+			t.Fatalf("ParseStatement: %v", perr)
+		}
+		if stmt.Predicate.Verdict != receipt.UnknownIncomplete || stmt.Predicate.Coverage.UnlockedCount != 1 {
+			t.Errorf("unexpected predicate: %+v", stmt.Predicate)
+		}
+	})
+
+	t.Run("pom.xml with dependency and no lockfile returns UNLOCKED exit 2", func(t *testing.T) {
+		dir := initTestGitRepo(t)
+		writeFile(t, filepath.Join(dir, "pom.xml"), "<project><dependencies><dependency><groupId>org.example</groupId><artifactId>lib</artifactId><version>1.0.0</version></dependency></dependencies></project>\n")
+		runGit(t, dir, "add", ".")
+		runGit(t, dir, "commit", "-q", "-m", "add pom.xml without lock")
+
+		setupReceiptFakeScanners(t, "", "")
+		receiptPath := filepath.Join(t.TempDir(), "pom-unlocked.intoto.json")
+		c := rootCmd()
+		c.SetOut(&bytes.Buffer{})
+		c.SetErr(&bytes.Buffer{})
+		c.SetArgs([]string{"scan", dir, "--only", "sca", "--offline", "--receipt", receiptPath})
+		err := c.ExecuteContext(t.Context())
+		if !errors.Is(err, errIncomplete) {
+			t.Fatalf("pom.xml without lockfile: got err=%v, want errIncomplete (exit 2)", err)
+		}
+		raw, rerr := os.ReadFile(receiptPath)
+		if rerr != nil {
+			t.Fatalf("read receipt: %v", rerr)
+		}
+		stmt, perr := receipt.ParseStatement(raw)
+		if perr != nil {
+			t.Fatalf("ParseStatement: %v", perr)
+		}
+		if stmt.Predicate.Verdict != receipt.UnknownIncomplete || stmt.Predicate.Coverage.UnlockedCount != 1 {
+			t.Errorf("unexpected predicate: %+v", stmt.Predicate)
+		}
+	})
 }

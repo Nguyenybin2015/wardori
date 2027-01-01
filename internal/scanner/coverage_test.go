@@ -108,3 +108,59 @@ func TestTargetInsideDependencies(t *testing.T) {
 		t.Error("scanners report nothing below node_modules")
 	}
 }
+
+func TestCover_GoModAndMavenLockfiles(t *testing.T) {
+	const pomWithDep = `<project>
+  <dependencies>
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-core</artifactId>
+      <version>2.14.0</version>
+    </dependency>
+  </dependencies>
+</project>
+`
+	const pomUnpinned = `<project>
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+  </dependencies>
+</project>
+`
+	dir := write(t, t.TempDir(), map[string]string{
+		"go-single-unlocked/go.mod":           "module example.com/a\n\ngo 1.24\n\nrequire github.com/pkg/errors v0.9.1\n",
+		"go-block-unlocked/go.mod":            "module example.com/b\n\ngo 1.24\n\nrequire (\n\tgithub.com/pkg/errors v0.9.1\n)\n",
+		"go-locked/go.mod":                    "module example.com/c\n\ngo 1.24\n\nrequire github.com/pkg/errors v0.9.1\n",
+		"go-locked/go.sum":                    "github.com/pkg/errors v0.9.1 h1:abc=\n",
+		"go-stdlib/go.mod":                    "module example.com/std\n\ngo 1.24\n\n// require github.com/fake/dep v1.0.0\nrequire (\n\t// empty\n)\n",
+		"go-ws/go.work":                       "go 1.24\n\nuse ./mod\n",
+		"go-ws/go.work.sum":                   "github.com/pkg/errors v0.9.1 h1:abc=\n",
+		"go-ws/mod/go.mod":                    "module example.com/ws\n\nrequire github.com/pkg/errors v0.9.1\n",
+		"maven-unlocked/pom.xml":              pomWithDep,
+		"maven-unpinned/pom.xml":              pomUnpinned,
+		"maven-locked/pom.xml":                pomWithDep,
+		"maven-locked/dependencies-lock.json": `{"dependencies":[]}`,
+		"maven-empty/pom.xml":                 "<project><version>2</version></project>\n",
+		"maven-commented/pom.xml":             "<project><!-- <dependency><groupId>a</groupId><artifactId>b</artifactId></dependency> --></project>\n",
+		"maven-multi/pom.xml":                 "<project><modules><module>sub</module></modules></project>\n",
+		"maven-multi/dependencies-lock.json":  `{"dependencies":[]}`,
+		"maven-multi/sub/pom.xml":             pomWithDep,
+	})
+
+	c, err := Cover(context.Background(), Options{Target: dir, TargetType: TargetDirectory})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(c.Unlocked)
+	want := []string{
+		"go-block-unlocked/go.mod",
+		"go-single-unlocked/go.mod",
+		"maven-unlocked/pom.xml",
+		"maven-unpinned/pom.xml",
+	}
+	if !slices.Equal(c.Unlocked, want) {
+		t.Errorf("unlocked\n got %v\nwant %v", c.Unlocked, want)
+	}
+}
