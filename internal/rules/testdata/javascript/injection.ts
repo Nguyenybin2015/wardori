@@ -598,3 +598,82 @@ app.get('/p16', (req, res) => {
   // ok: wdr-js-sql-injection
   db.query('SELECT ' + a);
 });
+
+const COLUMNS = ['id', 'name'];
+const OUT = path.resolve('/srv/out');
+// Guard shapes that passed or broke again: string/comment parens, `if(` without a space, a reassigned path, a loop value in a sink, a list the request fills, a try that also throws.
+app.get('/r01', (req, res) => {
+  const a = req.query.a;
+  if (!SAFE.includes(a)) { console.log('err) return'); log('x'); }
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/r04', (req, res) => {
+  const a = req.query.a;
+  if (!SAFE.includes(a)) { if(req.query.strict) return; log('x'); }
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/r08', (req, res) => {
+  let p = path.resolve(FILES, 'default.txt');
+  if (!req.query.a) return;
+  p = FILES + path.sep + req.query.a;
+  if (!p.startsWith(FILES + path.sep)) return;
+  // ruleid: wdr-js-path-traversal
+  fs.readFileSync(p);
+});
+app.get('/r09', (req, res) => {
+  let p = path.resolve(FILES, 'default.txt');
+  p = FILES + path.sep + req.query.a;
+  // ruleid: wdr-js-path-traversal
+  fs.readFileSync(p.startsWith(FILES + path.sep) ? p : '');
+});
+app.get('/r11', (req, res) => {
+  const cols = req.query.cols.split(',');
+  for (const c of cols) {
+    if (!COLUMNS.includes(c)) {
+      // ruleid: wdr-js-sql-injection
+      db.query(`SELECT ${c} FROM t`);
+      return;
+    }
+  }
+});
+app.get('/r13', (req, res) => {
+  const cols = req.query.cols.split(',');
+  for (const c of cols) {
+    // ruleid: wdr-js-sql-injection
+    if (!COLUMNS.includes(c) || db.query('SELECT ' + c)) return;
+  }
+});
+app.get('/r14', (req, res) => {
+  const allowed = Object.freeze([req.query.k]);
+  const a = req.query.a;
+  if (!allowed.includes(a)) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/r15', (req, res) => {
+  const ALLOWED = req.query.allowed;
+  const list = ALLOWED;
+  const a = req.query.a;
+  if (!list.includes(a)) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/r16_fp', (req, res) => {
+  const a = req.query.a;
+  if (!SAFE.includes(a)) { console.log('bad :)'); return; }
+  // ok: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/r17_fp', async (req, res) => {
+  try {
+    const a = req.query.a;
+    if (!SAFE.includes(a)) return res.status(400).end();
+    if (!req.user) throw new Error('unauth');
+    // ok: wdr-js-sql-injection
+    await db.query('SELECT ' + a);
+  } catch (e) {
+    res.status(500).end();
+  }
+});
