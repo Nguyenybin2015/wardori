@@ -8,6 +8,8 @@
 .env.*
 !.env.example
 /sbom.json
+/benchmark-out/
+/docs/demo/*.gif
 .idea/
 .vscode/
 .DS_Store
