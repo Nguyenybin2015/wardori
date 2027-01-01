@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+- `wardori admit` and the MCP tool `wardori_admit` check packages before they are installed: invented names,
+  lookalikes of popular packages, very new or unused ones, npm install scripts. A new `admit` section of
+  `.wardori.yml` allows or denies names
+
 ## 0.6.0 - 2026-12-31
 
 ### Security

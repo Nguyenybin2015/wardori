@@ -32,7 +32,7 @@ Self-hosted, Apache-2.0 application security. Wardori deduplicates open source s
 | Licences & SBOM | Trivy licence inventory + allow/deny policy; CycloneDX and SPDX SBOMs via Syft |
 | Explainable priority (0–1000) | Point-by-point score from CVSS, EPSS, CISA KEV, fix availability, and reachability (Go call graph; JS/TS and Python imports) |
 | Fail-closed CI | `exit 0` clean, `exit 1` policy violated, `exit 2` scanner crash or incomplete coverage (`--strict`), base-branch `--policy-ref`, `fail_on_reachable_only` |
-| AI Agent Loop | 7 local read-only stdio MCP tools (`wardori mcp`, including `wardori_verify`), token-efficient `--format agent`, `wardori verify`, and `wardori hook install` |
+| AI Agent Loop | 8 local read-only stdio MCP tools (`wardori mcp`, including `wardori_verify`), token-efficient `--format agent`, `wardori verify`, and `wardori hook install` |
 | Self-verifying Auto-Fix | Fail-closed upgrades for `npm`, `pnpm`, `yarn` (v1 & Berry), Go modules, `requirements.txt`, `pyproject.toml`, `poetry`, and `uv` — plus `--verify` / `verify_cmd` automatic rollback on test failure |
 | Minimal governance dashboard | Zero-DB `wardori serve --local` in memory, or Docker Compose + PostgreSQL with OIDC SSO, per-project/env RBAC, audit logs, and MTTR / 30-day trends |
 | Supply-chain hygiene | Signed multi-arch GHCR images (Cosign + SLSA provenance), SHA-256-pinned scanner downloads, and `wardori update` |
@@ -75,7 +75,7 @@ Other useful flags: `-o sarif=out.sarif`, `--baseline old.json` (fail only on ne
 
 ## AI coding agents
 
-Wardori ships a pure-stdlib local MCP server over stdio (`wardori mcp`) with **7 read-only tools** (`wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_tools_status`), a compact `--format agent` renderer, `wardori hook install` for automatic agent loops, and the bundled [`skills/wardori-security-scan/SKILL.md`](skills/wardori-security-scan/SKILL.md). Works with Claude Code, Cursor, Codex, and Gemini CLI with no account, API key, or scan quota. See [Use Wardori from an AI coding agent](docs/ai-agents.md).
+Wardori ships a pure-stdlib local MCP server over stdio (`wardori mcp`) with **8 read-only tools** (`wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_admit`, `wardori_tools_status`), a compact `--format agent` renderer, `wardori hook install` for automatic agent loops, and the bundled [`skills/wardori-security-scan/SKILL.md`](skills/wardori-security-scan/SKILL.md). Works with Claude Code, Cursor, Codex, and Gemini CLI with no account, API key, or scan quota. See [Use Wardori from an AI coding agent](docs/ai-agents.md).
 
 ## Benchmarks
 
@@ -91,7 +91,7 @@ Checked against each vendor's own pages on 2026-12-26; details, sources, and War
 | Hosting | Your machine or server (`--local` or Docker + Postgres) | Vendor cloud (Broker bridges private networks on Enterprise) | Self-hosted Community Edition; Pro cloud or on-premises |
 | Account / API key | None for CLI or local MCP | Required | Accounts in your instance |
 | Price | Free | Free with test limits; Team $25/developer/month (5–10 developers); Enterprise credits | Community free; Pro $100/month + $0.15 per finding |
-| AI agent & CI safety | 7 local stdio MCP tools (`wardori_verify`), `--format agent`, `wardori hook install`, fail-closed `exit 2`, `--verify` rollback | Hosted Snyk Studio MCP (account + plan quotas) | No local scanner MCP (Pro adds Sensei AI triage) |
+| AI agent & CI safety | 8 local stdio MCP tools (`wardori_verify`, `wardori_admit`), `--format agent`, `wardori hook install`, fail-closed `exit 2`, `--verify` rollback | Hosted Snyk Studio MCP (account + plan quotas) | No local scanner MCP (Pro adds Sensei AI triage) |
 | SSO & risk scoring | OIDC SSO, per-project RBAC, audit logs, and open EPSS/KEV/reachability 0–1000 score included | SSO/RBAC and SBOM on Enterprise; proprietary Priority Score | Community uses local accounts only; SSO, MFA, and EPSS/KEV prioritization are Pro-only |
 
 Also: [Wardori vs Aikido](docs/vs-aikido.md), a hosted code-to-cloud platform. Wardori has no IDE plugin, no DAST or cloud posture scanning, and no private vulnerability research feed; if you need those, the comparison pages say which tool to pick instead.

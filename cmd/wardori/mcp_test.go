@@ -147,7 +147,7 @@ func TestMCPAllSevenToolsEndToEnd(t *testing.T) {
 		t.Fatalf("expected 11 JSON-RPC responses (notification excluded), got %d", len(resps))
 	}
 
-	// 1. tools/list must expose all 7 tools.
+	// 1. tools/list must expose all 8 tools.
 	gotTools := map[string]bool{}
 	for _, tool := range resps[1].Result.Tools {
 		gotTools[tool.Name] = true
@@ -160,6 +160,7 @@ func TestMCPAllSevenToolsEndToEnd(t *testing.T) {
 		"wardori_diff",
 		"wardori_container_scan",
 		"wardori_verify",
+		"wardori_admit",
 	}
 	if len(gotTools) != len(wantTools) {
 		t.Errorf("tools/list count = %d, want %d (got %v)", len(gotTools), len(wantTools), gotTools)

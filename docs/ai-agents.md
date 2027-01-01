@@ -3,13 +3,13 @@
 AI coding agents scan frequently — after edits, before commits, and during PR review. Metered cloud scanners burn through quotas quickly and send uncommitted code to third-party servers. Wardori runs locally with no account, no API key, and no scan limit, giving Claude Code, Cursor, Codex, and Gemini CLI a closed **scan → fix → verify** loop.
 
 You can connect Wardori in three complementary ways:
-1. **Local MCP server (`wardori mcp`)** — 7 read-only tools over stdio.
+1. **Local MCP server (`wardori mcp`)** — 8 read-only tools over stdio.
 2. **Local agent hooks (`wardori hook install`)** — automatic scan/verify hooks in your editor or CLI agent.
 3. **Agent Skill (`skills/wardori-security-scan/SKILL.md`)** + compact `--format agent` CLI output.
 
 ## 1. Connect via local MCP server (`wardori mcp`)
 
-`wardori mcp` runs a pure-stdlib JSON-RPC 2.0 Model Context Protocol server over stdio — no account, no API key, and no scan quota. It exposes **7 read-only tools**:
+`wardori mcp` runs a pure-stdlib JSON-RPC 2.0 Model Context Protocol server over stdio — no account, no API key, and no scan quota. It exposes **8 read-only tools**:
 
 | Tool | Purpose |
 |---|---|
@@ -19,6 +19,7 @@ You can connect Wardori in three complementary ways:
 | `wardori_explain` | Inspect a specific finding by `rule_id` or `fingerprint` (CVSS, EPSS, CISA KEV, reachability, what your code uses of the package, aliases, remediation). |
 | `wardori_fix_plan` | Compute a read-only dependency upgrade plan (automatic and manual upgrades) without modifying files; fails closed to `Manual` when a package CLI is missing. |
 | `wardori_verify` | Fast fail-closed verification of git-changed files since the branch left the default branch (or `base`), committed or not, with optional `baseline` report diffing (`directory`, `base`, `baseline`, `only`, `offline`, `untrusted`, `limit`), returning token-minimal findings and setting `incomplete: true` if any scanner fails, a lockfile is missing or Maven repositories refuse to answer. |
+| `wardori_admit` | Check packages **before** installing them (`ecosystem`, `packages` of up to 20 `name`/`version`, `strict`, `offline`). Returns `ALLOW`, `WARN`, `BLOCK` or `UNKNOWN`. See below. |
 | `wardori_tools_status` | Report which pinned, SHA-256-verified scanners are installed locally. |
 
 Add this entry to your MCP client configuration (Claude Code `.mcp.json`, Cursor `.cursor/mcp.json`, Gemini CLI `settings.json`, or Codex config):
@@ -33,6 +34,31 @@ Add this entry to your MCP client configuration (Claude Code `.mcp.json`, Cursor
   }
 }
 ```
+
+### Check packages before installing them
+
+Agents sometimes invent package names, and attackers register those names and lookalikes of popular ones.
+`wardori admit` (MCP: `wardori_admit`) checks a name before `npm install`, `pip install`, `go get` or `cargo add`:
+
+```bash
+wardori admit --eco pypi reqeusts flask==3.1.0
+wardori admit --eco npm --format json --strict left-pad
+```
+
+- Exit status: `0` allowed (warnings included), `1` at least one `BLOCK`, `2` none blocked but some `UNKNOWN`.
+  A registry that fails, is slow or sends something unreadable gives `UNKNOWN`, never `ALLOW`.
+- Signals: no such package or version (0.9), npm security placeholder (0.9), lookalike of a popular name
+  (0.5, +0.3 if also new or unused), first published under 30 days ago (0.3), under 100 downloads a week
+  (0.25, npm and crates.io only), no provenance or no wheel (0.15), npm install script (0.1).
+  `BLOCK` from 0.7, `WARN` from 0.4.
+- Widely used packages are allowed without asking a registry. Their versions are **not** checked: use
+  `wardori scan` or `verify` for known vulnerabilities and compromised releases.
+- The result holds no text written by package authors (description, readme, scripts), so a package cannot
+  instruct the agent that reads it. Only the checked name and version are echoed.
+- Answers are cached: 24 hours, 10 minutes for a missing package, 1 hour for a new one; `UNKNOWN` never.
+  `--offline` uses only the cache, `--no-cache` none of it.
+- Names are sent to the public registry of the ecosystem (also the Go module proxy), so do not check
+  names that are private.
 
 ## 2. Token-efficient CLI output (`--format agent`) & verification (`wardori verify`)
 
