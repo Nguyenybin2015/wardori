@@ -49,6 +49,8 @@ func Failed(err error) []Upgrade {
 		for _, err := range e.Unwrap() {
 			failed = append(failed, Failed(err)...)
 		}
+	case interface{ Unwrap() error }:
+		return Failed(e.Unwrap())
 	}
 	return failed
 }

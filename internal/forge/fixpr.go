@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,8 +32,8 @@ const gitTimeout = 5 * time.Minute
 // it already exists on the remote it is left alone and only its pull request is
 // looked up: none is opened, since nothing was verified in this run.
 //
-// If some upgrades fail the pull request holds the others: then both the URL
-// and an error are returned.
+// If an upgrade fails, nothing is pushed or opened. Runs on one machine that
+// work on the same repository wait for each other.
 func OpenFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body string) (string, error) {
 	return OpenVerifiedFixPR(ctx, dir, base, token, p, body, FixGateOptions{})
 }
@@ -56,6 +55,11 @@ func openVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Plan,
 	if err != nil {
 		return "", err
 	}
+	unlock, err := lockRepo(ctx, r.repo)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	branch := branchName(base, p)
 	baseSHA, tip, err := r.heads(ctx, branch)
 	if err != nil {
@@ -70,11 +74,11 @@ func openVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Plan,
 	if err := r.checkRateLimit(ctx); err != nil {
 		return "", err
 	}
-	title, failed, evidenceBlock, err := r.push(ctx, baseSHA, branch, "", p, "")
+	title, _, evidenceBlock, err := r.push(ctx, baseSHA, branch, "", p, "")
 	if title == "" {
 		return "", err
 	}
-	prURL, prErr := r.client.CreatePR(ctx, PR{Title: title, Body: withEvidence(withFailed(body, failed), evidenceBlock), Head: branch, Base: base})
+	prURL, prErr := r.client.CreatePR(ctx, PR{Title: title, Body: withEvidence(body, evidenceBlock), Head: branch, Base: base})
 	return prURL, errors.Join(prErr, err)
 }
 
@@ -170,19 +174,20 @@ func (r *fixRepo) fetch(ctx context.Context, refs ...string) error {
 // pushes the commit to branch only if verification returns VERIFIED, if branch
 // still is at lease (empty: does not exist). With a plan hash the commit gets
 // a trailer that UpdateFixPR recognises. The title is empty when nothing was
-// pushed; otherwise err can still hold the upgrades that failed.
-func (r *fixRepo) push(ctx context.Context, baseSHA, branch, lease string, p fix.Plan, plan string) (title string, failed []fix.Upgrade, evidenceBlock string, err error) {
+// pushed; otherwise sha is the pushed commit, and err can still hold a failed
+// clean up.
+func (r *fixRepo) push(ctx context.Context, baseSHA, branch, lease string, p fix.Plan, plan string) (title, sha, evidenceBlock string, err error) {
 	g, branchRef := r.git, "refs/heads/"+branch
 	if err := r.fetch(ctx, r.baseRef); err != nil {
-		return "", nil, "", err
+		return "", "", "", err
 	}
 	prefix, err := g.run(ctx, "rev-parse", "--show-prefix")
 	if err != nil {
-		return "", nil, "", err
+		return "", "", "", err
 	}
 	tmp, err := os.MkdirTemp("", "wardori-fix-")
 	if err != nil {
-		return "", nil, "", err
+		return "", "", "", err
 	}
 	tree := filepath.Join(tmp, "tree")
 	defer func() {
@@ -200,13 +205,13 @@ func (r *fixRepo) push(ctx context.Context, baseSHA, branch, lease string, p fix
 		}
 	}()
 	if _, err := g.run(ctx, "worktree", "add", "--quiet", "--detach", tree, baseSHA); err != nil {
-		return "", nil, "", err
+		return "", "", "", err
 	}
 
 	wt := &git{dir: filepath.Join(tree, filepath.FromSlash(prefix)), authConfig: g.authConfig, secrets: g.secrets}
 	buildCmd, testCmd, polErr := resolveGateCommands(wt.dir, tree, r.gate)
 	if polErr != nil {
-		return "", nil, "", fmt.Errorf("UNVERIFIED (policy): %w", polErr)
+		return "", "", "", fmt.Errorf("UNVERIFIED (policy): %w", polErr)
 	}
 	res, applyErr := fix.ApplyVerifiedFix(ctx, wt.dir, p, baseSHA, fix.VerifiedFixOptions{
 		BuildCommand: buildCmd,
@@ -220,15 +225,11 @@ func (r *fixRepo) push(ctx context.Context, baseSHA, branch, lease string, p fix
 		} else {
 			applyErr = fmt.Errorf("UNVERIFIED (%s): %w", res.FailurePhase, applyErr)
 		}
-		return "", nil, "", applyErr
+		return "", "", "", applyErr
 	}
-	failed = fix.Failed(applyErr)
-	applied := slices.DeleteFunc(slices.Clone(p.Upgrades), func(u fix.Upgrade) bool {
-		return slices.ContainsFunc(failed, func(f fix.Upgrade) bool { return reflect.DeepEqual(u, f) })
-	})
 	ev := RemediationEvidence{
 		Status:          res.Status,
-		Fixes:           applied,
+		Fixes:           p.Upgrades,
 		Relock:          res.Relock,
 		Build:           res.Build,
 		Test:            res.Test,
@@ -237,31 +238,43 @@ func (r *fixRepo) push(ctx context.Context, baseSHA, branch, lease string, p fix
 	}
 	evidenceBlock, evErr := ev.MarkdownJSON()
 	if evErr != nil {
-		return "", nil, "", fmt.Errorf("UNVERIFIED (evidence): %w", evErr)
+		return "", "", "", fmt.Errorf("UNVERIFIED (evidence): %w", evErr)
+	}
+	// Refuse before the push what the forge could only take cut.
+	marker := ""
+	if plan != "" {
+		marker = fmt.Sprintf(fixMarker, plan)
+	}
+	if _, err := r.client.fit(withEvidence(marker, evidenceBlock)); err != nil {
+		return "", "", "", fmt.Errorf("UNVERIFIED (evidence): %w", err)
 	}
 
 	if _, err := wt.run(ctx, append([]string{"add", "--"}, res.ChangedFiles...)...); err != nil {
-		return "", nil, "", err
+		return "", "", "", err
 	}
-	title, message := commitMessage(applied)
+	title, message := commitMessage(p.Upgrades)
 	if plan != "" {
 		sum, err := wt.run(ctx, "write-tree")
 		if err != nil {
-			return "", nil, "", err
+			return "", "", "", err
 		}
 		message += "\n" + fixTrailer + plan + " " + sum
 	}
 	if err := wt.identify(ctx); err != nil {
-		return "", nil, "", err
+		return "", "", "", err
 	}
 	if _, err := wt.run(ctx, "commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", message); err != nil {
-		return "", nil, "", err
+		return "", "", "", err
+	}
+	sha, err = wt.run(ctx, "rev-parse", "HEAD")
+	if err != nil {
+		return "", "", "", err
 	}
 	// The lease makes the push fail if the branch has appeared or moved since.
 	if _, err := wt.runNetwork(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+branchRef+":"+lease, "origin", "HEAD:"+branchRef); err != nil {
-		return "", nil, "", errors.Join(err, applyErr)
+		return "", "", "", err
 	}
-	return title, failed, evidenceBlock, applyErr
+	return title, sha, evidenceBlock, nil
 }
 
 // resolveGateCommands resolves build_cmd and test_cmd from explicit trusted
@@ -313,13 +326,6 @@ func withEvidence(body, evidenceBlock string) string {
 		return evidenceBlock
 	}
 	return strings.TrimRight(body, "\n") + "\n\n" + evidenceBlock
-}
-
-func withFailed(body string, failed []fix.Upgrade) string {
-	if len(failed) == 0 {
-		return body
-	}
-	return body + "\n\nThese upgrades could not be applied automatically:\n\n" + upgradeList(failed)
 }
 
 func branchName(base string, p fix.Plan) string {

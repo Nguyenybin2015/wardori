@@ -180,7 +180,7 @@ func applyYarn(ctx context.Context, dir, file string, ups []Upgrade) ([]string, 
 	if strings.HasPrefix(ver, "1.") {
 		_, err = run(ctx, stage, extraEnv, "yarn", "install", "--ignore-scripts", "--non-interactive", "--no-progress")
 	} else {
-		_, err = run(ctx, stage, extraEnv, "yarn", "install", "--mode=update-lockfile", "--ignore-scripts")
+		_, err = run(ctx, stage, extraEnv, "yarn", "install", "--mode=update-lockfile") // Yarn 2+ has no --ignore-scripts
 	}
 	if err != nil {
 		return nil, err

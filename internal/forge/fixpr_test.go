@@ -16,7 +16,9 @@ import (
 
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", args...)
+	// The helpers read bare repositories, which a global
+	// safe.bareRepository=explicit would refuse.
+	cmd := exec.Command("git", append([]string{"-c", "safe.bareRepository=all"}, args...)...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -46,6 +48,7 @@ func newRepo(t *testing.T) (bare, work string) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // lock files
 	root := t.TempDir()
 	bare, work = filepath.Join(root, "bare.git"), filepath.Join(root, "work")
 	gitOut(t, root, "init", "-q", "--bare", "-b", "main", bare)
@@ -92,10 +95,17 @@ func TestOpenFixPR(t *testing.T) {
 	}
 	before := state()
 
-	plan := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13"), pin("flask", "1.0", "1.1")}}
 	dir := filepath.Join(work, "app")
-	url, err := openVerifiedFixPR(context.Background(), dir, "main", token, plan, "Body", newClient, passingGateOpts())
-	if url != "https://new" || len(fix.Failed(err)) != 1 || fix.Failed(err)[0].Name != "flask" {
+	// One upgrade that fails stops all of them.
+	partial := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13"), pin("flask", "1.0", "1.1")}}
+	url, err := openVerifiedFixPR(context.Background(), dir, "main", token, partial, "Body", newClient, passingGateOpts())
+	if url != "" || len(fix.Failed(err)) != 1 || fix.Failed(err)[0].Name != "flask" || len(api.bodies) != 0 {
+		t.Fatal(url, err, api.bodies)
+	}
+
+	plan := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13")}}
+	url, err = openVerifiedFixPR(context.Background(), dir, "main", token, plan, "Body", newClient, passingGateOpts())
+	if url != "https://new" || err != nil {
 		t.Fatal(url, err)
 	}
 	if after := state(); after != before {
@@ -106,8 +116,7 @@ func TestOpenFixPR(t *testing.T) {
 	}
 
 	branch := branchName("main", plan)
-	if got := api.bodies[0]; got["head"] != branch || got["base"] != "main" || got["title"] != "fix(deps): upgrade django to 3.2.13" ||
-		!strings.Contains(got["body"].(string), "- flask 1.0 -> 1.1") {
+	if got := api.bodies[0]; got["head"] != branch || got["base"] != "main" || got["title"] != "fix(deps): upgrade django to 3.2.13" {
 		t.Errorf("PR %v", got)
 	}
 	wantMsg := "fix(deps): upgrade django to 3.2.13\n\n- django 3.2 -> 3.2.13 in requirements.txt (CVE-1)"

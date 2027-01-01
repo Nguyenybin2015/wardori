@@ -16,7 +16,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -208,17 +207,15 @@ func ApplyVerifiedFix(
 	}
 
 	// Step 2: Apply plan in isolated stage using safe relock adapters.
+	// The gate is strict: an upgrade that fails stops all of them.
 	changed, applyErr := Apply(ctx, stage, plan)
 	if len(changed) == 0 {
 		return fail("apply", errors.Join(errors.New("no file changed"), applyErr))
 	}
-	failed := Failed(applyErr)
-	applied := slices.DeleteFunc(slices.Clone(plan.Upgrades), func(u Upgrade) bool {
-		return slices.ContainsFunc(failed, func(f Upgrade) bool { return reflect.DeepEqual(u, f) })
-	})
-	if len(applied) == 0 {
-		return fail("apply", cmp.Or(applyErr, errors.New("no upgrade applied")))
+	if applyErr != nil {
+		return fail("apply", applyErr)
 	}
+	applied := plan.Upgrades
 
 	// Step 3: Clean relock verification (allowlist, parse + target version, git diff --check, stability).
 	stageAfter, err := snapshotTree(stage)
@@ -274,11 +271,20 @@ func ApplyVerifiedFix(
 	}
 
 	// Step 6: Post-fix rescan, completeness, regression check, and planned-fix verification.
-	// Installed packages are not part of the project; the baseline had none.
-	if err := removeInstalled(stage, jsProjectDirs(applied)); err != nil {
-		return fail("rescan", fmt.Errorf("remove installed dependencies: %w", err))
+	// What gets published is the original tree with afterBytes. Build and test
+	// must have run on exactly that, and the rescan gets a fresh copy of it.
+	tested, err := snapshotTree(stage)
+	if err != nil {
+		return fail("rescan", fmt.Errorf("snapshot stage tree after test: %w", err))
 	}
-	patchedReport, scanErr := opts.Rescan(ctx, stage)
+	if mutated := mutatedFiles(stageBefore, afterBytes, tested); len(mutated) > 0 {
+		return fail("rescan", fmt.Errorf("the install, build or test changed or removed project file(s): %s", sanitizeSummary(strings.Join(mutated, ", "))))
+	}
+	published := filepath.Join(tmp, "published", filepath.Base(dir))
+	if err := copyPublished(ctx, dir, published, tmp, jsProjectDirs(applied), afterBytes, patchedTreeHash); err != nil {
+		return fail("rescan", fmt.Errorf("copy the tree to publish: %w", err))
+	}
+	patchedReport, scanErr := opts.Rescan(ctx, published)
 	if scanErr != nil {
 		return fail("rescan", fmt.Errorf("post-fix rescan failed (UNKNOWN_INCOMPLETE): %w", scanErr))
 	}
@@ -317,7 +323,7 @@ func ApplyVerifiedFix(
 
 	res.Status = GateVerified
 	res.ChangedFiles = slices.Clone(changed)
-	return res, applyErr
+	return res, nil
 }
 
 // BuildCoverageReceipt constructs a canonical, deterministic CoverageReceipt
@@ -611,6 +617,51 @@ func computePatchedTreeHash(before map[string]treeEntry, changed []string, after
 		fmt.Fprintf(h, "%s\x00%s\n", rel, hashes[rel])
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// mutatedFiles lists the project files that no longer hold what will be
+// published. Files that did not exist before, such as build output, are fine.
+func mutatedFiles(before map[string]treeEntry, changed map[string][]byte, now map[string]treeEntry) []string {
+	want := make(map[string]string, len(before)+len(changed))
+	for rel, entry := range before {
+		want[rel] = entry.sha256
+	}
+	for rel, data := range changed {
+		want[rel] = sha256Hex(data)
+	}
+	var mutated []string
+	for rel, sum := range want {
+		if now[rel].sha256 != sum {
+			mutated = append(mutated, rel)
+		}
+	}
+	slices.Sort(mutated)
+	return mutated
+}
+
+// copyPublished copies src to dst with the changed files, and fails unless the
+// result has the tree hash wantHash.
+func copyPublished(ctx context.Context, src, dst, skip string, staleJS []string, changed map[string][]byte, wantHash string) error {
+	if err := copyProject(ctx, src, dst, skip, staleJS); err != nil {
+		return err
+	}
+	for rel, data := range changed {
+		name, err := resolveRollbackTarget(dst, rel)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(name, data, 0o644); err != nil {
+			return err
+		}
+	}
+	tree, err := snapshotTree(dst)
+	if err != nil {
+		return err
+	}
+	if computePatchedTreeHash(tree, nil, nil) != wantHash {
+		return errors.New("the project changed during verification")
+	}
+	return nil
 }
 
 func verifyAllowedChanges(stage string, applied []Upgrade, changed []string, before, after map[string]treeEntry) error {
@@ -926,13 +977,23 @@ func verifyRelockStability(ctx context.Context, stage string, applied []Upgrade,
 	var results []RelockResult
 
 	for _, u := range applied {
+		if u.Ecosystem != "npm" {
+			file := relockFile(stage, u)
+			if seen[file] {
+				continue
+			}
+			seen[file] = true
+			res, err := relockAgain(ctx, stage, file, applied, before)
+			results = append(results, res)
+			if err != nil {
+				return results, err
+			}
+			continue
+		}
 		if seen[u.File] {
 			continue
 		}
 		base := path.Base(u.File)
-		if u.Ecosystem != "npm" {
-			continue
-		}
 		seen[u.File] = true
 		afterData, ok := after[u.File]
 		if !ok {
@@ -1056,7 +1117,7 @@ func verifyRelockStability(ctx context.Context, stage string, applied []Upgrade,
 				if strings.HasPrefix(ver, "1.") {
 					args = []string{"install", "--ignore-scripts", "--non-interactive", "--no-progress"}
 				} else {
-					args = []string{"install", "--mode=update-lockfile", "--ignore-scripts"}
+					args = []string{"install", "--mode=update-lockfile"} // Yarn 2+ has no --ignore-scripts
 				}
 				res.Command = "yarn " + strings.Join(args, " ")
 				if _, err := run(ctx, secondStage, env, "yarn", args...); err != nil {
@@ -1097,7 +1158,7 @@ func verifyRelockStability(ctx context.Context, stage string, applied []Upgrade,
 				res.Stable = true
 				return nil
 			}
-			return nil
+			return fmt.Errorf("%s does not support deterministic relock verification", u.File)
 		}()
 		results = append(results, res)
 		if writeErr != nil {
@@ -1105,6 +1166,129 @@ func verifyRelockStability(ctx context.Context, stage string, applied []Upgrade,
 		}
 	}
 	return results, nil
+}
+
+// relockFile is the file that a relock of u rewrites: pyproject.toml goes with
+// the lockfile next to it.
+func relockFile(stage string, u Upgrade) string {
+	if u.Ecosystem == "pypi" && path.Base(u.File) == "pyproject.toml" {
+		for _, lock := range []string{"poetry.lock", "uv.lock"} {
+			if file := path.Join(path.Dir(u.File), lock); exists(stage, file) {
+				return file
+			}
+		}
+	}
+	return u.File
+}
+
+// relockAgain repeats the Go or Python relock of file on a copy and fails
+// unless every byte comes out the same.
+func relockAgain(ctx context.Context, stage, file string, applied []Upgrade, before map[string]treeEntry) (res RelockResult, err error) {
+	var ups []Upgrade
+	for _, u := range applied {
+		if u.Ecosystem != "npm" && relockFile(stage, u) == file {
+			ups = append(ups, u)
+		}
+	}
+	data, err := readFile(stage, file)
+	if err != nil {
+		return res, err
+	}
+	res = RelockResult{Lockfile: file, BeforeSHA256: before[file].sha256, AfterSHA256: sha256Hex(data)}
+
+	tmp, err := os.MkdirTemp("", "wardori-relock-check-")
+	if err != nil {
+		return res, err
+	}
+	defer func() { err = errors.Join(err, removeAll(tmp)) }()
+	again := filepath.Join(tmp, "project")
+	files := []string{file}
+
+	switch base := path.Base(file); {
+	case ups[0].Ecosystem == "go":
+		files = append(files, path.Join(path.Dir(file), "go.sum"))
+		// go needs the sources to tell which modules the packages import.
+		if err := copyProject(ctx, stage, again, tmp, nil); err != nil {
+			return res, err
+		}
+		modDir := filepath.Join(again, filepath.FromSlash(path.Dir(file)))
+		args := []string{"get"}
+		for _, u := range ups {
+			query, ok := goQuery(u)
+			if !ok {
+				return res, fmt.Errorf("invalid module %q", u.Name)
+			}
+			args = append(args, query)
+		}
+		res.Manager, res.Version = "go", toolVersion(ctx, modDir, goEnv, "go", "version")
+		res.Command = "go " + strings.Join(args, " ")
+		for _, args := range [][]string{args, {"list", "-e", "-deps", "-test", "./..."}} {
+			if _, err := run(ctx, modDir, goEnv, "go", args...); err != nil {
+				return res, fmt.Errorf("second go relock failed: %w", err)
+			}
+		}
+
+	case ups[0].Ecosystem == "pypi":
+		// A lockfile is refreshed from the result; a pin has no resolver, so the
+		// edit of the original has to give the result again.
+		locked := base == "poetry.lock" || base == "uv.lock"
+		res.Manager, res.Command = "wardori", "rewrite the pinned version"
+		if locked {
+			files = append(files, path.Join(path.Dir(file), "pyproject.toml"))
+			res.Manager, res.Command = "poetry", "poetry update --lock"
+			if base == "uv.lock" {
+				res.Manager, res.Command = "uv", "uv lock"
+			}
+			res.Version = toolVersion(ctx, tmp, nil, res.Manager, "--version")
+		}
+		for _, u := range ups {
+			switch res.Manager {
+			case "poetry":
+				res.Command += " " + u.Name
+			case "uv":
+				res.Command += " --upgrade-package " + u.Name + "==" + u.To
+			}
+		}
+		for _, rel := range files {
+			seed, ok := before[rel].data, true
+			if locked {
+				seed, err = readFile(stage, rel)
+				ok = err == nil
+			}
+			if !ok {
+				return res, fmt.Errorf("read %s: %w", rel, err)
+			}
+			name := filepath.Join(again, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+				return res, err
+			}
+			if err := os.WriteFile(name, seed, 0o600); err != nil {
+				return res, err
+			}
+		}
+		if _, err := applyPyPI(ctx, again, file, ups); err != nil {
+			return res, fmt.Errorf("second relock of %s failed: %w", file, err)
+		}
+
+	default:
+		return res, fmt.Errorf("%s does not support deterministic relock verification", file)
+	}
+
+	for _, rel := range files {
+		first, err1 := readFile(stage, rel)
+		second, err2 := readFile(again, rel)
+		if errors.Is(err1, fs.ErrNotExist) && errors.Is(err2, fs.ErrNotExist) {
+			continue
+		}
+		if err := errors.Join(err1, err2); err != nil {
+			return res, err
+		}
+		if !bytes.Equal(first, second) {
+			return res, fmt.Errorf("%s is not stable on second relock", rel)
+		}
+	}
+	res.Stable = true
+	return res, nil
 }
 
 func seedJSStage(stage, lockName string, manifest, lock, npmrc []byte) error {

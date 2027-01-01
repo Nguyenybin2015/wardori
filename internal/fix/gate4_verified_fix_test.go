@@ -148,7 +148,7 @@ printf 'ARGS=%%s\nYARN_ENABLE_SCRIPTS=%%s\n' "$*" "$YARN_ENABLE_SCRIPTS" >> '%s'
 printf '__metadata:\n  version: 8\n"lodash@npm:^4.17.21":\n  version: 4.17.21\n' > yarn.lock
 `, logPath)
 				},
-				wantArgs: []string{"install", "--mode=update-lockfile", "--ignore-scripts"},
+				wantArgs: []string{"install", "--mode=update-lockfile"},
 				wantEnv:  []string{"YARN_ENABLE_SCRIPTS=false"},
 			},
 		} {
@@ -192,46 +192,36 @@ printf '__metadata:\n  version: 8\n"lodash@npm:^4.17.21":\n  version: 4.17.21\n'
 						t.Errorf("%s log missing env %q:\n%s", tc.name, env, logged)
 					}
 				}
-				if len(res.Relock) != 1 || !res.Relock[0].Stable || !strings.Contains(res.Relock[0].Command, "--ignore-scripts") {
+				if len(res.Relock) != 1 || !res.Relock[0].Stable || strings.Contains(res.Relock[0].Command, "--ignore-scripts") != (tc.name != "yarn berry") {
 					t.Errorf("unexpected Relock metadata: %+v", res.Relock)
 				}
 			})
 		}
 	})
 
-	t.Run("yarn berry rejecting --ignore-scripts refuses without retry", func(t *testing.T) {
-		countPath := filepath.Join(t.TempDir(), "calls.log")
-		installFakeCLI(t, "yarn", fmt.Sprintf(`#!/bin/sh
+	// Yarn 2+ rejects --ignore-scripts; YARN_ENABLE_SCRIPTS=false does its job.
+	t.Run("yarn berry is not given --ignore-scripts", func(t *testing.T) {
+		installFakeCLI(t, "yarn", `#!/bin/sh
 if [ "$1" = "--version" ]; then echo "4.5.0"; exit 0; fi
-printf '%%s\n' "$*" >> '%s'
 for a in "$@"; do
   if [ "$a" = "--ignore-scripts" ]; then
     echo "Unknown Syntax Error: Unsupported option name --ignore-scripts" >&2
     exit 1
   fi
 done
-echo "fallback mutated" > yarn.lock
-`, countPath))
+[ "$YARN_ENABLE_SCRIPTS" = false ] || exit 1
+echo '# relocked' > yarn.lock
+`)
 		dir := t.TempDir()
-		origLock := "__metadata:\n  version: 8\n\"lodash@npm:^4.17.15\":\n  version: 4.17.15\n"
 		write(t, dir, map[string]string{
 			"package.json": `{"name":"demo","dependencies":{"lodash":"^4.17.15"}}` + "\n",
-			"yarn.lock":    origLock,
+			"yarn.lock":    "__metadata:\n  version: 8\n",
 		})
 		plan := Plan{Upgrades: []Upgrade{{
 			Ecosystem: "npm", Name: "lodash", From: "4.17.15", To: "4.17.21", File: "yarn.lock", Direct: true,
 		}}}
-		changed, err := Apply(context.Background(), dir, plan)
-		if err == nil || len(changed) != 0 {
-			t.Fatalf("expected failure when yarn berry rejects --ignore-scripts, got changed=%v err=%v", changed, err)
-		}
-		calls, _ := os.ReadFile(countPath)
-		lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
-		if len(lines) != 1 {
-			t.Errorf("expected exactly 1 install attempt (no fallback retry), got %d:\n%s", len(lines), string(calls))
-		}
-		if read(t, dir, "yarn.lock") != origLock {
-			t.Errorf("yarn.lock was mutated")
+		if changed, err := Apply(context.Background(), dir, plan); err != nil || len(changed) == 0 {
+			t.Fatalf("changed=%v err=%v", changed, err)
 		}
 	})
 }

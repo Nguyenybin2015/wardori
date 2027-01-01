@@ -734,28 +734,19 @@ func TestF10_ForksAndOtherBasesIgnored(t *testing.T) {
 	}
 }
 
+// The gate is strict: one upgrade that fails stops all of them.
 func TestF11_PartialFailure(t *testing.T) {
 	eachProvider(t, func(e *updateEnv) {
 		p := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13"), pin("flask", "1.0", "1.1")}}
 		r := e.run(p)
-		if failed := fix.Failed(r.err); len(failed) != 1 || failed[0].Name != "flask" {
+		if failed := fix.Failed(r.err); len(failed) != 1 || failed[0].Name != "flask" || r.FixPR != (FixPR{}) {
 			e.Fatalf("got %+v, error %v; want only flask to fail", r.FixPR, r.err)
 		}
-		r.err = nil
-		e.want(r, Opened, e.api.url(1), 1, e.api.create())
-		e.checkCommit()
-		if pr := e.api.prs[0]; pr.title != "fix(deps): upgrade django to 3.2.13" || !strings.Contains(pr.body, "- flask 1.0 -> 1.1") {
-			e.Errorf("pull request %+v", pr)
+		if r.pushes != 0 || len(r.writes) != 0 {
+			e.Errorf("%d pushes, writes %v", r.pushes, r.writes)
 		}
-		if got := e.requirements(); got != "django==3.2.13 # web\nflask>=1.0" {
-			e.Errorf("content %q", got)
-		}
-		sha := e.sha(e.branch)
-		r = e.run(p)
-		r.err = nil // whether the failure is reported again is not specified
-		e.want(r, Unchanged, e.api.url(1), 0)
-		if e.sha(e.branch) != sha {
-			e.Error("branch moved")
+		if got := gitOut(e.T, e.bare, "for-each-ref", "--format=%(refname)"); got != "refs/heads/main" {
+			e.Errorf("refs %s", got)
 		}
 	})
 }

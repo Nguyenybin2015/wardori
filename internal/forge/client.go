@@ -21,7 +21,8 @@ const (
 	maxResponse     = 10 << 20
 	pageSize        = 100
 	maxPages        = 100
-	maxGitHubBody   = 65000 // GitHub refuses comments over 65536 characters
+	maxGitHubBody   = 65000   // GitHub refuses comments over 65536 characters
+	maxGitLabBody   = 1 << 20 // and GitLab descriptions over 1048576
 	truncatedNotice = "\n\n_Truncated: the full report is too long for a comment._"
 )
 
@@ -109,7 +110,13 @@ func (c *Client) scrub(s string) string {
 }
 
 // do sends in as JSON and decodes the answer into out; both may be nil.
-func (c *Client) do(ctx context.Context, method, path string, query url.Values, in, out any) (err error) {
+func (c *Client) do(ctx context.Context, method, path string, query url.Values, in, out any) error {
+	_, err := c.send(ctx, method, path, query, in, out)
+	return err
+}
+
+// send is do that also returns the headers of the answer.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, in, out any) (header http.Header, err error) {
 	defer func() {
 		if err == nil {
 			return
@@ -136,7 +143,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		body = bytes.NewReader(data)
 	}
@@ -146,7 +153,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("User-Agent", "wardori")
@@ -159,23 +166,23 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(data) > maxResponse {
-		return errors.New("response too large")
+		return nil, errors.New("response too large")
 	}
 	if resp.StatusCode/100 != 2 {
-		return &apiError{resp.StatusCode, c.errorMessage(data)}
+		return nil, &apiError{resp.StatusCode, c.errorMessage(data)}
 	}
 	if out == nil {
-		return nil
+		return resp.Header, nil
 	}
-	return json.Unmarshal(data, out)
+	return resp.Header, json.Unmarshal(data, out)
 }
 
 func (c *Client) errorMessage(data []byte) string {
@@ -240,13 +247,16 @@ func (c *Client) postPR(ctx context.Context, pr PR) (string, error) {
 		HTMLURL string `json:"html_url"`
 		WebURL  string `json:"web_url"`
 	}
-	var err error
+	body, err := c.fit(pr.Body)
+	if err != nil {
+		return "", err
+	}
 	if c.repo.Provider == GitHub {
 		err = c.do(ctx, http.MethodPost, c.repoPath("/pulls"), nil,
-			map[string]any{"title": pr.Title, "body": c.fit(pr.Body), "head": pr.Head, "base": pr.Base}, &created)
+			map[string]any{"title": pr.Title, "body": body, "head": pr.Head, "base": pr.Base}, &created)
 	} else {
 		err = c.do(ctx, http.MethodPost, c.repoPath("/merge_requests"), nil,
-			map[string]any{"title": pr.Title, "description": pr.Body, "source_branch": pr.Head, "target_branch": pr.Base,
+			map[string]any{"title": pr.Title, "description": body, "source_branch": pr.Head, "target_branch": pr.Base,
 				"remove_source_branch": true}, &created)
 	}
 	if err != nil {
@@ -298,11 +308,34 @@ func (c *Client) findPR(ctx context.Context, head, base string) (string, error) 
 	return "", err
 }
 
-func (c *Client) fit(body string) string {
-	if c.repo.Provider == GitHub && len(body) > maxGitHubBody {
-		return truncate(body, maxGitHubBody) + truncatedNotice
+// fit shortens a body that the forge would refuse. A Remediation Evidence
+// Block, which ends a body, is never cut: the text before it is, except for a
+// leading marker line. It fails if that is not enough.
+func (c *Client) fit(body string) (string, error) {
+	limit := maxGitHubBody
+	if c.repo.Provider == GitLab {
+		limit = maxGitLabBody
 	}
-	return body
+	if len(body) <= limit {
+		return body, nil
+	}
+	i := strings.LastIndex(body, "\n"+evidenceHeading)
+	if i < 0 && !strings.HasPrefix(body, evidenceHeading) {
+		if c.repo.Provider == GitHub {
+			return truncate(body, limit) + truncatedNotice, nil
+		}
+		return body, nil
+	}
+	head, block := body[:max(i, 0)], body[max(i, 0):]
+	marker := 0
+	if strings.HasPrefix(head, "<!--") {
+		marker = strings.IndexByte(head, '\n') + 1
+	}
+	room := limit - len(truncatedNotice) - len("\n") - len(block)
+	if room < marker {
+		return "", fmt.Errorf("the Remediation Evidence Block (%d bytes) does not fit in a %s description (%d), and it is not published cut", len(block), c.repo.Provider, limit)
+	}
+	return truncate(head, room) + truncatedNotice + "\n" + block, nil
 }
 
 type comment struct {
@@ -332,7 +365,11 @@ func (c *Client) UpsertComment(ctx context.Context, prNumber int, marker, body s
 		list, method = c.repoPath("/merge_requests/%d/notes", prNumber), http.MethodPut
 		update = list
 	}
-	payload := map[string]string{"body": c.fit(body)}
+	fitted, err := c.fit(body)
+	if err != nil {
+		return err
+	}
+	payload := map[string]string{"body": fitted}
 
 	mine, err := c.ownership(ctx)
 	if err != nil {

@@ -196,7 +196,6 @@ func fixCmd() *cobra.Command {
 					return err
 				}
 				url, err := forge.OpenVerifiedFixPR(ctx, dir, base, token, plan, prBody(plan), gateOpts)
-				// A URL with an error means the PR is open but some upgrades failed.
 				if url != "" {
 					fmt.Fprintln(out, "Pull request:", url)
 				}

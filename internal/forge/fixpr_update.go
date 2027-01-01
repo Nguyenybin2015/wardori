@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Nguyenybin2015/wardori/internal/fix"
 )
@@ -35,7 +36,7 @@ type FixPR struct {
 // UpdateFixPR keeps one pull request per base branch up to date with p. It
 // replaces only its own commit: a branch that somebody else has changed is left
 // alone, and a pull request that somebody has closed is not opened again for
-// the same upgrades. Each directory of a repository has its own. Like OpenFixPR it can return both a result and an error.
+// the same upgrades. Each directory of a repository has its own.
 func UpdateFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body string) (FixPR, error) {
 	return UpdateVerifiedFixPR(ctx, dir, base, token, p, body, FixGateOptions{})
 }
@@ -62,6 +63,11 @@ func updateVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Pla
 	if err != nil {
 		return FixPR{}, err
 	}
+	unlock, err := lockRepo(ctx, r.repo)
+	if err != nil {
+		return FixPR{}, err
+	}
+	defer unlock()
 	branch, plan := updateBranch(base, sub...), planHash(p)
 	baseSHA, tip, err := r.heads(ctx, branch)
 	if err != nil {
@@ -112,12 +118,27 @@ func updateVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Pla
 			return FixPR{}, err
 		}
 	}
-	title, failed, evidenceBlock, applyErr := r.push(ctx, baseSHA, branch, tip, p, plan)
-	if title == "" {
-		return FixPR{}, applyErr
+	title, pushed, evidenceBlock, err := r.push(ctx, baseSHA, branch, tip, p, plan)
+	if err != nil && title == "" {
+		return FixPR{}, err
 	}
-	res, err := r.publish(ctx, open, PR{Title: title, Body: withEvidence(withFailed(body, failed), evidenceBlock), Head: branch, Base: base})
-	return res, errors.Join(err, applyErr)
+	res, prErr := r.publish(ctx, open, PR{Title: title, Body: withEvidence(body, evidenceBlock), Head: branch, Base: base})
+	if prErr != nil && open != nil {
+		prErr = r.restore(ctx, branch, pushed, tip, prErr)
+	}
+	return res, errors.Join(prErr, err)
+}
+
+// restore puts branch back from pushed to previous after cause kept the pull
+// request from being edited: its evidence is about the previous commit.
+func (r *fixRepo) restore(ctx context.Context, branch, pushed, previous string, cause error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	ref := "refs/heads/" + branch
+	if _, err := r.git.runNetwork(ctx, "push", "--quiet", "--no-verify", "--force-with-lease="+ref+":"+pushed, "origin", previous+":"+ref); err != nil {
+		return fmt.Errorf("%w; could not restore branch %s to %q, so its pull request may show evidence of another commit: delete the branch and run again: %w", cause, branch, previous, err)
+	}
+	return fmt.Errorf("%w; branch %s was restored to %q", cause, branch, previous)
 }
 
 func (r *fixRepo) publish(ctx context.Context, open *existingPR, pr PR) (FixPR, error) {
@@ -257,8 +278,12 @@ func (c *Client) fixPRs(ctx context.Context, head, base string) (open, last *exi
 }
 
 func (c *Client) editPR(ctx context.Context, number int, pr PR) error {
-	if c.repo.Provider == GitHub {
-		return c.do(ctx, http.MethodPatch, c.repoPath("/pulls/%d", number), nil, map[string]any{"title": pr.Title, "body": c.fit(pr.Body)}, nil)
+	body, err := c.fit(pr.Body)
+	if err != nil {
+		return err
 	}
-	return c.do(ctx, http.MethodPut, c.repoPath("/merge_requests/%d", number), nil, map[string]any{"title": pr.Title, "description": pr.Body}, nil)
+	if c.repo.Provider == GitHub {
+		return c.do(ctx, http.MethodPatch, c.repoPath("/pulls/%d", number), nil, map[string]any{"title": pr.Title, "body": body}, nil)
+	}
+	return c.do(ctx, http.MethodPut, c.repoPath("/merge_requests/%d", number), nil, map[string]any{"title": pr.Title, "description": body}, nil)
 }

@@ -21,6 +21,8 @@ const (
 	WeeklyFixPRLimit = 5
 	// DefaultFixBranchPrefix matches both OpenFixPR (wardori/fix-*) and UpdateFixPR (wardori/fixes-*).
 	DefaultFixBranchPrefix = "wardori/fix"
+	// evidenceHeading starts every Remediation Evidence Block; fit never cuts one.
+	evidenceHeading = "## Remediation Evidence Block\n"
 	// RatePolicyText is embedded in every Remediation Evidence Block.
 	RatePolicyText = "max 5 new Wardori fix PRs per repository per rolling 7 days"
 )
@@ -233,7 +235,7 @@ func (e RemediationEvidence) MarkdownJSON() (string, error) {
 	}
 
 	var b strings.Builder
-	b.WriteString("## Remediation Evidence Block\n\n")
+	b.WriteString(evidenceHeading + "\n")
 	fmt.Fprintf(&b, "- **Status:** `%s`\n", payload.Status)
 	fmt.Fprintf(&b, "- **Rate Policy:** %s\n", sanitizeText(policy))
 	if len(fixes) > 0 {
@@ -276,7 +278,8 @@ func (e RemediationEvidence) MarkdownJSON() (string, error) {
 }
 
 // Check counts Wardori fix PRs created in the last rolling 7 days via the forge API.
-// It fails closed on API or timestamp parse errors.
+// It fails closed on API or timestamp parse errors, and when it cannot read the
+// list far enough to tell that the limit is not reached.
 func (c *Client) Check(ctx context.Context, repo Repo, branchPrefix string) (RateDecision, error) {
 	prefix := cmp.Or(strings.TrimSpace(branchPrefix), DefaultFixBranchPrefix)
 	nowFn := c.now
@@ -286,7 +289,7 @@ func (c *Client) Check(ctx context.Context, repo Repo, branchPrefix string) (Rat
 	cutoff := nowFn().UTC().Add(-7 * 24 * time.Hour)
 	decision := RateDecision{Limit: WeeklyFixPRLimit, Allowed: false}
 
-	count := 0
+	count, complete := 0, false
 	for page := 1; page <= maxPages; page++ {
 		if c.repo.Provider == GitHub {
 			var prs []struct {
@@ -305,7 +308,8 @@ func (c *Client) Check(ctx context.Context, repo Repo, branchPrefix string) (Rat
 				"per_page":  {fmt.Sprint(pageSize)},
 				"page":      {fmt.Sprint(page)},
 			}
-			if err := c.do(ctx, http.MethodGet, c.repoPath("/pulls"), q, nil, &prs); err != nil {
+			header, err := c.send(ctx, http.MethodGet, c.repoPath("/pulls"), q, nil, &prs)
+			if err != nil {
 				return decision, err
 			}
 			olderReached := false
@@ -326,7 +330,8 @@ func (c *Client) Check(ctx context.Context, repo Repo, branchPrefix string) (Rat
 					count++
 				}
 			}
-			if olderReached || len(prs) < pageSize {
+			if olderReached || len(prs) < pageSize && !hasNextPage(header) {
+				complete = true
 				break
 			}
 		} else {
@@ -343,7 +348,8 @@ func (c *Client) Check(ctx context.Context, repo Repo, branchPrefix string) (Rat
 				"per_page": {fmt.Sprint(pageSize)},
 				"page":     {fmt.Sprint(page)},
 			}
-			if err := c.do(ctx, http.MethodGet, c.repoPath("/merge_requests"), q, nil, &mrs); err != nil {
+			header, err := c.send(ctx, http.MethodGet, c.repoPath("/merge_requests"), q, nil, &mrs)
+			if err != nil {
 				return decision, err
 			}
 			olderReached := false
@@ -363,15 +369,25 @@ func (c *Client) Check(ctx context.Context, repo Repo, branchPrefix string) (Rat
 					count++
 				}
 			}
-			if olderReached || len(mrs) < pageSize {
+			if olderReached || len(mrs) < pageSize && !hasNextPage(header) {
+				complete = true
 				break
 			}
 		}
 	}
 
+	if !complete && count < WeeklyFixPRLimit {
+		return decision, fmt.Errorf("rate limit check: the pull request list does not end within %d pages, so fewer than %d recent fix PRs cannot be confirmed", maxPages, WeeklyFixPRLimit)
+	}
 	decision.CreatedLast7Days = count
 	decision.Allowed = count < WeeklyFixPRLimit
 	return decision, nil
+}
+
+// hasNextPage reports whether GitHub or GitLab says that the list goes on,
+// which a server with smaller pages than asked for does after a short one.
+func hasNextPage(h http.Header) bool {
+	return strings.Contains(h.Get("Link"), `rel="next"`) || h.Get("X-Next-Page") != ""
 }
 
 func parseForgeTime(raw string) (time.Time, error) {

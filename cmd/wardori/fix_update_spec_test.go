@@ -35,6 +35,7 @@ func fixRepo(t *testing.T) (dir, bare string, prs *[]map[string]any) {
 	t.Setenv("GITHUB_TOKEN", "gh-tok")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // lock files
 	dir, bare = t.TempDir(), filepath.Join(t.TempDir(), "bare.git")
 	const remote = "https://github.com/own/r.git"
 	writeFile(t, filepath.Join(dir, "requirements.txt"), "django==3.2\n")

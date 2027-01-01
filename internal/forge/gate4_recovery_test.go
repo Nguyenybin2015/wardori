@@ -56,16 +56,17 @@ func TestGate4_UpdateRecoveryRefusesWithoutFreshEvidence(t *testing.T) {
 	t.Run("edit failed after push", func(t *testing.T) {
 		eachProvider(t, func(e *updateEnv) {
 			e.opened(django("3.2.13"))
-			body := e.api.prs[0].body
+			body, sha := e.api.prs[0].body, e.sha(e.branch)
 			e.api.fail, _, _ = strings.Cut(e.api.update(1), " ")
 			if r := e.run(django("3.2.14")); r.err == nil {
 				e.Fatal("no error")
 			}
-			e.api.fail = ""
-			e.refused(e.run(django("3.2.14")))
-			if e.api.prs[0].body != body {
-				e.Errorf("pull request edited")
+			if e.api.prs[0].body != body || e.sha(e.branch) != sha {
+				e.Errorf("pull request or branch left changed")
 			}
+			// Nothing stale is left, so the next run verifies and publishes again.
+			e.api.fail = ""
+			e.want(e.run(django("3.2.14")), Updated, e.api.url(1), 1, e.api.update(1))
 		})
 	})
 }

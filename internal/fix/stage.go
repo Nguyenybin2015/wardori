@@ -32,26 +32,6 @@ func inProjects(dirs []string, slash string) bool {
 	return slices.ContainsFunc(dirs, func(p string) bool { return p == "." || strings.HasPrefix(slash, p+"/") })
 }
 
-// removeInstalled removes the node_modules that installUpgraded created in the
-// projects dirs. copyProject leaves theirs out, and linked ones stay.
-func removeInstalled(stage string, dirs []string) error {
-	return filepath.WalkDir(stage, func(name string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() || d.Name() != "node_modules" {
-			return err
-		}
-		rel, err := filepath.Rel(stage, name)
-		if err != nil {
-			return err
-		}
-		if inProjects(dirs, filepath.ToSlash(rel)) {
-			if err := removeAll(name); err != nil {
-				return err
-			}
-		}
-		return filepath.SkipDir
-	})
-}
-
 // copyProject copies src to dst for a trial run, including files git ignores,
 // which tests may need. Installed dependencies are left out where they are
 // about to be replaced: node_modules of the staleJS projects and Python
