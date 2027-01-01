@@ -156,8 +156,12 @@ printf '__metadata:\n  version: 8\n"lodash@npm:^4.17.21":\n  version: 4.17.21\n'
 				logPath := filepath.Join(t.TempDir(), "invocations.log")
 				installFakeCLI(t, tc.tool, tc.script(logPath))
 				dir := t.TempDir()
+				manifest := `{"name":"demo","scripts":{"postinstall":"touch pwned"},"dependencies":{"lodash":"^4.17.15"}}`
+				if tc.name == "yarn berry" { // refused with a script, see TestGate4Berry
+					manifest = `{"name":"demo","dependencies":{"lodash":"^4.17.15"}}`
+				}
 				write(t, dir, map[string]string{
-					"package.json": `{"name":"demo","scripts":{"postinstall":"touch pwned"},"dependencies":{"lodash":"^4.17.15"}}` + "\n",
+					"package.json": manifest + "\n",
 					tc.lockfile:    tc.initialLock,
 				})
 				plan := Plan{Upgrades: []Upgrade{{

@@ -15,6 +15,12 @@ var errLocked = errors.New("locked")
 // lockRepo waits for the other runs on this machine that work on repo, so that
 // two of them cannot both pass the weekly quota check. It fails closed when no
 // lock can be taken.
+//
+// The weekly limit is therefore enforced per host and user cache: runs on other
+// machines, or with another cache directory, do not see this lock and can pass
+// the check at the same time. Only the forge's pull request list, read to the
+// end or refused, bounds them; a strict limit across hosts would need a central
+// coordinator.
 func lockRepo(ctx context.Context, repo Repo) (unlock func(), err error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {

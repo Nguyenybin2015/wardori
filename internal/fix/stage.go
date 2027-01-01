@@ -284,6 +284,11 @@ func installUpgraded(ctx context.Context, stage, venv string, ups []Upgrade, noS
 				if strings.HasPrefix(strings.TrimSpace(string(version)), "1.") {
 					_, err = run(ctx, in(dir), jsEnv, "yarn", append([]string{"install", "--frozen-lockfile", "--non-interactive", "--no-progress"}, scriptFlags...)...)
 				} else {
+					if noScripts {
+						if err = checkBerryScripts(stage, dir, base); err != nil {
+							break
+						}
+					}
 					_, err = run(ctx, in(dir), jsEnv, "yarn", "install", "--immutable")
 				}
 			case "bun.lock":

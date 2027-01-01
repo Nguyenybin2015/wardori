@@ -567,6 +567,7 @@ func findingMatchesRule(f model.Finding, rule string) bool {
 type treeEntry struct {
 	sha256 string
 	data   []byte
+	link   bool // a symlink, hashed by its target
 }
 
 func snapshotTree(root string) (map[string]treeEntry, error) {
@@ -589,7 +590,20 @@ func snapshotTree(root string) (map[string]treeEntry, error) {
 			}
 			return nil
 		}
-		if d.Type()&fs.ModeSymlink != 0 || !d.Type().IsRegular() {
+		// Installed dependencies and the repository stay out, also when the
+		// copy links them in instead of holding a directory.
+		if d.Name() == ".git" || d.Name() == "node_modules" {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			entry, err := linkEntry(root, p)
+			if err != nil {
+				return err
+			}
+			out[slash] = entry
+			return nil
+		}
+		if !d.Type().IsRegular() {
 			return nil
 		}
 		data, err := os.ReadFile(p)
@@ -601,6 +615,23 @@ func snapshotTree(root string) (map[string]treeEntry, error) {
 		return nil
 	})
 	return out, err
+}
+
+// linkEntry hashes the target of the symlink name. The "symlink:" prefix keeps
+// it apart from a file with the same content. copyProject moves absolute links
+// into the project along with the copy, so those are taken relative to root.
+func linkEntry(root, name string) (treeEntry, error) {
+	target, err := os.Readlink(name)
+	if err != nil {
+		return treeEntry{}, err
+	}
+	kind := "to"
+	if filepath.IsAbs(target) {
+		if in, err := filepath.Rel(root, target); err == nil && filepath.IsLocal(in) {
+			kind, target = "in", in
+		}
+	}
+	return treeEntry{sha256: "symlink:" + sha256Hex([]byte(kind+"\x00"+filepath.ToSlash(target))), link: true}, nil
 }
 
 func computePatchedTreeHash(before map[string]treeEntry, changed []string, after map[string][]byte) string {
@@ -620,7 +651,8 @@ func computePatchedTreeHash(before map[string]treeEntry, changed []string, after
 }
 
 // mutatedFiles lists the project files that no longer hold what will be
-// published. Files that did not exist before, such as build output, are fine.
+// published. Files that did not exist before, such as build output, are fine;
+// new symlinks are not, as they can change what a path in the project means.
 func mutatedFiles(before map[string]treeEntry, changed map[string][]byte, now map[string]treeEntry) []string {
 	want := make(map[string]string, len(before)+len(changed))
 	for rel, entry := range before {
@@ -632,6 +664,11 @@ func mutatedFiles(before map[string]treeEntry, changed map[string][]byte, now ma
 	var mutated []string
 	for rel, sum := range want {
 		if now[rel].sha256 != sum {
+			mutated = append(mutated, rel)
+		}
+	}
+	for rel, entry := range now {
+		if _, ok := want[rel]; !ok && entry.link {
 			mutated = append(mutated, rel)
 		}
 	}

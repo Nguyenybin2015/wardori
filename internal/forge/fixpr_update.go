@@ -124,9 +124,41 @@ func updateVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Pla
 	}
 	res, prErr := r.publish(ctx, open, PR{Title: title, Body: withEvidence(body, evidenceBlock), Head: branch, Base: base})
 	if prErr != nil && open != nil {
-		prErr = r.restore(ctx, branch, pushed, tip, prErr)
+		// The edit can have been applied although its answer was lost.
+		switch applied, readErr := r.client.hasEvidence(ctx, open.number, evidenceBlock); {
+		case readErr != nil:
+			prErr = fmt.Errorf("UNVERIFIED: %w; cannot tell whether the pull request was edited, so branch %s was left as pushed: check %s, or delete the branch and run again: %w", prErr, branch, open.url, readErr)
+		case applied:
+			res, prErr = FixPR{URL: open.url, Status: Updated}, nil
+		default:
+			prErr = r.restore(ctx, branch, pushed, tip, prErr)
+		}
 	}
 	return res, errors.Join(prErr, err)
+}
+
+// hasEvidence reads pull request number and reports whether its description
+// holds block.
+func (c *Client) hasEvidence(ctx context.Context, number int, block string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	var pr struct{ Body, Description *string }
+	path := c.repoPath("/pulls/%d", number)
+	if c.repo.Provider == GitLab {
+		path = c.repoPath("/merge_requests/%d", number)
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, nil, &pr); err != nil {
+		return false, err
+	}
+	body := pr.Body
+	if c.repo.Provider == GitLab {
+		body = pr.Description
+	}
+	if body == nil {
+		return false, errors.New("the answer has no description")
+	}
+	clean := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	return strings.Contains(clean(*body), clean(block)), nil
 }
 
 // restore puts branch back from pushed to previous after cause kept the pull
