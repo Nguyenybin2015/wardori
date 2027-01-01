@@ -36,6 +36,8 @@ func applyNPM(ctx context.Context, dir, file string, ups []Upgrade) ([]string, e
 		return applyPNPM(ctx, dir, file, ups)
 	case "yarn.lock":
 		return applyYarn(ctx, dir, file, ups)
+	case "bun.lock":
+		return applyBun(ctx, dir, file, ups)
 	}
 	base := path.Dir(file)
 	p, err := loadNPM(dir, file)

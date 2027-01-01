@@ -93,7 +93,7 @@ func TestOpenFixPR(t *testing.T) {
 
 	plan := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13"), pin("flask", "1.0", "1.1")}}
 	dir := filepath.Join(work, "app")
-	url, err := openFixPR(context.Background(), dir, "main", token, plan, "Body", newClient)
+	url, err := openVerifiedFixPR(context.Background(), dir, "main", token, plan, "Body", newClient, passingGateOpts())
 	if url != "https://new" || len(fix.Failed(err)) != 1 || fix.Failed(err)[0].Name != "flask" {
 		t.Fatal(url, err)
 	}
@@ -126,7 +126,7 @@ func TestOpenFixPR(t *testing.T) {
 	// Somebody pushes to the fix branch: a second run must keep their commit.
 	theirs := gitOut(t, bare, "-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", "-p", branch, "-m", "theirs", branch+"^{tree}")
 	gitOut(t, bare, "update-ref", "refs/heads/"+branch, theirs)
-	if url, err := openFixPR(context.Background(), dir, "main", token, plan, "Body", newClient); err != nil || url != "https://new" {
+	if url, err := openVerifiedFixPR(context.Background(), dir, "main", token, plan, "Body", newClient, passingGateOpts()); err != nil || url != "https://new" {
 		t.Fatal(url, err)
 	}
 	if got := gitOut(t, bare, "rev-parse", branch); got != theirs {
@@ -136,6 +136,14 @@ func TestOpenFixPR(t *testing.T) {
 
 func TestOpenFixPRErrors(t *testing.T) {
 	bare, work := newRepo(t)
+	api := newFakeAPI(t, GitHub)
+	newClient := func(r Repo, tok string) (*Client, error) {
+		c, err := New(r, tok)
+		if err == nil {
+			c.BaseURL = api.URL
+		}
+		return c, err
+	}
 	dir := filepath.Join(work, "app")
 	good := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13")}}
 	for name, tc := range map[string]struct {
@@ -148,7 +156,7 @@ func TestOpenFixPRErrors(t *testing.T) {
 		"invalid base":  {"--upload-pack=x y", good, "invalid base"},
 		"nothing works": {"main", fix.Plan{Upgrades: []fix.Upgrade{pin("flask", "1.0", "1.1")}}, "no file changed"},
 	} {
-		if url, err := openFixPR(context.Background(), dir, tc.base, token, tc.plan, "", New); err == nil || url != "" || !strings.Contains(err.Error(), tc.want) {
+		if url, err := openVerifiedFixPR(context.Background(), dir, tc.base, token, tc.plan, "", newClient, passingGateOpts()); err == nil || url != "" || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %q %v", name, url, err)
 		}
 	}

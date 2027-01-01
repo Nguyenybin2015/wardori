@@ -275,6 +275,8 @@ func installUpgraded(ctx context.Context, stage, venv string, ups []Upgrade) ([]
 				} else {
 					_, err = run(ctx, in(dir), jsEnv, "yarn", "install", "--immutable")
 				}
+			case "bun.lock":
+				_, err = run(ctx, in(dir), jsEnv, "bun", "install", "--frozen-lockfile", "--ignore-scripts")
 			default:
 				_, err = run(ctx, in(dir), nil, "npm", "ci", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error")
 			}

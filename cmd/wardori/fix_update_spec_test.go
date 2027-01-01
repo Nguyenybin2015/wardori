@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -35,6 +37,34 @@ func fixRepo(t *testing.T) (dir, bare string, prs *[]map[string]any) {
 	dir, bare = t.TempDir(), filepath.Join(t.TempDir(), "bare.git")
 	const remote = "https://github.com/own/r.git"
 	writeFile(t, filepath.Join(dir, "requirements.txt"), "django==3.2\n")
+	writeFile(t, filepath.Join(dir, ".wardori.yml"), "version: 1\nbuild_cmd: 'true'\ntest_cmd: 'echo \"{\\\"discovered\\\":1,\\\"passed\\\":1,\\\"failed\\\":0}\"'\n")
+	prevRescan := prRescanFunc
+	prRescanFunc = func(_ context.Context, targetDir, _ string) (*model.Report, error) {
+		data, _ := os.ReadFile(filepath.Join(targetDir, "requirements.txt"))
+		rep := &model.Report{
+			SchemaVersion: 1,
+			TargetType:    "directory",
+			Scanners: []model.ScannerRun{
+				{Name: "osv-scanner", Kinds: []model.Kind{model.KindSCA}, Status: "ok"},
+				{Name: "trivy", Kinds: []model.Kind{model.KindSCA, model.KindIaC, model.KindLicense}, Status: "ok"},
+				{Name: "opengrep", Kinds: []model.Kind{model.KindCode}, Status: "ok"},
+				{Name: "gitleaks", Kinds: []model.Kind{model.KindSecret}, Status: "ok"},
+				{Name: "coverage", Kinds: []model.Kind{}, Status: "ok"},
+			},
+		}
+		if strings.Contains(string(data), "django==3.2\n") {
+			rep.Findings = []model.Finding{{
+				Fingerprint: "fp-django",
+				Kind:        model.KindSCA,
+				RuleID:      "CVE-1",
+				Severity:    model.High,
+				Sources:     []string{"osv-scanner"},
+				Package:     &model.Package{Ecosystem: "pypi", Name: "django", Version: "3.2", File: "requirements.txt", Direct: true},
+			}}
+		}
+		return rep, nil
+	}
+	t.Cleanup(func() { prRescanFunc = prevRescan })
 	for _, args := range [][]string{
 		{"init", "-q", "-b", "main"},
 		{"init", "-q", "--bare", "-b", "main", bare},
@@ -74,7 +104,8 @@ func fixRepo(t *testing.T) (dir, bare string, prs *[]map[string]any) {
 		case req.Method == http.MethodPost && req.URL.Path == "/repos/own/r/pulls":
 			n := len(*prs) + 1
 			pr := map[string]any{"number": n, "html_url": fmt.Sprintf("https://github.com/own/r/pull/%d", n), "state": "open", "merged_at": nil,
-				"title": in["title"], "body": in["body"], "base": map[string]any{"ref": in["base"]},
+				"created_at": time.Now().UTC().Format(time.RFC3339),
+				"title":      in["title"], "body": in["body"], "base": map[string]any{"ref": in["base"]},
 				"head": map[string]any{"ref": in["head"], "repo": map[string]any{"full_name": "own/r"}}}
 			*prs = append(*prs, pr)
 			return reply(201, pr)

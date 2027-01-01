@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Nguyenybin2015/wardori/internal/fix"
 )
@@ -29,6 +30,7 @@ type statefulPR struct {
 	head, base  string
 	title, body string
 	fork        bool
+	createdAt   time.Time
 }
 
 // prAPI imitates the pull request endpoints of both providers, with state.
@@ -73,6 +75,11 @@ func (a *prAPI) add(pr statefulPR) *statefulPR {
 }
 
 func (a *prAPI) json(p *statefulPR) map[string]any {
+	created := p.createdAt
+	if created.IsZero() {
+		created = time.Now().UTC()
+	}
+	createdStr := created.UTC().Format(time.RFC3339)
 	if a.provider == GitLab {
 		state, source := p.state, 1
 		if state == "open" {
@@ -82,7 +89,7 @@ func (a *prAPI) json(p *statefulPR) map[string]any {
 			source = 2
 		}
 		return map[string]any{"id": 1000 + p.number, "iid": p.number, "web_url": a.url(p.number), "state": state, "title": p.title,
-			"description": p.body, "source_branch": p.head, "target_branch": p.base, "source_project_id": source, "target_project_id": 1}
+			"description": p.body, "source_branch": p.head, "target_branch": p.base, "source_project_id": source, "target_project_id": 1, "created_at": createdStr}
 	}
 	state, repo := p.state, "Own/R" // GitHub names ignore case
 	var mergedAt any
@@ -93,7 +100,7 @@ func (a *prAPI) json(p *statefulPR) map[string]any {
 		repo = "own/r-fork"
 	}
 	return map[string]any{"id": 1000 + p.number, "number": p.number, "html_url": a.url(p.number), "state": state, "merged_at": mergedAt,
-		"title": p.title, "body": p.body, "base": map[string]any{"ref": p.base},
+		"title": p.title, "body": p.body, "created_at": createdStr, "base": map[string]any{"ref": p.base},
 		"head": map[string]any{"ref": p.head, "repo": map[string]any{"full_name": repo}}}
 }
 
@@ -243,13 +250,13 @@ func (e *updateEnv) countPushes() int {
 func (e *updateEnv) runIn(clone, base string, p fix.Plan) result {
 	e.Helper()
 	pushes, writes := e.countPushes(), len(e.api.writes)
-	pr, err := updateFixPR(context.Background(), filepath.Join(clone, "app"), base, token, p, "Body", func(r Repo, tok string) (*Client, error) {
+	pr, err := updateVerifiedFixPR(context.Background(), filepath.Join(clone, "app"), base, token, p, "Body", func(r Repo, tok string) (*Client, error) {
 		c, err := New(r, tok)
 		if err == nil {
 			c.BaseURL = e.api.URL
 		}
 		return c, err
-	})
+	}, passingGateOpts())
 	if err != nil && strings.Contains(err.Error(), token) {
 		e.Errorf("token in error: %v", err)
 	}
@@ -334,13 +341,13 @@ func django(to string) fix.Plan {
 
 func TestF1_OpenFixPRUnchanged(t *testing.T) {
 	e := newUpdateEnv(t, GitHub)
-	url, err := openFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, django("3.2.13"), "Body", func(r Repo, tok string) (*Client, error) {
+	url, err := openVerifiedFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, django("3.2.13"), "Body", func(r Repo, tok string) (*Client, error) {
 		c, err := New(r, tok)
 		if err == nil {
 			c.BaseURL = e.api.URL
 		}
 		return c, err
-	})
+	}, passingGateOpts())
 	if err != nil || url != e.api.url(1) || !slices.Equal(e.api.writes, []string{e.api.create()}) {
 		t.Fatal(url, err, e.api.writes)
 	}
@@ -348,7 +355,9 @@ func TestF1_OpenFixPRUnchanged(t *testing.T) {
 	if !regexp.MustCompile(`^wardori/fix-[0-9a-f]{12}$`).MatchString(branch) {
 		t.Errorf("branch %q", branch)
 	}
-	if got := e.api.payloads[0]; got["body"] != "Body" || got["head"] != branch {
+	got := e.api.payloads[0]
+	body, _ := got["body"].(string)
+	if !strings.HasPrefix(body, "Body") || !strings.Contains(body, "Remediation Evidence Block") || got["head"] != branch {
 		t.Errorf("payload %v", got)
 	}
 	if msg := gitOut(t, e.bare, "log", "-1", "--format=%B", branch); strings.Contains(msg, "Wardori-Fix") {

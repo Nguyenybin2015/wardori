@@ -32,6 +32,7 @@ type Client struct {
 	repo  Repo
 	token string
 	http  *http.Client
+	now   func() time.Time
 }
 
 type PR struct{ Title, Body, Head, Base string }

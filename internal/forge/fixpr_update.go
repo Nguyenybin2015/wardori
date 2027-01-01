@@ -37,18 +37,28 @@ type FixPR struct {
 // alone, and a pull request that somebody has closed is not opened again for
 // the same upgrades. Each directory of a repository has its own. Like OpenFixPR it can return both a result and an error.
 func UpdateFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body string) (FixPR, error) {
+	return UpdateVerifiedFixPR(ctx, dir, base, token, p, body, FixGateOptions{})
+}
+
+// UpdateVerifiedFixPR keeps one pull request per base branch up to date with p,
+// enforcing Gate 4 verification before every push and PR create/update.
+func UpdateVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body string, gate FixGateOptions) (FixPR, error) {
 	sub, err := (&git{dir: dir}).run(ctx, "rev-parse", "--show-prefix")
 	if err != nil {
 		return FixPR{}, err
 	}
 	if sub == "" {
-		return updateFixPR(ctx, dir, base, token, p, body, New)
+		return updateVerifiedFixPR(ctx, dir, base, token, p, body, New, gate)
 	}
-	return updateFixPR(ctx, dir, base, token, p, body, New, sub)
+	return updateVerifiedFixPR(ctx, dir, base, token, p, body, New, gate, sub)
 }
 
 func updateFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body string, newClient func(Repo, string) (*Client, error), sub ...string) (FixPR, error) {
-	r, err := newFixRepo(ctx, dir, base, token, p, newClient)
+	return updateVerifiedFixPR(ctx, dir, base, token, p, body, newClient, FixGateOptions{}, sub...)
+}
+
+func updateVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body string, newClient func(Repo, string) (*Client, error), gate FixGateOptions, sub ...string) (FixPR, error) {
+	r, err := newFixRepo(ctx, dir, base, token, p, newClient, gate)
 	if err != nil {
 		return FixPR{}, err
 	}
@@ -93,6 +103,11 @@ func updateFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body 
 		if open != nil && strings.Contains(open.body, marker) {
 			return FixPR{URL: open.url, Status: Unchanged}, nil
 		}
+		if open == nil {
+			if err := r.checkRateLimit(ctx); err != nil {
+				return FixPR{}, err
+			}
+		}
 		// An earlier run pushed the commit and then failed.
 		title, _, _ := strings.Cut(mine.message, "\n")
 		failed := slices.DeleteFunc(slices.Clone(p.Upgrades), func(u fix.Upgrade) bool {
@@ -103,11 +118,16 @@ func updateFixPR(ctx context.Context, dir, base, token string, p fix.Plan, body 
 		return r.publish(ctx, open, PR{Title: title, Body: withFailed(body, failed), Head: branch, Base: base})
 	}
 
-	title, failed, applyErr := r.push(ctx, baseSHA, branch, tip, p, plan)
+	if open == nil {
+		if err := r.checkRateLimit(ctx); err != nil {
+			return FixPR{}, err
+		}
+	}
+	title, failed, evidenceBlock, applyErr := r.push(ctx, baseSHA, branch, tip, p, plan)
 	if title == "" {
 		return FixPR{}, applyErr
 	}
-	res, err := r.publish(ctx, open, PR{Title: title, Body: withFailed(body, failed), Head: branch, Base: base})
+	res, err := r.publish(ctx, open, PR{Title: title, Body: withEvidence(withFailed(body, failed), evidenceBlock), Head: branch, Base: base})
 	return res, errors.Join(err, applyErr)
 }
 

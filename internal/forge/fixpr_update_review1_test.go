@@ -15,13 +15,13 @@ import (
 
 func (e *updateEnv) runAs(dir string, p fix.Plan) FixPR {
 	e.Helper()
-	pr, err := updateFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, p, "Body", func(r Repo, tok string) (*Client, error) {
+	pr, err := updateVerifiedFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, p, "Body", func(r Repo, tok string) (*Client, error) {
 		c, err := New(r, tok)
 		if err == nil {
 			c.BaseURL = e.api.URL
 		}
 		return c, err
-	}, dir)
+	}, passingGateOpts(), dir)
 	if err != nil {
 		e.Fatal(err)
 	}
