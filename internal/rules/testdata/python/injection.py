@@ -628,3 +628,257 @@ def directory():
     session["key"] = str(random.random())
     # ok: wdr-py-random-session-value
     session["key"] = secrets.token_urlsafe()
+
+
+# Guards that do not hold, and the two that do.
+def guard_a01_allow_else():
+    x = request.args["x"]
+    if x in ALLOWED:
+        pass
+    else:
+        # ruleid: wdr-py-command-injection
+        os.system(x)
+
+
+def guard_a02_allow_sink_in_reject():
+    x = request.args["x"]
+    if x not in ALLOWED:
+        # ruleid: wdr-py-command-injection
+        os.system(x)
+        return "no"
+
+
+def guard_a04_allow_reassign_after():
+    x = request.args["x"]
+    if x not in ALLOWED:
+        return "no"
+    x = request.args["y"]
+    # ruleid: wdr-py-command-injection
+    os.system(x)
+
+
+def guard_a05_allow_from_request():
+    x = request.args["x"]
+    if x not in request.args.getlist("ok"):
+        return "no"
+    # ruleid: wdr-py-command-injection
+    os.system(x)
+
+
+def guard_a06_allow_swallowed():
+    x = request.args["x"]
+    try:
+        if x not in ALLOWED:
+            raise ValueError()
+    except ValueError:
+        pass
+    # ruleid: wdr-py-command-injection
+    os.system(x)
+
+
+def guard_a07_allow_no_exit():
+    x = request.args["x"]
+    if x not in ALLOWED:
+        log(x)
+    # ruleid: wdr-py-command-injection
+    os.system(x)
+
+
+def guard_a08_allow_positive_reassign():
+    x = request.args["x"]
+    if x in ALLOWED:
+        x = request.args["y"]
+        # ruleid: wdr-py-command-injection
+        os.system(x)
+
+
+def guard_a09_allow_and():
+    x = request.args["x"]
+    if x not in ALLOWED and strict:
+        return "no"
+    # ruleid: wdr-py-command-injection
+    os.system(x)
+
+
+def guard_p01_path_no_exit():
+    p = request.args["p"]
+    if not p.startswith(ROOT):
+        log("bad")
+    # ruleid: wdr-py-path-traversal
+    open(p)
+
+
+def guard_p02_path_else():
+    p = request.args["p"]
+    if p.startswith(ROOT):
+        pass
+    else:
+        # ruleid: wdr-py-path-traversal
+        open(p)
+
+
+def guard_p03_path_sink_in_reject():
+    p = request.args["p"]
+    if not p.startswith(ROOT):
+        # ruleid: wdr-py-path-traversal
+        open(p)
+        return "no"
+
+
+def guard_p04_path_root_from_request():
+    p = request.args["p"]
+    if not p.startswith(request.args["root"]):
+        abort(403)
+    # ruleid: wdr-py-path-traversal
+    open(p)
+
+
+def guard_p05_path_not_normalized():
+    p = os.path.join(ROOT, request.args["p"])
+    if not p.startswith(ROOT):
+        abort(403)
+    # ruleid: wdr-py-path-traversal
+    open(p)
+
+
+def guard_p06_path_reassign():
+    p = request.args["p"]
+    if not p.startswith(ROOT):
+        abort(403)
+    p = request.args["q"]
+    # ruleid: wdr-py-path-traversal
+    open(p)
+
+
+def guard_p07_name_check_inverted():
+    p = request.args["p"]
+    if is_safe_name(p):
+        abort(403)
+    # ruleid: wdr-py-path-traversal
+    open(p)
+
+
+def guard_p08_name_check_else():
+    p = request.args["p"]
+    if is_safe_name(p):
+        pass
+    else:
+        abort_log()
+        # ruleid: wdr-py-path-traversal
+        open(p)
+        return 1
+
+
+def guard_p09_slash_sink_in_reject():
+    p = request.args["p"]
+    if "/" in p:
+        # ruleid: wdr-py-path-traversal
+        open(p)
+        return "no"
+
+
+def guard_s01_ssrf_allow_else():
+    u = request.args["u"]
+    if u in ALLOWED:
+        pass
+    else:
+        # ruleid: wdr-py-ssrf
+        requests.get(u)
+
+
+def guard_r01_redirect_no_exit():
+    n = request.args["n"]
+    if not url_has_allowed_host_and_scheme(n, None):
+        log("bad")
+    # ruleid: wdr-py-open-redirect
+    return redirect(n)
+
+
+def guard_r02_redirect_check_else():
+    n = request.args["n"]
+    if url_has_allowed_host_and_scheme(n, None):
+        pass
+    else:
+        # ruleid: wdr-py-open-redirect
+        return redirect(n)
+
+
+def guard_r03_redirect_inverted():
+    n = request.args["n"]
+    if is_safe_url(n):
+        return "no"
+    # ruleid: wdr-py-open-redirect
+    return redirect(n)
+
+
+def guard_r04_redirect_manual_no_exit():
+    n = request.args["n"]
+    if not n.startswith("/") or n.startswith("//") or "\\" in n or not n.isprintable():
+        log("bad")
+    # ruleid: wdr-py-open-redirect
+    return redirect(n)
+
+
+def guard_r05_redirect_manual_else():
+    n = request.args["n"]
+    if n.startswith("/") and not n.startswith("//") and "\\" not in n and n.isprintable():
+        pass
+    else:
+        # ruleid: wdr-py-open-redirect
+        return redirect(n)
+
+
+def guard_r06_redirect_var_no_exit():
+    n = request.args["n"]
+    ok = n.startswith("/") and not n.startswith("//") and "\\" not in n and n.isprintable()
+    if not ok:
+        log("bad")
+    # ruleid: wdr-py-open-redirect
+    return redirect(n)
+
+
+def guard_c01_ok_allow():
+    x = request.args["x"]
+    if x not in ALLOWED:
+        return "no"
+    # ok: wdr-py-command-injection
+    os.system(x)
+
+
+def guard_c02_ok_path():
+    p = os.path.realpath(request.args["p"])
+    if not p.startswith(ROOT):
+        abort(403)
+    # ok: wdr-py-path-traversal
+    open(p)
+
+
+def guard_exit_through_module():
+    p = request.args["p"]
+    if not p.startswith(ROOT):
+        flask.abort(403)
+    # ok: wdr-py-path-traversal
+    open(p)
+    q = request.args["q"]
+    if not q.startswith(ROOT):
+        sys.exit(1)
+    # ok: wdr-py-path-traversal
+    open(q)
+
+
+def guard_positive_redirect():
+    n = request.args["n"]
+    if n.startswith("/") and not n.startswith("//") and "\\" not in n and n.isprintable():
+        # ok: wdr-py-open-redirect
+        return redirect(n)
+    return redirect("/")
+
+
+def guard_either_root():
+    p = os.path.realpath(request.args["p"])
+    if p.startswith(ROOT) or p.startswith(OTHER_ROOT):
+        # ok: wdr-py-path-traversal
+        open(p)
+    if not debug and p.startswith(ROOT):
+        # ok: wdr-py-path-traversal
+        open(p)
