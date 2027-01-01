@@ -2,6 +2,19 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com). Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+- `wardori hook install` also installs a Claude Code `PreToolUse` hook, which runs `wardori verify` before a
+  `git commit` or `git push` and blocks it on findings, on an incomplete check and on its own failure.
+  `--claude-code` installs the Claude Code hooks only
+- `wardori hook uninstall --claude-code`
+- `wardori doctor` checks the binary, the SHA-256 of the installed scanners and the hooks, and says how to repair them
+
+### Changed
+- `.claude/settings.json` is copied to `settings.json.wardori-backup-<time>` before it is changed, and keeps its permissions
+- `wardori tools install` refuses a scanner without a pinned SHA-256 before it downloads anything
+
 ## 0.6.0 - 2026-12-31
 
 ### Security

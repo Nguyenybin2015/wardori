@@ -68,6 +68,21 @@ wardori hook install
 
 `wardori hook install` configures local security hooks for supported coding agents (such as Claude Code and Cursor) so secret checks, targeted scans, or post-edit verification run automatically and fail closed when a scanner crashes. The Claude Code hook sends Claude back with the findings once per turn. If the check still fails after that, it lets Claude finish and warns you. See [how well this works](benchmarks.md#the-claude-code-hook). The Cursor rule is an instruction to the agent and cannot block it. The git hook checks the staged files. Local hooks can be skipped (`git commit --no-verify`), so keep the same check in CI. Preview changes with `wardori hook install --dry-run`, or inspect and remove installed hooks directly in the generated files (`.git/hooks/pre-commit`, `.claude/settings.json`, `.cursor/rules/wardori-verify.mdc`).
 
+### Before a commit or push (Claude Code)
+
+`wardori hook install --claude-code` installs only the Claude Code hooks. Besides the `Stop` hook this is a `PreToolUse` hook: when a shell command mentions `git` together with `commit` or `push`, it runs `wardori verify` on the repository Claude Code is working in, and stops the command if there are findings that fail the policy, the check is incomplete, or Wardori cannot run. The reason goes to Claude on stderr with exit code 2. Other commands pass, so the agent can still repair what was found.
+
+- The hook holds the absolute path of the binary that installed it. Do not commit that entry for other machines; after moving the binary, install again.
+- It sets `onFailure: "block"`, which Claude Code 2.1.295 and later use for timeouts. Every other failure becomes exit code 2 in the command itself.
+- It is a check against mistakes, not a sandbox: a script or a git alias that commits is not seen, and `git -C <other repository>` is checked in the current one.
+- It does not check packages before they are installed. A vulnerable or denied dependency is found in the changed files at commit time.
+
+Remove the Claude Code hooks with `wardori hook uninstall --claude-code`; your own hooks and settings stay.
+
+### Check the setup (`wardori doctor`)
+
+`wardori doctor` checks the binary, the SHA-256 of the installed scanners and the hooks of the project, without changing anything. It exits 0 when healthy (warnings, such as a hook that is not installed, included) and 2 when something has to be fixed, with the command that fixes it.
+
 ## 4. Install the Agent Skill
 
 Copy the skill folder into the directory your agent loads skills from, for example Claude Code:

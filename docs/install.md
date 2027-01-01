@@ -69,6 +69,7 @@ wardori fix .                           # show the dependency upgrade plan
 wardori fix . --apply --verify          # keep upgrades only if verify_cmd passes with them
 wardori verify --baseline before.json . # confirm patched findings are gone without regressions
 wardori hook install                    # install local hooks for AI coding agents
+wardori doctor                          # check the binary, the scanners and the hooks
 ```
 
 Exit codes: `0` clean, `1` policy violated, `2` scan incomplete (a scanner failed).
