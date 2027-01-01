@@ -42,7 +42,9 @@ $ wardori fix . --pr --policy-ref HEAD                       # relock, build, te
 
 Shortened output of [`docs/demo/run-60s-demo.sh`](docs/demo/run-60s-demo.sh), which runs all three for real; the fix
 goes to a stand-in forge on your own machine. [`docs/demo/wardori-60s.tape`](docs/demo/wardori-60s.tape) records it with
-VHS. See [what the demo needs and what is staged](docs/demo/README.md).
+VHS. See [what the demo needs and what is staged](docs/demo/README.md). So far each beat has run on the build of its own
+gate only; all three from one binary need the integrated `v0.6.0`
+([details](docs/demo/README.md#which-build-each-beat-was-checked-on)).
 
 ## Install
 
@@ -81,8 +83,22 @@ If you need what is in the last column and not in Wardori, use that tool.
 
 ## Honest limits and reproducibility
 
-- **What is checked per language, and what the rules miss**, including guard shapes that hide a finding:
-  [docs/coverage.md](docs/coverage.md).
+- **Code analysis is not whole-program analysis, and not sound.** Of the 156 rules, 82 are taint rules and the other 74
+  match the shape of the code where it stands. Taint rules do not stop at one function (intra-procedural): they follow
+  calls between functions in one file and, in a scan of the whole project, across the files that the engine can link
+  (inter-procedural, as far as its call graph goes). Across files, count on ES-module and Python imports only. CommonJS
+  `require` with destructuring is not followed, a file that is absent from the engine's call graph gets no cross-file
+  analysis, and neither does a `wardori verify` of a few changed files.
+- **Some limits are Tier-B:** known gaps, documented and still open, in the best-effort syntactic patterns that decide
+  whether a value was checked. Such a guard is judged by its shape, not by what it does at run time. In JavaScript and
+  TypeScript these miss findings:
+  - dynamic lookup before a request: a URL reassigned after the check (`nv48`), a check whose result is ignored
+    (`nv49`), a host name read another way (`nv50`);
+  - aliasing: `const p = u.pathname; res.redirect(p)` is not reported (`nv15`);
+  - control flow: not every path between the check and the use is followed, for example a `let` reassigned inside a
+    closure.
+
+  The full list per language, with these labels, is in [docs/coverage.md](docs/coverage.md) once Gate 1 is merged.
 - **On 12 pinned repositories, 7 scans had a coverage gap** (files not analysed, dependencies without a lockfile):
   [docs/benchmarks.md](docs/benchmarks.md). Reproduce with one command: `scripts/benchmark-v060.sh`.
 - A partly checked scan exits `2` only with `--strict` or `--receipt`; without them only a failed scanner does.

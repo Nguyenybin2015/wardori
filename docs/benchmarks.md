@@ -18,7 +18,7 @@ ran out of time.
 
 | Repository | Commit | Seconds | Peak RSS, MB | Findings | Actionable | Not checked |
 |---|---|---:|---:|---:|---:|---|
-| juice-shop | `2ce4a9b3` | 22.8 | 677 | 444 | 208 | 4 files only partly analysed; 439 TypeScript files not followed across files |
+| juice-shop | `2ce4a9b3` | 22.8 | 677 | 444 | 208 | 4 files only partly analysed; 439 TypeScript and 10 JavaScript files not followed across files |
 | NodeGoat | `c5cb68a7` | 4.9 | 301 | 410 | 260 | |
 | WebGoat | `f72e175d` | 50.7 | 1028 | 100 | 73 | 2 Java files; dependencies of `pom.xml` |
 | Vulnerable-Flask-App | `b6a4f97a` | 8.6 | 272 | 105 | 52 | |

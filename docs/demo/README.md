@@ -12,6 +12,21 @@ The script holds each beat for 20 seconds so that it can be read. The commands a
 beats took 1.4 s, 1.5 s and 5.7 s on the machine of the [benchmarks](../benchmarks.md), with databases and npm cache
 already downloaded.
 
+## Which build each beat was checked on
+
+This was done on 2027-01-02, before Gates 1–5 were integrated. Each beat was run alone, with a binary built from the
+commit named here:
+
+| Beat | Command | Gate | Commit | Exit |
+|---|---|---|---|---:|
+| 1 | `wardori admit` | 3 | `704862b` | `1` |
+| 2 | `wardori scan --receipt` | 2 | `0fb0fdd` | `2` |
+| 3 | `wardori fix --pr` | 4 | `4261e93` | `0` |
+
+No one of these commits is the release. **To run all three beats from a single binary you need the integrated `v0.6.0`
+build, with Gates 1–5 merged.** A binary built from this demo's own branch alone has no `admit`, so the script stops at
+its first check, before any beat.
+
 ## Run it in a terminal
 
 ```bash
