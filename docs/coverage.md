@@ -53,7 +53,10 @@ check by its shape, not by what it does at run time. A function named like a
 check is trusted by its name, and so is a list named like a list of allowed
 values. Anything listed below as a miss is a finding you will not get.
 
-### Python
+The Python and JavaScript lists below are **Tier-B** limits: known gaps that are
+documented and still open.
+
+### Python: Tier-B limits
 
 Not reported, although the value is not really checked:
 
@@ -79,7 +82,7 @@ Reported although the code may be safe:
 - A new value taken from the request after a check is used in the next
   statement.
 
-### JavaScript and TypeScript
+### JavaScript and TypeScript: Tier-B limits
 
 Not reported, although the value is not really checked:
 
@@ -89,11 +92,14 @@ Not reported, although the value is not really checked:
 - A checked `let` variable reassigned inside a closure by destructuring, through
   a parameter of the same name, or in a named inner function.
 - With `Object.entries`, checking the key and then using the value.
-- Redirect rules: `const p = u.pathname; res.redirect(p)`, where `pathname` may
-  start with `//`.
-- SSRF through a DNS lookup check: the rule expects `const host = url.hostname`.
-  Other ways to get the name, a helper that only returns true or false, or a
-  reassigned `let` are not followed.
+- Redirect rules, aliasing caveat (`nv15`): `res.redirect(u.pathname)` is
+  reported, but `const p = u.pathname; res.redirect(p)` is not, and `pathname`
+  may start with `//`.
+- SSRF through a DNS lookup check (dynamic lookup misses): the rule expects
+  `const host = url.hostname`. It does not follow:
+  - `nv48`: a `let` URL that is reassigned after the check.
+  - `nv49`: a helper that only returns true or false, with the result ignored.
+  - `nv50`: the name read another way, such as `const h = url.hostname`.
 
 Reported although the code may be safe:
 
