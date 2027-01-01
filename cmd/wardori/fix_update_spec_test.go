@@ -31,6 +31,7 @@ func djangoReport(t *testing.T, fixed string) string {
 // fixRepo is a clone of a GitHub repository whose API keeps its pull requests in prs.
 func fixRepo(t *testing.T) (dir, bare string, prs *[]map[string]any) {
 	clearForgeEnv(t)
+	installFakePython(t)
 	t.Setenv("GITHUB_TOKEN", "gh-tok")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -355,4 +356,20 @@ esac
 			}
 		})
 	}
+}
+
+// installFakePython makes virtual environments whose pip only records its
+// arguments, so that no test installs from the network.
+func installFakePython(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	script := `#!/bin/sh
+mkdir -p "$3/bin"
+printf '#!/bin/sh\necho "$@" > "%s/installed"\n' "$3" > "$3/bin/python"
+chmod +x "$3/bin/python"
+`
+	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }

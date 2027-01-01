@@ -42,6 +42,7 @@ func newRepo(t *testing.T) (bare, work string) {
 		t.Skip(err)
 	}
 	clearForgeEnv(t)
+	installFakePython(t)
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("TMPDIR", t.TempDir())
@@ -126,8 +127,12 @@ func TestOpenFixPR(t *testing.T) {
 	// Somebody pushes to the fix branch: a second run must keep their commit.
 	theirs := gitOut(t, bare, "-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", "-p", branch, "-m", "theirs", branch+"^{tree}")
 	gitOut(t, bare, "update-ref", "refs/heads/"+branch, theirs)
-	if url, err := openVerifiedFixPR(context.Background(), dir, "main", token, plan, "Body", newClient, passingGateOpts()); err != nil || url != "https://new" {
+	// The API lists no pull request for it, and nothing is verified for a new one.
+	if url, err := openVerifiedFixPR(context.Background(), dir, "main", token, plan, "Body", newClient, passingGateOpts()); url != "" || err == nil || !strings.Contains(err.Error(), "UNVERIFIED") {
 		t.Fatal(url, err)
+	}
+	if len(api.bodies) != 1 {
+		t.Errorf("opened another pull request: %v", api.bodies)
 	}
 	if got := gitOut(t, bare, "rev-parse", branch); got != theirs {
 		t.Error("overwrote somebody else's commit")
@@ -221,4 +226,20 @@ func TestGitAuthentication(t *testing.T) {
 			t.Errorf("%s: token configured", remote)
 		}
 	}
+}
+
+// installFakePython makes virtual environments whose pip only records its
+// arguments, so that no test installs from the network.
+func installFakePython(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	script := `#!/bin/sh
+mkdir -p "$3/bin"
+printf '#!/bin/sh\necho "$@" > "%s/installed"\n' "$3" > "$3/bin/python"
+chmod +x "$3/bin/python"
+`
+	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }

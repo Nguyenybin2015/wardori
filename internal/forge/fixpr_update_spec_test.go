@@ -301,6 +301,17 @@ func (e *updateEnv) pushBase(file, data string) {
 	gitOut(e.T, e.dev, "push", "-q", "origin", "main")
 }
 
+// refused checks a run that met a branch without evidence from that run.
+func (e *updateEnv) refused(r result) {
+	e.Helper()
+	if r.err == nil || !strings.Contains(r.err.Error(), "UNVERIFIED") || r.FixPR != (FixPR{}) {
+		e.Fatalf("got %+v, error %v; want UNVERIFIED", r.FixPR, r.err)
+	}
+	if r.pushes != 0 || len(r.writes) != 0 {
+		e.Fatalf("refused with %d pushes and writes %v", r.pushes, r.writes)
+	}
+}
+
 // commit creates a commit in the bare repository without moving a branch.
 func (e *updateEnv) commit(tree, message string, parents ...string) string {
 	args := []string{"-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", "-m", message}
@@ -423,7 +434,12 @@ func TestF3_TokenNotInErrors(t *testing.T) {
 				e.Errorf("create: %v", r.err)
 			}
 			e.api.fail = ""
-			e.want(e.run(django("3.2.13")), Opened, e.api.url(1), 0, e.api.create())
+			// The pushed branch has no evidence from a new run.
+			if r := e.run(django("3.2.13")); r.err == nil || len(r.writes) != 0 {
+				e.Errorf("recovery: %v %v", r.err, r.writes)
+			}
+			gitOut(e.T, e.bare, "update-ref", "-d", "refs/heads/"+e.branch)
+			e.opened(django("3.2.13"))
 			e.api.fail, _, _ = strings.Cut(e.api.update(1), " ")
 			if r := e.run(django("3.2.14")); r.err == nil || !strings.Contains(r.err.Error(), "***") {
 				e.Errorf("update: %v", r.err)
@@ -549,24 +565,6 @@ func TestF8_Unchanged(t *testing.T) {
 	})
 }
 
-func TestF8_OpensAfterFailedAttempt(t *testing.T) {
-	eachProvider(t, func(e *updateEnv) {
-		e.api.fail = "POST"
-		if r := e.run(django("3.2.13")); r.err == nil || r.pushes != 1 {
-			e.Fatalf("%d pushes, error %v", r.pushes, r.err)
-		}
-		sha := e.sha(e.branch)
-		e.api.fail = ""
-		e.want(e.run(django("3.2.13")), Opened, e.api.url(1), 0, e.api.create())
-		if e.sha(e.branch) != sha {
-			e.Error("branch moved")
-		}
-		if want := "<!-- wardori-fix: " + e.checkCommit() + " -->"; !strings.HasPrefix(e.api.prs[0].body, want) {
-			e.Errorf("body %q, want prefix %q", e.api.prs[0].body, want)
-		}
-	})
-}
-
 func TestF9_PlanChanged(t *testing.T) {
 	eachProvider(t, func(e *updateEnv) {
 		e.opened(django("3.2.13"))
@@ -665,7 +663,6 @@ func TestF10_OpensAgain(t *testing.T) {
 	}{
 		{"closed with another plan", "closed", "", other, false, 1},
 		{"closed with another plan, branch deleted", "closed", "", other, true, 1},
-		{"merged", "merged", "", same, false, 0},
 		{"merged, branch deleted", "merged", "", same, true, 1},
 		{"closed, then merged", "closed", "merged", same, true, 1},
 	} {
@@ -691,6 +688,16 @@ func TestF10_OpensAgain(t *testing.T) {
 	}
 }
 
+// The merged commit is still on the branch: opening it again would need no push,
+// and so would skip verification.
+func TestF10_MergedBranchKeptIsRefused(t *testing.T) {
+	eachProvider(t, func(e *updateEnv) {
+		e.opened(django("3.2.13"))
+		e.api.prs[0].state = "merged"
+		e.refused(e.run(django("3.2.13")))
+	})
+}
+
 func TestF10_LatestPullRequestDecides(t *testing.T) {
 	eachProvider(t, func(e *updateEnv) {
 		e.opened(django("3.2.13"))
@@ -711,7 +718,10 @@ func TestF10_ForksAndOtherBasesIgnored(t *testing.T) {
 			eachProvider(t, func(e *updateEnv) {
 				e.opened(django("3.2.13"))
 				change(e.api.prs[0])
-				e.want(e.run(django("3.2.13")), Opened, e.api.url(2), 0, e.api.create())
+				// That one is not ours, so the branch has no pull request.
+				e.refused(e.run(django("3.2.13")))
+				gitOut(e.T, e.bare, "update-ref", "-d", "refs/heads/"+e.branch)
+				e.want(e.run(django("3.2.13")), Opened, e.api.url(2), 1, e.api.create())
 				// A newer one that does not count must not hide ours either.
 				hidden := *e.api.prs[0]
 				e.api.add(hidden)

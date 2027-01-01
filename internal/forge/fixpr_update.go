@@ -103,19 +103,8 @@ func updateVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Pla
 		if open != nil && strings.Contains(open.body, marker) {
 			return FixPR{URL: open.url, Status: Unchanged}, nil
 		}
-		if open == nil {
-			if err := r.checkRateLimit(ctx); err != nil {
-				return FixPR{}, err
-			}
-		}
 		// An earlier run pushed the commit and then failed.
-		title, _, _ := strings.Cut(mine.message, "\n")
-		failed := slices.DeleteFunc(slices.Clone(p.Upgrades), func(u fix.Upgrade) bool {
-			u.Fixes = nil // there may be more by now
-			line := strings.TrimSpace(upgradeList([]fix.Upgrade{u}))
-			return strings.Contains(mine.message, "\n"+line+"\n") || strings.Contains(mine.message, "\n"+line+" (")
-		})
-		return r.publish(ctx, open, PR{Title: title, Body: withFailed(body, failed), Head: branch, Base: base})
+		return FixPR{}, unverifiedBranch(branch)
 	}
 
 	if open == nil {

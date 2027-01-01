@@ -123,7 +123,7 @@ func RequiredDirectoryKinds() []model.Kind {
 // ApplyVerifiedFix runs the fail-closed Gate 4 verification transaction in an
 // isolated temporary copy of dir. It returns GateVerified and writes the
 // verified edits to dir only after baseline scan, safe relock + stability,
-// build, test (>0 discovered tests), and complete regression-free post-fix
+// install of the upgraded dependencies, build, test (>0 discovered tests), and complete regression-free post-fix
 // rescan all pass. On any failure, dir is never mutated and GateUnverified is
 // returned with FailurePhase populated.
 func ApplyVerifiedFix(
@@ -251,17 +251,33 @@ func ApplyVerifiedFix(
 	// Compute deterministic patched tree hash over clean patched files before build/test.
 	patchedTreeHash := computePatchedTreeHash(stageBefore, changed, afterBytes)
 
-	// Step 4: Run build and test commands independently with bounded timeouts and sanitized env.
-	res.Build, err = runGateCommand(ctx, stage, buildCmd, timeout, false)
+	// Step 4: Install the upgraded dependencies, so that build and test use them
+	// and not what happened to be installed before. Packages run no scripts.
+	env, err := installUpgraded(ctx, stage, filepath.Join(tmp, "venv"), applied, true)
+	if err != nil {
+		return fail("install", fmt.Errorf("install upgraded dependencies: %s", RedactSensitive(err.Error())))
+	}
+	for _, rel := range changed {
+		if data, err := readFile(stage, rel); err != nil || !bytes.Equal(data, afterBytes[rel]) {
+			return fail("install", fmt.Errorf("install upgraded dependencies: %s changed during the install", rel))
+		}
+	}
+
+	// Step 5: Run build and test commands independently with bounded timeouts and sanitized env.
+	res.Build, err = runGateCommand(ctx, stage, env, buildCmd, timeout, false)
 	if err != nil {
 		return fail("build", fmt.Errorf("build command failed: %w", err))
 	}
-	res.Test, err = runGateCommand(ctx, stage, testCmd, timeout, true)
+	res.Test, err = runGateCommand(ctx, stage, env, testCmd, timeout, true)
 	if err != nil {
 		return fail("test", fmt.Errorf("test command failed: %w", err))
 	}
 
-	// Step 5: Post-fix rescan, completeness, regression check, and planned-fix verification.
+	// Step 6: Post-fix rescan, completeness, regression check, and planned-fix verification.
+	// Installed packages are not part of the project; the baseline had none.
+	if err := removeInstalled(stage, jsProjectDirs(applied)); err != nil {
+		return fail("rescan", fmt.Errorf("remove installed dependencies: %w", err))
+	}
 	patchedReport, scanErr := opts.Rescan(ctx, stage)
 	if scanErr != nil {
 		return fail("rescan", fmt.Errorf("post-fix rescan failed (UNKNOWN_INCOMPLETE): %w", scanErr))
@@ -286,7 +302,7 @@ func ApplyVerifiedFix(
 
 	res.CoverageReceipt = BuildCoverageReceipt(baseSHA, patchedTreeHash, normPatched, requiredKinds)
 
-	// Step 6: All checks passed — write verified changes atomically to dir.
+	// Step 7: All checks passed — write verified changes atomically to dir.
 	// Refresh snapshots for any newly allowed files (e.g., workspace manifests or go.sum).
 	for _, rel := range changed {
 		if _, ok := dirSnapshots[rel]; !ok {
@@ -1146,7 +1162,7 @@ func (b *boundedCapture) String() string {
 	return strings.ToValidUTF8(b.buf.String(), "")
 }
 
-func runGateCommand(ctx context.Context, dir, command string, timeout time.Duration, parseTests bool) (CommandResult, error) {
+func runGateCommand(ctx context.Context, dir string, env []string, command string, timeout time.Duration, parseTests bool) (CommandResult, error) {
 	res := CommandResult{
 		Command: sanitizeSummary(command),
 		Started: true,
@@ -1158,7 +1174,7 @@ func runGateCommand(ctx context.Context, dir, command string, timeout time.Durat
 	cmd.Dir = dir
 	configureProcess(cmd)
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = sanitizedEnv(nil)
+	cmd.Env = sanitizedEnv(env)
 
 	capOut := &boundedCapture{limit: 128 << 10}
 	tail := &outputTail{limit: 512}

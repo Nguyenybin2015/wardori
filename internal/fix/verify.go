@@ -144,7 +144,7 @@ func ApplyVerifiedWithin(ctx context.Context, dir string, p Plan, verifyCmd stri
 	applied := slices.DeleteFunc(slices.Clone(p.Upgrades), func(u Upgrade) bool {
 		return slices.ContainsFunc(failed, func(f Upgrade) bool { return reflect.DeepEqual(u, f) })
 	})
-	env, err := installUpgraded(ctx, stage, filepath.Join(tmp, "venv"), applied)
+	env, err := installUpgraded(ctx, stage, filepath.Join(tmp, "venv"), applied, false)
 	if err != nil {
 		ve := &VerifyError{Step: StepInstall, Upgrades: applied, Err: err}
 		if ce, ok := errors.AsType[*commandError](err); ok {

@@ -48,6 +48,7 @@ func vulnFinding(fp, rule, eco, pkg, ver, file string) model.Finding {
 
 func writeGateFixture(t *testing.T) (string, Plan) {
 	t.Helper()
+	installFakePython(t)
 	dir := t.TempDir()
 	write(t, dir, map[string]string{
 		"requirements.txt": "django==3.2\n",

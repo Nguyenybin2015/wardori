@@ -31,7 +31,7 @@ const gitTimeout = 5 * time.Minute
 // against origin. It works in a temporary worktree, so the user's files, index
 // and branches stay as they are. The branch name is derived from the plan: if
 // it already exists on the remote it is left alone and only its pull request is
-// looked up or opened.
+// looked up: none is opened, since nothing was verified in this run.
 //
 // If some upgrades fail the pull request holds the others: then both the URL
 // and an error are returned.
@@ -65,11 +65,7 @@ func openVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Plan,
 		if existing, findErr := r.client.findPR(ctx, branch, base); findErr != nil || existing != "" {
 			return existing, findErr
 		}
-		if err := r.checkRateLimit(ctx); err != nil {
-			return "", err
-		}
-		title, _ := commitMessage(p.Upgrades)
-		return r.client.CreatePR(ctx, PR{Title: title, Body: body, Head: branch, Base: base})
+		return "", unverifiedBranch(branch)
 	}
 	if err := r.checkRateLimit(ctx); err != nil {
 		return "", err
@@ -80,6 +76,12 @@ func openVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Plan,
 	}
 	prURL, prErr := r.client.CreatePR(ctx, PR{Title: title, Body: withEvidence(withFailed(body, failed), evidenceBlock), Head: branch, Base: base})
 	return prURL, errors.Join(prErr, err)
+}
+
+// unverifiedBranch refuses to open or edit a pull request for a branch that an
+// earlier run left behind: there is no evidence for it from this run.
+func unverifiedBranch(branch string) error {
+	return fmt.Errorf("UNVERIFIED (recovery): branch %s is already on origin and nothing was verified in this run, so its pull request is not opened or edited; delete the branch and run again", branch)
 }
 
 // fixRepo is the clone that a fix is made from, and the forge it came from.
