@@ -280,3 +280,321 @@ app.post('/unzip', (req, res) => {
     fs.writeFileSync(ok, entry.getData());
   });
 });
+
+// Guard shapes that used to pass: each one lets the request value through.
+const SAFE = ['a', 'b'];
+app.get('/a09', (req, res) => {
+  const a = req.query.a;
+  // ruleid: wdr-js-sql-injection
+  if (!SAFE.includes(a) || db.query('SELECT ' + a)) return;
+});
+app.get('/a11', (req, res) => {
+  const a = req.query.a;
+  try {
+    if (!SAFE.includes(a)) throw new Error('bad');
+  } catch (e) {}
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/b01', (req, res) => {
+  const { allowed } = req.query;
+  const a = req.query.a;
+  if (!allowed.includes(a)) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+function b04_fn({ allowed }, req) {
+  const a = req.query.a;
+  if (!allowed.includes(a)) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+}
+app.get('/b11', (req, res) => {
+  Object.assign(SAFE, [req.query.k]);
+  const a = req.query.a;
+  if (!SAFE.includes(a)) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+function c20_named_closure(req, res) {
+  let a = req.query.a;
+  const f = () => { a = req.query.b; };
+  f();
+  if (!SAFE.includes(a)) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+}
+class C21Ctrl {
+  m(req) {
+    let a = req.query.a;
+    const f = () => { a = req.query.b; };
+    f();
+    if (!SAFE.includes(a)) return;
+    // ruleid: wdr-js-sql-injection
+    db.query('SELECT ' + a);
+  }
+}
+app.get('/c23', (req, res) => {
+  let a;
+  a = req.query.a;
+  defer(() => { a = req.query.b; });
+  if (!SAFE.includes(a)) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/e02', (req, res) => {
+  const a = req.query.a;
+  // ruleid: wdr-js-sql-injection
+  if (a !== 'asc' && a !== 'desc') throw new Error(db.query('SELECT ' + a));
+});
+app.get('/e04', (req, res) => {
+  for (const r of [1]) {
+    const allowed = req.query.l;
+    const a = req.query.a;
+    if (!allowed.includes(a)) continue;
+    // ruleid: wdr-js-sql-injection
+    db.query('SELECT ' + a);
+  }
+});
+app.get('/e05', (req, res) => {
+  for (const r of [1]) {
+    const a = req.query.a;
+    if (!foo.randomMethod(a)) continue;
+    // ruleid: wdr-js-sql-injection
+    db.query('SELECT ' + a);
+  }
+});
+app.get('/e08', (req, res) => {
+  for (const r of [1]) {
+    const a = req.query.a;
+    if (a !== 'x' && req.query.strict) continue;
+    // ruleid: wdr-js-sql-injection
+    db.query('SELECT ' + a);
+  }
+});
+app.get('/e13', (req, res) => {
+  const a = req.query.a;
+  const ok = !SAFE.includes(a);
+  if (!ok) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/e22', (req, res) => {
+  const a = req.query.a;
+  if (!!/^[a-z]+$/.test(a)) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/e24', (req, res) => {
+  const a = req.query.a;
+  if (!/^asc|desc$/.test(a)) return;
+  // ruleid: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});
+app.get('/e26', (req, res) => {
+  const cols = req.query.cols.split(',');
+  const bad = cols.some((c) => !COLUMNS.includes(c));
+  if (!bad) return;
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT ${cols.join(',')} FROM t`);
+});
+app.get('/e30', (req, res) => {
+  const cols = req.query.cols.split(',');
+  const bad = cols.findIndex((c) => !COLUMNS.includes(c));
+  if (bad) return;
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT ${cols.join(',')} FROM t`);
+});
+app.get('/e32', (req, res) => {
+  const cols = req.query.cols.split(',');
+  if (!cols.some((c) => !COLUMNS.includes(c))) return;
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT ${cols.join(',')} FROM t`);
+});
+app.get('/e35', (req, res) => {
+  const cols = req.query.cols.split(',');
+  for (const c of cols) {
+    if (!COLUMNS.includes(c) && req.query.strict) return;
+  }
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT ${cols.join(',')} FROM t`);
+});
+app.get('/e36', (req, res) => {
+  const cols = req.query.cols.split(',');
+  for (const c of cols) {
+    if (req.query.strict) {
+      if (!COLUMNS.includes(c)) return;
+    }
+  }
+  // ruleid: wdr-js-sql-injection
+  db.query(`SELECT ${cols.join(',')} FROM t`);
+});
+app.get('/e39', (req, res) => {
+  const cols = req.query.cols.split(',');
+  for (const c of cols) {
+    if (!COLUMNS.includes(c)) {
+      // ruleid: wdr-js-sql-injection
+      db.query('SELECT ' + c);
+      return;
+    }
+  }
+});
+app.get('/e40', (req, res) => {
+  const entries = Object.entries(req.body);
+  for (const [c, v] of entries) {
+    // ruleid: wdr-js-sql-injection
+    db.query(`SELECT ${entries.map(([k]) => k).join(',')} FROM t`);
+    if (!COLUMNS.includes(c)) return;
+  }
+});
+app.post('/e42', (req, res) => {
+  const allowed = req.query.allowed;
+  const rows = req.body.rows;
+  for (const row of rows) {
+    for (const c of Object.keys(row)) {
+      if (!allowed.includes(c)) return;
+    }
+  }
+  for (const r of rows) {
+    // ruleid: wdr-js-sql-injection
+    db.query(`INSERT INTO t (${Object.keys(r).join(',')}) VALUES (?)`);
+  }
+});
+app.post('/e43', (req, res) => {
+  const rows = req.body.rows;
+  for (const row of rows) {
+    for (const c of Object.keys(row)) {
+      if (!COLUMNS.includes(c)) { if (false) return; }
+    }
+  }
+  for (const r of rows) {
+    // ruleid: wdr-js-sql-injection
+    db.query(`INSERT INTO t (${Object.keys(r).join(',')}) VALUES (?)`);
+  }
+});
+app.post('/e44', (req, res) => {
+  const rows = req.body.rows;
+  for (const row of rows) {
+    for (const c of Object.keys(row)) {
+      if (!COLUMNS.includes(c)) return;
+      break;
+    }
+    break;
+  }
+  for (const r of rows) {
+    // ruleid: wdr-js-sql-injection
+    db.query(`INSERT INTO t (${Object.keys(r).join(',')}) VALUES (?)`);
+  }
+});
+app.post('/e45', (req, res) => {
+  let rows = req.body.rows;
+  for (const row of rows) {
+    for (const c of Object.keys(row)) {
+      if (!COLUMNS.includes(c)) return;
+    }
+  }
+  rows = req.body.evil;
+  for (const r of rows) {
+    // ruleid: wdr-js-sql-injection
+    db.query(`INSERT INTO t (${Object.keys(r).join(',')}) VALUES (?)`);
+  }
+});
+app.post('/e46', (req, res) => {
+  const rows = req.body.rows;
+  for (const row of rows) {
+    for (const c of Object.keys(row)) {
+      if (!COLUMNS.includes(c)) return;
+    }
+  }
+  for (const r of rows) {
+    // ruleid: wdr-js-sql-injection
+    db.query(`INSERT INTO t (${Object.keys(req.body.evil).join(',')}) VALUES (?)`);
+  }
+});
+app.get('/f01', (req, res) => {
+  const p = path.resolve(FILES, req.query.a);
+  if (!p.startsWith(FILES + path.sep) && req.query.strict) return;
+  // ruleid: wdr-js-path-traversal
+  fs.readFileSync(p);
+});
+app.get('/f05', (req, res) => {
+  const p = path.resolve(FILES, req.query.a);
+  // ruleid: wdr-js-path-traversal
+  if (!p.startsWith(FILES + path.sep)) return fs.readFileSync(p);
+});
+app.get('/f07', (req, res) => {
+  const p = path.resolve(FILES, req.query.a);
+  // ruleid: wdr-js-path-traversal
+  if (!p.startsWith(FILES + path.sep) || fs.readFileSync(p)) return;
+});
+app.get('/f08', (req, res) => {
+  const { root } = req.query;
+  const p = path.resolve(root, req.query.a);
+  if (!p.startsWith(root + path.sep)) return;
+  // ruleid: wdr-js-path-traversal
+  fs.readFileSync(p);
+});
+app.get('/f13', (req, res) => {
+  const p = path.resolve(FILES, req.query.a);
+  const rel = path.relative(FILES, p);
+  if (rel.startsWith('../') || path.isAbsolute(rel)) return;
+  // ruleid: wdr-js-path-traversal
+  fs.readFileSync(p);
+});
+app.get('/f14', (req, res) => {
+  const p = path.resolve(FILES, req.query.a);
+  const rel = path.relative(FILES, p);
+  const out = rel.startsWith('..') && path.isAbsolute(rel);
+  if (out) return;
+  // ruleid: wdr-js-path-traversal
+  fs.readFileSync(p);
+});
+app.get('/f16', (req, res) => {
+  const p = path.resolve(FILES, req.query.a);
+  const rel = path.relative(FILES, p);
+  // ruleid: wdr-js-path-traversal
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return fs.readFileSync(p);
+});
+app.post('/f21', (req, res) => {
+  const zip = new AdmZip(req.body.file);
+  zip.getEntries().forEach((entry) => {
+    const t = path.resolve(OUT, entry.entryName);
+    if (!t.startsWith(OUT + path.sep) && req.query.strict) return;
+    // ruleid: wdr-js-path-traversal, wdr-js-zip-slip
+    fs.writeFileSync(t, entry.getData());
+  });
+});
+app.post('/f23', (req, res) => {
+  const zip = new AdmZip(req.body.file);
+  zip.getEntries().forEach((entry) => {
+    const t = path.resolve(OUT, entry.entryName);
+    if (!!t.startsWith(OUT + path.sep)) return;
+    // ruleid: wdr-js-path-traversal, wdr-js-zip-slip
+    fs.writeFileSync(t, entry.getData());
+  });
+});
+app.get('/p01', (req, res) => {
+  const p = path.resolve(FILES, req.query.a);
+  if (!p.startsWith(`${FILES}/`)) return;
+  // ok: wdr-js-path-traversal
+  fs.readFileSync(p);
+});
+app.get('/p02', (req, res) => {
+  const p = path.resolve(FILES, req.query.a);
+  if (!p.startsWith(`${FILES}${path.sep}`)) return;
+  // ok: wdr-js-path-traversal
+  fs.readFileSync(p);
+});
+app.get('/p03', (req, res) => {
+  let p = path.resolve(FILES, req.query.a);
+  if (!p.startsWith(FILES + path.sep)) return;
+  // ok: wdr-js-path-traversal
+  fs.readFileSync(p);
+});
+app.get('/p16', (req, res) => {
+  const a = req.query.a;
+  const ok = SAFE.includes(a);
+  if (!ok) return;
+  // ok: wdr-js-sql-injection
+  db.query('SELECT ' + a);
+});

@@ -47,8 +47,7 @@ rules:
           - metavariable-regex: {metavariable: $TYPE, regex: '^(?!number|boolean)'}
           - focus-metavariable: $ARG
     pattern-sanitizers:
-      # The engine's own option for this also drops the value of a && b.
-      # Exact, and not inside a condition, or the guards below never see the names in it.
+      # The engine's own option also drops a && b. Not inside a condition: guards must see names.
       - &comparison
         exact: true
         pattern-either:
@@ -70,20 +69,10 @@ rules:
           - pattern: "$A in $B"
           - pattern: "$A instanceof $B"
           - patterns:
-              - pattern: "$A.includes(...)"
-              - pattern-not-inside: "if (<... $A.includes(...) ...>) $S"
-          - patterns:
-              - pattern: "$A.startsWith(...)"
-              - pattern-not-inside: "if (<... $A.startsWith(...) ...>) $S"
-          - patterns:
-              - pattern: "$A.endsWith(...)"
-              - pattern-not-inside: "if (<... $A.endsWith(...) ...>) $S"
-          - patterns:
-              - pattern: "$A.test(...)"
-              - pattern-not-inside: "if (<... $A.test(...) ...>) $S"
-          - patterns:
-              - pattern: "$A.has(...)"
-              - pattern-not-inside: "if (<... $A.has(...) ...>) $S"
+              - pattern: "$A.$M(...)"
+              - metavariable-regex: {metavariable: $M, regex: '^(includes|startsWith|endsWith|test|has)$'}
+              - pattern-not-inside: "if (<... $A.$M(...) ...>) $S"
+              - pattern-not-inside: "const $OK = <... $A.$M(...) ...>;\nif (<... $OK ...>) $S"
           - pattern: "Array.isArray(...)"
       - &numeric
         patterns:
@@ -94,48 +83,53 @@ rules:
         by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: "if (!$ALLOWED.$HAS($X)) return ...;"
-              - pattern: "if (!$ALLOWED.$HAS($X)) { return ...; }"
-              - pattern: "if (!$ALLOWED.$HAS($X)) { $F(...); return ...; }"
-              - pattern: "if (!$ALLOWED.$HAS($X)) throw ...;"
-              - pattern: "if (!$ALLOWED.$HAS($X)) { throw ...; }"
-              - pattern: "if (!$ALLOWED.$HAS($X)) { $F(...); throw ...; }"
-              - pattern: "if (!$ALLOWED.$HAS($X) || $D) return ...;"
-              - pattern: "if (!$ALLOWED.$HAS($X) || $D) { return ...; }"
-              - pattern: "if (!$ALLOWED.$HAS($X) || $D) { $F(...); return ...; }"
-              - pattern: "if (!$ALLOWED.$HAS($X) || $D) throw ...;"
-              - pattern: "if (!$ALLOWED.$HAS($X) || $D) { throw ...; }"
-              - pattern: "if (!$ALLOWED.$HAS($X) || $D) { $F(...); throw ...; }"
+              - pattern: "if (!$ALLOWED.$HAS($X)) $S"
+              - pattern: "if (!$ALLOWED.$HAS($X) || $D) $S"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
           - pattern-not: "if (<... $ALLOWED.$HAS($X) ...>) { ... <... $X ...>; ... }"
           - pattern-not: "if (<... $ALLOWED.$HAS($X) ...>) return <... $X ...>;"
           - pattern-not: "if (<... $ALLOWED.$HAS($X) ...>) throw <... $X ...>;"
+          - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
-          # The list has to be one that the request cannot choose or change.
+          # The list must be one the request cannot choose or change.
           - &js-fixed-list
             pattern-not-inside:
-              pattern-either:
-                - pattern: "function (...) { ... $ALLOWED = $VAL; ... }"
-                - pattern: "function (...) { ... $ALLOWED[$KEY] = $VAL; ... }"
-                - pattern: "function $FN(...) { ... $ALLOWED = $VAL; ... }"
-                - pattern: "function $FN(...) { ... $ALLOWED[$KEY] = $VAL; ... }"
+              patterns:
+                - pattern: "$ALLOWED = $VAL;\n..."
+                - metavariable-regex:
+                    metavariable: $VAL
+                    regex: "(?s)^(?!(?:\\[(?>\\s|//[^\\n]*\\n|/\\*(?:[^*]|\\*(?!/))*\\*/)*+(?:(?:(?:\"[^\"\\\\\\n]*\"|\\x27[^\\x27\\\\\\n]*\\x27|`[^`$\\\\]*`)|-?\\d+|(?:\\.\\.\\.)?[A-Z]\\w*(?:\\.\\w+)*)(?>\\s|//[^\\n]*\\n|/\\*(?:[^*]|\\*(?!/))*\\*/)*+(?:,(?>\\s|//[^\\n]*\\n|/\\*(?:[^*]|\\*(?!/))*\\*/)*+|(?=\\])))*+\\](?:\\s+as\\s+const)?|new\\s+Set(?:<[^>()]*>)?\\(\\s*(?:\\[(?>\\s|//[^\\n]*\\n|/\\*(?:[^*]|\\*(?!/))*\\*/)*+(?:(?:(?:\"[^\"\\\\\\n]*\"|\\x27[^\\x27\\\\\\n]*\\x27|`[^`$\\\\]*`)|-?\\d+|(?:\\.\\.\\.)?[A-Z]\\w*(?:\\.\\w+)*)(?>\\s|//[^\\n]*\\n|/\\*(?:[^*]|\\*(?!/))*\\*/)*+(?:,(?>\\s|//[^\\n]*\\n|/\\*(?:[^*]|\\*(?!/))*\\*/)*+|(?=\\])))*+\\]|[A-Z]\\w*)?\\s*\\)|Object\\.freeze\\(\\s*[\\[{](?s:.)*\\)|Object\\.(?:keys|values)\\(\\s*[A-Z]\\w*\\s*\\)|(?s:.)*\\s+as\\s+const|require\\(\\s*(?:\"[^\"\\\\\\n]*\"|\\x27[^\\x27\\\\\\n]*\\x27|`[^`$\\\\]*`)\\s*\\)|path\\.(?:resolve|join)\\(\\s*(?:__dirname|(?:\"[^\"\\\\\\n]*\"|\\x27[^\\x27\\\\\\n]*\\x27|`[^`$\\\\]*`))(?:\\s*,\\s*(?:__dirname|(?:\"[^\"\\\\\\n]*\"|\\x27[^\\x27\\\\\\n]*\\x27|`[^`$\\\\]*`)))*\\s*,?\\s*\\)|(?:process\\.(?:env\\.\\w+|cwd\\(\\))\\s*(?:\\|\\||\\?\\?)\\s*)?(?:(?:\"[^\"\\\\\\n]*\"|\\x27[^\\x27\\\\\\n]*\\x27|`[^`$\\\\]*`)|path\\.(?:resolve|join)\\(\\s*(?:__dirname|(?:\"[^\"\\\\\\n]*\"|\\x27[^\\x27\\\\\\n]*\\x27|`[^`$\\\\]*`))(?:\\s*,\\s*(?:__dirname|(?:\"[^\"\\\\\\n]*\"|\\x27[^\\x27\\\\\\n]*\\x27|`[^`$\\\\]*`)))*\\s*,?\\s*\\)|process\\.(?:env\\.\\w+|cwd\\(\\)))|[A-Z][A-Z0-9_]*)\\s*$)"
           - &js-fixed-mutated
             pattern-not-inside:
-              patterns:
-                - pattern-either:
-                    - pattern: "function (...) { ... $ALLOWED.$MUT(...); ... }"
-                    - pattern: "function $FN(...) { ... $ALLOWED.$MUT(...); ... }"
-                - metavariable-regex: {metavariable: $MUT, regex: '^(push|unshift|splice|add|set)$'}
+              pattern-either:
+                - patterns:
+                    - pattern: "$ALLOWED.$MUT(...);\n..."
+                    - metavariable-regex: {metavariable: $MUT, regex: '^(push|unshift|splice|add|set|fill)$'}
+                - patterns:
+                    - pattern: "$NS.$SET($ALLOWED, ...);\n..."
+                    - metavariable-regex: {metavariable: $NS, regex: '^(Object|Reflect)$'}
+                    - metavariable-regex: {metavariable: $SET, regex: '^(assign|set|defineProperty)$'}
+                - pattern: "$ALLOWED[$KEY] = $VAL;\n..."
+                - pattern: "var {..., $K: $ALLOWED, ...} = $VAL;\n..."
+                - pattern: "[..., $ALLOWED, ...] = $VAL;\n..."
           - &js-fixed-param
             pattern-not-inside:
               pattern-either:
                 - pattern: "function (..., $ALLOWED, ...) { ... }"
                 - pattern: "function $FN(..., $ALLOWED, ...) { ... }"
+                - pattern: "function (..., {..., $ALLOWED, ...}, ...) { ... }"
+                - pattern: "function $FN(..., {..., $ALLOWED, ...}, ...) { ... }"
           # A closure that assigns the name runs at a time the guard cannot know.
           - &js-not-aliased
             pattern-not-inside:
               pattern-either:
-                - pattern: "function (...) { ... var $X = $INIT; ... <... function (...) { ... $X = $NEW; ... } ...>; ... }"
+                - pattern: "let $X = $INIT;\n...\n<... function (...) { ... $X = $NEW; ... } ...>;\n..."
+                - pattern: "let $X;\n...\n<... function (...) { ... $X = $NEW; ... } ...>;\n..."
+          # A catch that carries on makes a thrown refusal no refusal.
+          - &js-not-swallowed
+            pattern-not-inside:
+              pattern: "try { ... throw ...; ... } catch ($E) { ... }"
           - focus-metavariable: $X
       - patterns:
           - pattern: $DB.$ESC(...)
@@ -148,64 +142,72 @@ rules:
         by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: "if ($X !== \"...\" && $X !== \"...\") return ...;"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\") { return ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\") { $F(...); return ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\") throw ...;"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\") { throw ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\") { $F(...); throw ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" && $X !== \"...\") return ...;"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" && $X !== \"...\") { return ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" && $X !== \"...\") { $F(...); return ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" && $X !== \"...\") throw ...;"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" && $X !== \"...\") { throw ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" && $X !== \"...\") { $F(...); throw ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" || $D) return ...;"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" || $D) { return ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" || $D) { $F(...); return ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" || $D) throw ...;"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" || $D) { throw ...; }"
-              - pattern: "if ($X !== \"...\" && $X !== \"...\" || $D) { $F(...); throw ...; }"
+              - pattern: "if ($X !== \"...\" && $X !== \"...\") $S"
+              - pattern: "if ($X !== \"...\" && $X !== \"...\" && $X !== \"...\") $S"
+              - pattern: "if ($X !== \"...\" && $X !== \"...\" || $D) $S"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
           - pattern-not: "if ($C) { ... <... $X ...>; ... }"
           - pattern-not: "if ($C) return <... $X ...>;"
-          - focus-metavariable: $X
+          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
+          - *js-fixed-list
+          - *js-fixed-mutated
+          - *js-fixed-param
           - *js-not-aliased
+          - *js-not-swallowed
+          - focus-metavariable: $X
       - by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: "if ($C) continue;"
-              - pattern: "if ($C) { continue; }"
-              - pattern: "if ($C) { $F(...); continue; }"
+              - pattern: "if (!$ALLOWED.$HAS($X)) $S"
+              - pattern: "if (!$ALLOWED.$HAS($X) || $D) $S"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:continue)\b'}
           - pattern-inside: "for (...) { ... }"
-          - pattern-either:
-              - pattern: "if (<... $X !== \"...\" ...>) $S"
-              - pattern: "if (<... !$ALLOWED.$HAS($X) ...>) $S"
-          - pattern-not: "if (<... $P && <... !$ALLOWED.$HAS($X) ...> ...>) $S"
-          - pattern-not: "if (<... <... !$ALLOWED.$HAS($X) ...> && $Q ...>) $S"
-          - focus-metavariable: $X
-      # The same with the result in a constant.
-      - &allow-list-constant
-        by-side-effect: true
-        patterns:
-          - pattern-either:
-              - pattern: "const $OK = $P;\nif ($C) return ...;"
-              - pattern: "const $OK = $P;\nif ($C) { return ...; }"
-              - pattern: "const $OK = $P;\nif ($C) { $F(...); return ...; }"
-              - pattern: "const $OK = $P;\nif ($C) throw ...;"
-              - pattern: "const $OK = $P;\nif ($C) { throw ...; }"
-              - pattern: "const $OK = $P;\nif ($C) { $F(...); throw ...; }"
-          - pattern: "const $OK = <... $ALLOWED.$HAS($X) ...>;\nif (<... !$OK ...>) $S"
-          - pattern-not: "const $OK = <... $ALLOWED.$HAS($X) ...> || $E;\n..."
-          - pattern-not: "const $OK = $P;\nif (<... $R && <... !$OK ...> ...>) $S"
-          - pattern-not: "const $OK = $P;\nif (<... <... !$OK ...> && $Q ...>) $S"
-          - pattern-not: "const $OK = $P;\nif ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "const $OK = $P;\nif ($C) return <... $X ...>;"
+          - pattern-not: "if ($C) { ... <... $X ...>; ... }"
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
           - *js-not-aliased
+          - *js-not-swallowed
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: "if ($X !== \"...\" && $X !== \"...\") $S"
+              - pattern: "if ($X !== \"...\" && $X !== \"...\" && $X !== \"...\") $S"
+              - pattern: "if ($X !== \"...\" && $X !== \"...\" || $D) $S"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:continue)\b'}
+          - pattern-inside: "for (...) { ... }"
+          - pattern-not: "if ($C) { ... <... $X ...>; ... }"
+          - *js-fixed-list
+          - *js-fixed-mutated
+          - *js-fixed-param
+          - *js-not-aliased
+          - *js-not-swallowed
+          - focus-metavariable: $X
+      # The same with the result in a constant.
+      - &allow-list-constant
+        by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: "const $OK = $ALLOWED.$HAS($X);\nif (!$OK) $S"
+              - pattern: "const $OK = $ALLOWED.$HAS($X);\nif (!$OK || $D) $S"
+              - pattern: "const $OK = typeof $X === \"string\" && $ALLOWED.$HAS($X);\nif (!$OK) $S"
+              - pattern: "const $OK = typeof $X === \"string\" && $ALLOWED.$HAS($X);\nif (!$OK || $D) $S"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
+          - pattern-not: "const $OK = $P;\nif ($C) { ... <... $X ...>; ... }"
+          - pattern-not: "const $OK = $P;\nif ($C) return <... $X ...>;"
+          - pattern-not: "const $OK = $P;\nif ($C) throw <... $X ...>;"
+          - pattern-not: "const $OK = $P;\nif ($A || $G(..., <... $X ...>, ...)) $S"
+          - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
+          - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
+          - *js-fixed-list
+          - *js-fixed-mutated
+          - *js-fixed-param
+          - *js-not-aliased
+          - *js-not-swallowed
           - focus-metavariable: $X
       # Takes the entry from the list, not from the request.
       - exact: true
@@ -227,19 +229,14 @@ rules:
       - &allow-list-folded
         by-side-effect: true
         patterns:
-          - pattern-either: &exit-if
-              - pattern: "if ($C) return ...;"
-              - pattern: "if ($C) { return ...; }"
-              - pattern: "if ($C) { $F(...); return ...; }"
-              - pattern: "if ($C) throw ...;"
-              - pattern: "if ($C) { throw ...; }"
-              - pattern: "if ($C) { $F(...); throw ...; }"
-          - pattern: "if (<... !$ALLOWED.$HAS($X.$FOLD()) ...>) $S"
-          - pattern-not: "if (<... $P && <... !$ALLOWED.$HAS($X.$FOLD()) ...> ...>) $S"
-          - pattern-not: "if (<... <... !$ALLOWED.$HAS($X.$FOLD()) ...> && $Q ...>) $S"
-          - pattern-not: "if (<... $ALLOWED.$HAS($X.$FOLD()) ...>) { ... <... $X ...>; ... }"
-          - pattern-not: "if (<... $ALLOWED.$HAS($X.$FOLD()) ...>) return <... $X ...>;"
-          - pattern-not: "if (<... $ALLOWED.$HAS($X.$FOLD()) ...>) throw <... $X ...>;"
+          - pattern-either:
+              - pattern: "if (!$ALLOWED.$HAS($X.$FOLD())) $S"
+              - pattern: "if (!$ALLOWED.$HAS($X.$FOLD()) || $D) $S"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
+          - pattern-not: "if ($C) { ... <... $X ...>; ... }"
+          - pattern-not: "if ($C) return <... $X ...>;"
+          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - metavariable-regex: {metavariable: $FOLD, regex: '^(toLowerCase|toUpperCase|trim)$'}
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
@@ -247,6 +244,7 @@ rules:
           - *js-fixed-mutated
           - *js-fixed-param
           - *js-not-aliased
+          - *js-not-swallowed
           - focus-metavariable: $X
       # A pattern from ^ to $ that only lets letters, digits, _ and - through.
       - &word-only
@@ -254,7 +252,7 @@ rules:
           - pattern-either:
               - pattern: $RE.exec($X)
               - pattern: $X.match($RE)
-          - metavariable-regex: {metavariable: $RE, regex: '^/\^(?!.*(\\[SWDsBb]|\[\^|\$(?!/)))[\w\\()|?:+*{},\[\]-]+\$/[iu]*$'}
+          - metavariable-regex: {metavariable: $RE, regex: '^/\^(?!(?:\\.|\[(?:\\.|[^\]\\])*\]|\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\)|[^\\\[(|/])*\|)(?!.*(\\[SWDsBb]|\[\^|\$(?!/)))[\w\\()|?:+*{},\[\]-]+\$/[iu]*$'}
       - &word-only-named
         patterns:
           - pattern-either:
@@ -263,116 +261,125 @@ rules:
           - pattern-inside: |
               const $NAME = $RE;
               ...
-          - metavariable-regex: {metavariable: $RE, regex: '^/\^(?!.*(\\[SWDsBb]|\[\^|\$(?!/)))[\w\\()|?:+*{},\[\]-]+\$/[iu]*$'}
+          - metavariable-regex: {metavariable: $RE, regex: '^/\^(?!(?:\\.|\[(?:\\.|[^\]\\])*\]|\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\)|[^\\\[(|/])*\|)(?!.*(\\[SWDsBb]|\[\^|\$(?!/)))[\w\\()|?:+*{},\[\]-]+\$/[iu]*$'}
       - &word-only-guard
         by-side-effect: true
         patterns:
-          - pattern-either: *exit-if
-          - pattern: "if (<... !$RE.test($X) ...>) $S"
-          - pattern-not: "if (<... $P && <... !$RE.test($X) ...> ...>) $S"
-          - pattern-not: "if (<... <... !$RE.test($X) ...> && $Q ...>) $S"
-          - pattern-not: "if (<... $RE.test($X) ...>) { ... <... $X ...>; ... }"
-          - pattern-not: "if (<... $RE.test($X) ...>) return <... $X ...>;"
-          - pattern-not: "if (<... $RE.test($X) ...>) throw <... $X ...>;"
-          - metavariable-regex: {metavariable: $RE, regex: '^/\^(?!.*(\\[SWDsBb]|\[\^|\$(?!/)))[\w\\()|?:+*{},\[\]-]+\$/[iu]*$'}
-          - focus-metavariable: $X
+          - pattern-either:
+              - pattern: "if (!$RE.test($X)) $S"
+              - pattern: "if (!$RE.test($X) || $D) $S"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
+          - pattern-not: "if ($C) { ... <... $X ...>; ... }"
+          - pattern-not: "if ($C) return <... $X ...>;"
+          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
+          - metavariable-regex: {metavariable: $RE, regex: '^/\^(?!(?:\\.|\[(?:\\.|[^\]\\])*\]|\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\)|[^\\\[(|/])*\|)(?!.*(\\[SWDsBb]|\[\^|\$(?!/)))[\w\\()|?:+*{},\[\]-]+\$/[iu]*$'}
+          - *js-fixed-list
+          - *js-fixed-mutated
+          - *js-fixed-param
           - *js-not-aliased
-      # Every entry of a list was compared with the allowed names, and the next statement leaves if one
-      # was not. From there on the list itself counts as checked.
+          - *js-not-swallowed
+          - focus-metavariable: $X
+      # Every entry was compared, and the next statement leaves if one was not: the list is checked.
       - &list-check-array
         by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) return ...;"
-              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) { return ...; }"
-              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) { $F(...); return ...; }"
-              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) throw ...;"
-              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) return ...;"
-              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) { return ...; }"
-              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) { $F(...); return ...; }"
-              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) throw ...;"
-              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) return ...;"
-              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) { return ...; }"
-              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) { $F(...); return ...; }"
-              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) throw ...;"
-              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) return ...;"
-              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) { return ...; }"
-              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) { $F(...); return ...; }"
-              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) throw ...;"
-              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) return ...;"
-              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) { return ...; }"
-              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) { $F(...); return ...; }"
-              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) throw ...;"
-              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) return ...;"
-              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) { return ...; }"
-              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) { $F(...); return ...; }"
-              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) throw ...;"
-          - pattern: "const $BAD = $Z;\nif (<... $BAD ...>) $S"
-          - pattern-not: "const $BAD = $Z;\nif (<... $P && <... $BAD ...> ...>) $S"
-          - pattern-not: "const $BAD = $Z;\nif (<... <... $BAD ...> && $Q ...>) $S"
-          - pattern-not: "const $BAD = $Z;\nif ($C) { ... <... $X ...>; ... }"
+              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) $S"
+              - pattern: "const $BAD = $X.$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) $S"
+              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) $S"
+              - pattern: "const $BAD = [..., $X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) $S"
+              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C));\nif ($Q) $S"
+              - pattern: "const $BAD = [..., ...$X, ...].$EACH(($C) => !$ALLOWED.$HAS($C) || $E);\nif ($Q) $S"
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: "const $BAD = $Y.some($F);\nif ($BAD) $S"
+                      - pattern: "const $BAD = $Y.some($F);\nif ($BAD || $D) $S"
+              - patterns:
+                  - pattern-either:
+                      - pattern: "const $BAD = $Y.find($F);\nif ($BAD) $S"
+                      - pattern: "const $BAD = $Y.find($F);\nif ($BAD || $D) $S"
+                      - pattern: "const $BAD = $Y.find($F);\nif ($BAD !== undefined) $S"
+                      - pattern: "const $BAD = $Y.find($F);\nif ($BAD != null) $S"
+              - patterns:
+                  - pattern-either:
+                      - pattern: "const $BAD = $Y.filter($F);\nif ($BAD.length) $S"
+                      - pattern: "const $BAD = $Y.filter($F);\nif ($BAD.length || $D) $S"
+                      - pattern: "const $BAD = $Y.filter($F);\nif ($BAD.length > 0) $S"
+                      - pattern: "const $BAD = $Y.filter($F);\nif ($BAD.length !== 0) $S"
+                      - pattern: "const $BAD = $Y.filter($F);\nif ($BAD.length > 0 || $D) $S"
+              - patterns:
+                  - pattern-either:
+                      - pattern: "const $BAD = $Y.findIndex($F);\nif ($BAD !== -1) $S"
+                      - pattern: "const $BAD = $Y.findIndex($F);\nif ($BAD >= 0) $S"
+                      - pattern: "const $BAD = $Y.findIndex($F);\nif ($BAD !== -1 || $D) $S"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
+          - pattern-not: "const $BAD = $Z;\nif ($Q) { ... <... $X ...>; ... }"
+          - pattern-not: "const $BAD = $Z;\nif ($Q) return <... $X ...>;"
+          - pattern-not: "const $BAD = $Z;\nif ($Q) throw <... $X ...>;"
+          - pattern-not: "const $BAD = $Z;\nif ($A || $G(..., <... $X ...>, ...)) $S"
           - metavariable-regex: {metavariable: $X, regex: '^[A-Za-z_$][\w$]*$'}
-          - metavariable-regex: {metavariable: $EACH, regex: '^(some|find|filter|findIndex)$'}
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
           - *js-not-aliased
+          - *js-not-swallowed
           - focus-metavariable: $X
       - &list-check-every
         by-side-effect: true
         patterns:
-          - pattern-either: *exit-if
           - pattern-either:
-              - pattern: "if (<... !$X.every(($V) => $ALLOWED.$HAS($V)) ...>) $S"
-              - pattern: "if (<... $X.some(($V) => !$ALLOWED.$HAS($V)) ...>) $S"
-          - pattern-not: "if (<... $P && <... !$X.every(($V) => $ALLOWED.$HAS($V)) ...> ...>) $S"
-          - pattern-not: "if (<... <... !$X.every(($V) => $ALLOWED.$HAS($V)) ...> && $Q ...>) $S"
-          - pattern-not: "if (<... $P && <... $X.some(($V) => !$ALLOWED.$HAS($V)) ...> ...>) $S"
-          - pattern-not: "if (<... <... $X.some(($V) => !$ALLOWED.$HAS($V)) ...> && $Q ...>) $S"
+              - pattern: "if (!$X.every(($V) => $ALLOWED.$HAS($V))) $S"
+              - pattern: "if (!$X.every(($V) => $ALLOWED.$HAS($V)) || $D) $S"
+              - pattern: "if ($X.some(($V) => !$ALLOWED.$HAS($V))) $S"
+              - pattern: "if ($X.some(($V) => !$ALLOWED.$HAS($V)) || $D) $S"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
           - pattern-not: "if ($C) { ... <... $X ...>; ... }"
+          - pattern-not: "if ($C) return <... $X ...>;"
+          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
           - *js-not-aliased
+          - *js-not-swallowed
           - focus-metavariable: $X
       - &list-check-loop
         by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: "for (const $C of $X) {\n  ...\n  if ($Q) return ...;\n  ...\n}"
-              - pattern: "for (const $C of $X) {\n  ...\n  if ($Q) { return ...; }\n  ...\n}"
-              - pattern: "for (const $C of $X) {\n  ...\n  if ($Q) { $F(...); return ...; }\n  ...\n}"
-              - pattern: "for (const $C of $X) {\n  ...\n  if ($Q) throw ...;\n  ...\n}"
-              - pattern: "for (const $C of $X) {\n  ...\n  if ($Q) { throw ...; }\n  ...\n}"
-              - pattern: "for (const $C of $X) {\n  ...\n  if ($Q) { $F(...); throw ...; }\n  ...\n}"
-              - pattern: "for (const [$C, $V] of $X) {\n  ...\n  if ($Q) return ...;\n  ...\n}"
-              - pattern: "for (const [$C, $V] of $X) {\n  ...\n  if ($Q) { return ...; }\n  ...\n}"
-              - pattern: "for (const [$C, $V] of $X) {\n  ...\n  if ($Q) { $F(...); return ...; }\n  ...\n}"
-              - pattern: "for (const [$C, $V] of $X) {\n  ...\n  if ($Q) throw ...;\n  ...\n}"
-              - pattern: "for (const [$C, $V] of $X) {\n  ...\n  if ($Q) { throw ...; }\n  ...\n}"
-              - pattern: "for (const [$C, $V] of $X) {\n  ...\n  if ($Q) { $F(...); throw ...; }\n  ...\n}"
-          - pattern-either:
-              - pattern: "for (const $C of $X) {\n  ...\n  if (<... !$ALLOWED.$HAS($C) ...>) $S\n  ...\n}"
-              - pattern: "for (const [$C, $V] of $X) {\n  ...\n  if (<... !$ALLOWED.$HAS($C) ...>) $S\n  ...\n}"
-          - pattern-not: "for (const $C of $X) {\n  ...\n  if (<... $P && <... !$ALLOWED.$HAS($C) ...> ...>) $S\n  ...\n}"
-          - pattern-not: "for (const [$C, $V] of $X) {\n  ...\n  if (<... $P && <... !$ALLOWED.$HAS($C) ...> ...>) $S\n  ...\n}"
-          - pattern-not-regex: '\b(break|continue)\b'
+              - pattern: "for (const $C of $X) {\n  if (!$ALLOWED.$HAS($C)) $S\n  ...\n}"
+              - pattern: "for (const $C of $X) {\n  if (!$ALLOWED.$HAS($C) || $D) $S\n  ...\n}"
+              - pattern: "for (const [$C, $V] of $X) {\n  if (!$ALLOWED.$HAS($C)) $S\n  ...\n}"
+              - pattern: "for (const [$C, $V] of $X) {\n  if (!$ALLOWED.$HAS($C) || $D) $S\n  ...\n}"
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
           - pattern-not: "for (const $C of $X) { ... <... $X ...>; ... }"
+          - pattern-not: "for (const $C of $X) {\n  if ($Q) { ... $DB.$SINK(<... \"...\" + $C ...>, ...); ... }\n  ...\n}"
+          - pattern-not: "for (const $C of $X) {\n  if ($Q) return $DB.$SINK(<... \"...\" + $C ...>, ...);\n  ...\n}"
+          - pattern-not: "for (const $C of $X) {\n  if ($Q) { ... <... $X ...>; ... }\n  ...\n}"
+          - pattern-not: "for (const $C of $X) {\n  if ($Q) return <... $X ...>;\n  ...\n}"
+          - pattern-not: "for (const [$C, $V] of $X) { ... <... $X ...>; ... }"
+          - pattern-not: "for (const [$C, $V] of $X) {\n  if ($Q) { ... $DB.$SINK(<... \"...\" + $C ...>, ...); ... }\n  ...\n}"
+          - pattern-not: "for (const [$C, $V] of $X) {\n  if ($Q) return $DB.$SINK(<... \"...\" + $C ...>, ...);\n  ...\n}"
+          - pattern-not: "for (const [$C, $V] of $X) {\n  if ($Q) { ... <... $X ...>; ... }\n  ...\n}"
+          - pattern-not: "for (const [$C, $V] of $X) {\n  if ($Q) return <... $X ...>;\n  ...\n}"
+          - pattern-not-regex: '\b(break|continue)\b'
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
           - *js-not-aliased
+          - *js-not-swallowed
           - focus-metavariable: $X
-      # Rows from a request: the names in every row were checked in an earlier loop over the same rows.
-      # Only the names are clean then, not the values.
+      # Rows from a request whose names an earlier loop checked. The values stay tainted.
       - patterns:
-          - pattern: Object.keys(...)
+          - pattern: Object.keys($ANY)
           - pattern-inside: "for (const $ANY of $ROWS) { ... }"
           - pattern-either:
               - pattern-either:
@@ -442,25 +449,21 @@ rules:
                           ...
                   - metavariable-regex: {metavariable: $EACH, regex: '^(some|find|filter|findIndex)$'}
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
-          - metavariable-regex: {metavariable: $STOP, regex: '(?s).*\b(return|throw)\b'}
-      # One value compared, or one element of a list.
-      - &allow-list-check
-        by-side-effect: true
-        patterns:
-          - pattern-either: *exit-if
-          - pattern: "if (<... !$ALLOWED.$HAS($X[$I]) ...>) $S"
-          - pattern-not: "if (<... $P && <... !$ALLOWED.$HAS($X[$I]) ...> ...>) $S"
-          - pattern-not: "if (<... <... !$ALLOWED.$HAS($X[$I]) ...> && $Q ...>) $S"
-          - pattern-not: "if (<... $ALLOWED.$HAS($X[$I]) ...>) { ... <... $X ...>; ... }"
-          - pattern-not: "if (<... $ALLOWED.$HAS($X[$I]) ...>) return <... $X ...>;"
-          - pattern-not: "if (<... $ALLOWED.$HAS($X[$I]) ...>) throw <... $X ...>;"
+          - metavariable-regex: {metavariable: $STOP, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
+          - pattern-not-inside:
+              pattern-either:
+                - pattern: "for (const $ROW of $ROWS) {\n  ...\n  break;\n  ...\n}\n..."
+                - pattern: "for (const $ROW of $ROWS) {\n  ...\n  continue;\n  ...\n}\n..."
+                - pattern: "for (const $ROW of $ROWS) {\n  ...\n}\n...\n$ROWS = $NEW;\n..."
+                - pattern: "for (const [$I, $ROW] of $ROWS.entries()) {\n  ...\n  break;\n  ...\n}\n..."
+                - pattern: "for (const [$I, $ROW] of $ROWS.entries()) {\n  ...\n  continue;\n  ...\n}\n..."
+                - pattern: "for (const [$I, $ROW] of $ROWS.entries()) {\n  ...\n}\n...\n$ROWS = $NEW;\n..."
           - metavariable-regex: {metavariable: $HAS, regex: '^(includes|has)$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
           - *js-not-aliased
-          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -576,37 +579,63 @@ rules:
       - by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: "const $X = $R;\nif ($C) return ...;"
-              - pattern: "const $X = $R;\nif ($C) { return ...; }"
-              - pattern: "const $X = $R;\nif ($C) { $F(...); return ...; }"
-              - pattern: "const $X = $R;\nif ($C) throw ...;"
-              - pattern: "const $X = $R;\nif ($C) { throw ...; }"
-              - pattern: "const $X = $R;\nif ($C) { $F(...); throw ...; }"
-          - pattern-either:
-              - pattern: "if (<... !$X.startsWith($ALLOWED + $SEP) ...>) $S"
-              - pattern: "if (<... !$X.startsWith(path.resolve($ALLOWED) + $SEP) ...>) $S"
-              - pattern: "if (<... !$X.startsWith(`${$ALLOWED}/`) ...>) $S"
-              - pattern: "if (<... !$X.startsWith(`${$ALLOWED}${path.sep}`) ...>) $S"
-          - metavariable-pattern:
+              - patterns:
+                  - pattern-either:
+                      - pattern: "if (!$X.startsWith($ALLOWED + $SEP)) $S"
+                      - pattern: "if (!$X.startsWith($ALLOWED + $SEP) || $D) $S"
+                      - pattern: "if (!$X.startsWith($ALLOWED + $SEP) && $X !== $ALLOWED) $S"
+                      - pattern: "if ($X !== $ALLOWED && !$X.startsWith($ALLOWED + $SEP)) $S"
+                      - pattern: "if (!$X.startsWith(path.resolve($ALLOWED) + $SEP)) $S"
+                      - pattern: "if (!$X.startsWith(path.resolve($ALLOWED) + $SEP) || $D) $S"
+                      - pattern: "if (!$X.startsWith(path.resolve($ALLOWED) + $SEP) && $X !== $ALLOWED) $S"
+                      - pattern: "if ($X !== $ALLOWED && !$X.startsWith(path.resolve($ALLOWED) + $SEP)) $S"
+                  - metavariable-regex: {metavariable: $SEP, regex: '^(path\.sep|sep|\x27/\x27|"/")$'}
+                  - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
+              - patterns:
+                  - pattern-either:
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}/`)) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}/`) || $D) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}/`) && $X !== $ALLOWED) $S"
+                      - pattern: "if ($X !== $ALLOWED && !$X.startsWith(`${$ALLOWED}/`)) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}${path.sep}`)) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}${path.sep}`) || $D) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}${path.sep}`) && $X !== $ALLOWED) $S"
+                      - pattern: "if ($X !== $ALLOWED && !$X.startsWith(`${$ALLOWED}${path.sep}`)) $S"
+                  - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
+              - patterns:
+                  - pattern-either:
+                      - pattern: "if (!$X.startsWith($LIT)) $S"
+                      - pattern: "if (!$X.startsWith($LIT) || $D) $S"
+                  - metavariable-regex: {metavariable: $LIT, regex: '^["\x27`][^"\x27`]*[A-Za-z0-9_][^"\x27`]*/["\x27`]$'}
+          - pattern-inside: "var $X = $R;\nif ($C) $S\n..."
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
+          - metavariable-pattern: 
               metavariable: $R
               pattern-either:
                 - pattern: "path.resolve(...)"
-          - pattern-not: "const $X = $R;\nif (<... <... !$X.startsWith($PRE) ...> && $Q ...>) $S"
-          - pattern-not: "if (<... !$X.startsWith($PRE) ...>) { ... <... $X ...>; ... }"
-          - metavariable-regex: {metavariable: $SEP, regex: '^(path\.sep|sep|\x27/\x27|"/")$'}
-          - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
+          - pattern-not: "if ($C) { ... <... $X ...>; ... }"
+          - pattern-not: "if ($C) return <... $X ...>;"
+          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
           - *js-not-aliased
+          - *js-not-swallowed
           - focus-metavariable: $X
       - patterns:
           - pattern-either:
-              - pattern: "$X.startsWith($ALLOWED + $SEP) ? $X : $OTHER"
-              - pattern: "$X.startsWith(path.resolve($ALLOWED) + $SEP) ? $X : $OTHER"
-          - pattern-inside: "const $X = path.resolve(...);\n..."
+              - patterns:
+                  - pattern-either:
+                      - pattern: "$X.startsWith($ALLOWED + $SEP) ? $X : $OTHER"
+                      - pattern: "$X.startsWith(path.resolve($ALLOWED) + $SEP) ? $X : $OTHER"
+                  - metavariable-regex: {metavariable: $SEP, regex: '^(path\.sep|sep|\x27/\x27|"/")$'}
+              - patterns:
+                  - pattern-either:
+                      - pattern: "$X.startsWith(`${$ALLOWED}/`) ? $X : $OTHER"
+                      - pattern: "$X.startsWith(`${$ALLOWED}${path.sep}`) ? $X : $OTHER"
+          - pattern-inside: "var $X = path.resolve(...);\n..."
           - metavariable-regex: {metavariable: $OTHER, regex: '^(null|undefined|\x27\x27|"")$'}
-          - metavariable-regex: {metavariable: $SEP, regex: '^(path\.sep|sep|\x27/\x27|"/")$'}
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
           - *js-fixed-list
           - *js-fixed-mutated
@@ -616,30 +645,57 @@ rules:
       - by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($C) return ...;"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($C) { return ...; }"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($C) { $F(...); return ...; }"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($C) throw ...;"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($C) { throw ...; }"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($C) { $F(...); throw ...; }"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nconst $OUT = $C;\nif ($OUT) return ...;"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nconst $OUT = $C;\nif ($OUT) { return ...; }"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nconst $OUT = $C;\nif ($OUT) { $F(...); return ...; }"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nconst $OUT = $C;\nif ($OUT || $D) return ...;"
-          - pattern-either:
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif (<... $REL.startsWith($DOTS) ...>) $S"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nconst $OUT = <... $REL.startsWith($DOTS) ...>;\n..."
-          - pattern-either:
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif (<... path.isAbsolute($REL) ...>) $S"
-              - pattern: "const $REL = path.relative($ALLOWED, $X);\nconst $OUT = <... path.isAbsolute($REL) ...>;\n..."
-          - metavariable-regex: {metavariable: $DOTS, regex: '^[\x27"`]\.\.'}
-          - pattern-not: "const $REL = path.relative($ALLOWED, $X);\nif ($C) { ... <... $X ...>; ... }"
-          - pattern-not: "const $REL = path.relative($ALLOWED, $X);\nconst $OUT = $C;\nif ($OUT) { ... <... $X ...>; ... }"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($REL.startsWith(\"..\") || path.isAbsolute($REL)) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($REL.startsWith(\"..\") || path.isAbsolute($REL) || $D) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif (path.isAbsolute($REL) || $REL.startsWith(\"..\")) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif (path.isAbsolute($REL) || $REL.startsWith(\"..\") || $D) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif (!$REL || $REL.startsWith(\"..\") || path.isAbsolute($REL)) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif (!$REL || $REL.startsWith(\"..\") || path.isAbsolute($REL) || $D) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($REL === \"..\" || $REL.startsWith(\"..\" + path.sep) || path.isAbsolute($REL)) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($REL === \"..\" || $REL.startsWith(\"..\" + path.sep) || path.isAbsolute($REL) || $D) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($REL === \"..\" || $REL.startsWith(\"../\") || path.isAbsolute($REL)) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($REL === \"..\" || $REL.startsWith(\"../\") || path.isAbsolute($REL) || $D) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($REL === \"..\" || $REL.startsWith(\"..\" + sep) || path.isAbsolute($REL)) $S"
+              - pattern: "const $REL = path.relative($ALLOWED, $X);\nif ($REL === \"..\" || $REL.startsWith(\"..\" + sep) || path.isAbsolute($REL) || $D) $S"
+              - patterns:
+                  - pattern-either:
+                      - pattern: "const $REL = path.relative($ALLOWED, $X);\nconst $OUT = $OK;\nif ($T) $S"
+                  - metavariable-pattern: 
+                      metavariable: $OK
+                      pattern-either:
+                        - pattern: "$REL.startsWith(\"..\") || path.isAbsolute($REL)"
+                        - pattern: "$REL.startsWith(\"..\") || path.isAbsolute($REL) || $D"
+                        - pattern: "path.isAbsolute($REL) || $REL.startsWith(\"..\")"
+                        - pattern: "path.isAbsolute($REL) || $REL.startsWith(\"..\") || $D"
+                        - pattern: "!$REL || $REL.startsWith(\"..\") || path.isAbsolute($REL)"
+                        - pattern: "!$REL || $REL.startsWith(\"..\") || path.isAbsolute($REL) || $D"
+                        - pattern: "$REL === \"..\" || $REL.startsWith(\"..\" + path.sep) || path.isAbsolute($REL)"
+                        - pattern: "$REL === \"..\" || $REL.startsWith(\"..\" + path.sep) || path.isAbsolute($REL) || $D"
+                        - pattern: "$REL === \"..\" || $REL.startsWith(\"../\") || path.isAbsolute($REL)"
+                        - pattern: "$REL === \"..\" || $REL.startsWith(\"../\") || path.isAbsolute($REL) || $D"
+                        - pattern: "$REL === \"..\" || $REL.startsWith(\"..\" + sep) || path.isAbsolute($REL)"
+                        - pattern: "$REL === \"..\" || $REL.startsWith(\"..\" + sep) || path.isAbsolute($REL) || $D"
+                  - metavariable-pattern: 
+                      metavariable: $T
+                      pattern-either:
+                        - pattern: "$OUT"
+                        - pattern: "$OUT || $D"
+          - pattern-inside: "var $X = path.resolve(...);\nconst $REL = $Z;\n..."
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw)\b'}
+          - pattern-not: "const $REL = $Z;\nif ($C) { ... <... $X ...>; ... }"
+          - pattern-not: "const $REL = $Z;\nif ($C) return <... $X ...>;"
+          - pattern-not: "const $REL = $Z;\nif ($C) throw <... $X ...>;"
+          - pattern-not: "const $REL = $Z;\nif ($A || $G(..., <... $X ...>, ...)) $S"
+          - pattern-not: "const $REL = $Z;\nconst $OUT = $W;\nif ($C) { ... <... $X ...>; ... }"
+          - pattern-not: "const $REL = $Z;\nconst $OUT = $W;\nif ($C) return <... $X ...>;"
+          - pattern-not: "const $REL = $Z;\nconst $OUT = $W;\nif ($C) throw <... $X ...>;"
+          - pattern-not: "const $REL = $Z;\nconst $OUT = $W;\nif ($A || $G(..., <... $X ...>, ...)) $S"
           - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-fixed-param
           - *js-not-aliased
+          - *js-not-swallowed
           - focus-metavariable: $X
     pattern-sinks:
       - patterns:
@@ -1877,32 +1933,49 @@ rules:
       - by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: "const $X = $R;\nif ($C) return ...;"
-              - pattern: "const $X = $R;\nif ($C) { return ...; }"
-              - pattern: "const $X = $R;\nif ($C) { $F(...); return ...; }"
-              - pattern: "const $X = $R;\nif ($C) throw ...;"
-              - pattern: "const $X = $R;\nif ($C) { throw ...; }"
-              - pattern: "const $X = $R;\nif ($C) { $F(...); throw ...; }"
-              - pattern: "const $X = $R;\nif ($C) continue;"
-              - pattern: "const $X = $R;\nif ($C) { continue; }"
-              - pattern: "const $X = $R;\nif ($C) { $F(...); continue; }"
-          - pattern-either:
-              - pattern: "if (<... !$X.startsWith($ALLOWED + $SEP) ...>) $S"
-              - pattern: "if (<... !$X.startsWith(path.resolve($ALLOWED) + $SEP) ...>) $S"
-              - pattern: "if (<... !$X.startsWith(`${$ALLOWED}/`) ...>) $S"
-              - pattern: "if (<... !$X.startsWith(`${$ALLOWED}${path.sep}`) ...>) $S"
-          - metavariable-pattern:
+              - patterns:
+                  - pattern-either:
+                      - pattern: "if (!$X.startsWith($ALLOWED + $SEP)) $S"
+                      - pattern: "if (!$X.startsWith($ALLOWED + $SEP) || $D) $S"
+                      - pattern: "if (!$X.startsWith($ALLOWED + $SEP) && $X !== $ALLOWED) $S"
+                      - pattern: "if ($X !== $ALLOWED && !$X.startsWith($ALLOWED + $SEP)) $S"
+                      - pattern: "if (!$X.startsWith(path.resolve($ALLOWED) + $SEP)) $S"
+                      - pattern: "if (!$X.startsWith(path.resolve($ALLOWED) + $SEP) || $D) $S"
+                      - pattern: "if (!$X.startsWith(path.resolve($ALLOWED) + $SEP) && $X !== $ALLOWED) $S"
+                      - pattern: "if ($X !== $ALLOWED && !$X.startsWith(path.resolve($ALLOWED) + $SEP)) $S"
+                  - metavariable-regex: {metavariable: $SEP, regex: '^(path\.sep|sep|\x27/\x27|"/")$'}
+                  - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
+              - patterns:
+                  - pattern-either:
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}/`)) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}/`) || $D) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}/`) && $X !== $ALLOWED) $S"
+                      - pattern: "if ($X !== $ALLOWED && !$X.startsWith(`${$ALLOWED}/`)) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}${path.sep}`)) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}${path.sep}`) || $D) $S"
+                      - pattern: "if (!$X.startsWith(`${$ALLOWED}${path.sep}`) && $X !== $ALLOWED) $S"
+                      - pattern: "if ($X !== $ALLOWED && !$X.startsWith(`${$ALLOWED}${path.sep}`)) $S"
+                  - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
+              - patterns:
+                  - pattern-either:
+                      - pattern: "if (!$X.startsWith($LIT)) $S"
+                      - pattern: "if (!$X.startsWith($LIT) || $D) $S"
+                  - metavariable-regex: {metavariable: $LIT, regex: '^["\x27`][^"\x27`]*[A-Za-z0-9_][^"\x27`]*/["\x27`]$'}
+          - pattern-inside: "var $X = $R;\nif ($C) $S\n..."
+          - metavariable-regex: {metavariable: $S, regex: '(?s)^(?:\{(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+(?:(?:await\s+)?[\w$]+(?:\.[\w$]+|(\((?:[^()]++|(?-1))*\)))+\s*;?(?>\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*+)?)?(?:return|throw|continue)\b'}
+          - metavariable-pattern: 
               metavariable: $R
               pattern-either:
                 - pattern: "path.resolve(...)"
                 - pattern: "path.join(...)"
-          - pattern-not: "const $X = $R;\nif (<... <... !$X.startsWith($PRE) ...> && $Q ...>) $S"
-          - pattern-not: "if (<... !$X.startsWith($PRE) ...>) { ... <... $X ...>; ... }"
-          - metavariable-regex: {metavariable: $SEP, regex: '^(path\.sep|sep|\x27/\x27|"/")$'}
-          - metavariable-regex: {metavariable: $ALLOWED, regex: '^[A-Za-z_$][\w$]*$'}
+          - pattern-not: "if ($C) { ... <... $X ...>; ... }"
+          - pattern-not: "if ($C) return <... $X ...>;"
+          - pattern-not: "if ($C) throw <... $X ...>;"
+          - pattern-not: "if ($A || $G(..., <... $X ...>, ...)) $S"
           - *js-fixed-list
           - *js-fixed-mutated
           - *js-not-aliased
+          - *js-not-swallowed
           - focus-metavariable: $X
     pattern-sinks:
       - patterns:
