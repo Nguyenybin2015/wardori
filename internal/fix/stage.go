@@ -111,7 +111,7 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 					}
 					if in, rerr := filepath.Rel(src, resolved); rerr == nil && filepath.IsLocal(in) {
 						if st, serr := os.Stat(resolved); serr == nil && st.Mode().IsRegular() {
-							return copyFile(resolved, to, st.Mode().Perm()|0o600)
+							return copyFile(resolved, to, st.Mode().Perm())
 						}
 					}
 				}
@@ -130,7 +130,7 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 					return nil
 				}
 			}
-			return copyFile(name, to, info.Mode().Perm()|0o600)
+			return copyFile(name, to, info.Mode().Perm())
 		}
 		return nil // sockets and the like
 	})
@@ -141,6 +141,7 @@ func isVenv(dir string) bool {
 	return err == nil
 }
 
+// copyFile copies src to the new file dst, which gets exactly mode.
 func copyFile(src, dst string, mode fs.FileMode) (err error) {
 	in, err := os.Open(src)
 	if err != nil {
@@ -152,8 +153,10 @@ func copyFile(src, dst string, mode fs.FileMode) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, out.Close()) }()
-	_, err = io.Copy(out, in)
-	return err
+	if _, err = io.Copy(out, in); err != nil {
+		return err
+	}
+	return out.Chmod(mode) // the umask took bits away when the file was created
 }
 
 func copyDirFallback(ctx context.Context, src, dst string) error {
@@ -177,7 +180,7 @@ func copyDirFallback(ctx context.Context, src, dst string) error {
 		case d.IsDir():
 			return os.MkdirAll(to, info.Mode().Perm()|0o700)
 		case info.Mode().IsRegular():
-			return copyFile(name, to, info.Mode().Perm()|0o600)
+			return copyFile(name, to, info.Mode().Perm())
 		}
 		return nil
 	})

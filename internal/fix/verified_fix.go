@@ -216,6 +216,19 @@ func ApplyVerifiedFix(
 		return fail("apply", applyErr)
 	}
 	applied := plan.Upgrades
+	// A new file gets the mode it is published with, not one the umask chose.
+	for _, rel := range changed {
+		if _, ok := stageBefore[rel]; ok {
+			continue
+		}
+		name, err := resolvePath(stage, rel)
+		if err == nil {
+			err = os.Chmod(name, newFileMode)
+		}
+		if err != nil {
+			return fail("apply", err)
+		}
+	}
 
 	// Step 3: Clean relock verification (allowlist, parse + target version, git diff --check, stability).
 	stageAfter, err := snapshotTree(stage)
@@ -567,7 +580,30 @@ func findingMatchesRule(f model.Finding, rule string) bool {
 type treeEntry struct {
 	sha256 string
 	data   []byte
-	link   bool // a symlink, hashed by its target
+	mode   fs.FileMode // permission bits; zero for a symlink
+	link   bool        // a symlink, hashed by its target
+}
+
+const newFileMode fs.FileMode = 0o644 // of a file that a fix creates
+
+// state is what has to stay the same for an entry to be unchanged.
+func (e treeEntry) state() string { return fmt.Sprintf("%s %o", e.sha256, e.mode) }
+
+// patchedStates is the state of every file of before once the changed files
+// hold what after says. They keep their mode.
+func patchedStates(before map[string]treeEntry, changed []string, after map[string][]byte) map[string]string {
+	states := make(map[string]string, len(before)+len(changed))
+	for rel, entry := range before {
+		states[rel] = entry.state()
+	}
+	for _, rel := range changed {
+		mode := newFileMode
+		if old, ok := before[rel]; ok {
+			mode = old.mode
+		}
+		states[rel] = treeEntry{sha256: sha256Hex(after[rel]), mode: mode}.state()
+	}
+	return states
 }
 
 func snapshotTree(root string) (map[string]treeEntry, error) {
@@ -610,8 +646,12 @@ func snapshotTree(root string) (map[string]treeEntry, error) {
 		if err != nil {
 			return err
 		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
 		sum := sha256.Sum256(data)
-		out[slash] = treeEntry{sha256: hex.EncodeToString(sum[:]), data: data}
+		out[slash] = treeEntry{sha256: hex.EncodeToString(sum[:]), data: data, mode: info.Mode().Perm()}
 		return nil
 	})
 	return out, err
@@ -635,35 +675,23 @@ func linkEntry(root, name string) (treeEntry, error) {
 }
 
 func computePatchedTreeHash(before map[string]treeEntry, changed []string, after map[string][]byte) string {
-	hashes := make(map[string]string, len(before)+len(changed))
-	for rel, entry := range before {
-		hashes[rel] = entry.sha256
-	}
-	for _, rel := range changed {
-		sum := sha256.Sum256(after[rel])
-		hashes[rel] = hex.EncodeToString(sum[:])
-	}
+	states := patchedStates(before, changed, after)
 	h := sha256.New()
-	for _, rel := range slices.Sorted(maps.Keys(hashes)) {
-		fmt.Fprintf(h, "%s\x00%s\n", rel, hashes[rel])
+	for _, rel := range slices.Sorted(maps.Keys(states)) {
+		fmt.Fprintf(h, "%s\x00%s\n", rel, states[rel])
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// mutatedFiles lists the project files that no longer hold what will be
-// published. Files that did not exist before, such as build output, are fine;
-// new symlinks are not, as they can change what a path in the project means.
+// mutatedFiles lists the project files that no longer hold, or no longer have
+// the mode of, what will be published. Files that did not exist before, such as
+// build output, are fine; new symlinks are not, as they can change what a path
+// in the project means.
 func mutatedFiles(before map[string]treeEntry, changed map[string][]byte, now map[string]treeEntry) []string {
-	want := make(map[string]string, len(before)+len(changed))
-	for rel, entry := range before {
-		want[rel] = entry.sha256
-	}
-	for rel, data := range changed {
-		want[rel] = sha256Hex(data)
-	}
+	want := patchedStates(before, slices.Collect(maps.Keys(changed)), changed)
 	var mutated []string
-	for rel, sum := range want {
-		if now[rel].sha256 != sum {
+	for rel, state := range want {
+		if entry, ok := now[rel]; !ok || entry.state() != state {
 			mutated = append(mutated, rel)
 		}
 	}
@@ -687,7 +715,11 @@ func copyPublished(ctx context.Context, src, dst, skip string, staleJS []string,
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(name, data, 0o644); err != nil {
+		mode := newFileMode
+		if info, err := os.Lstat(name); err == nil {
+			mode = info.Mode().Perm()
+		}
+		if err := writeFileAtomic(name, data, mode); err != nil { // also replaces a read-only file
 			return err
 		}
 	}

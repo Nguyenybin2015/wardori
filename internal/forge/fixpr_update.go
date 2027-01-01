@@ -127,7 +127,8 @@ func updateVerifiedFixPR(ctx context.Context, dir, base, token string, p fix.Pla
 		// The edit can have been applied although its answer was lost.
 		switch applied, readErr := r.client.hasEvidence(ctx, open.number, evidenceBlock); {
 		case readErr != nil:
-			prErr = fmt.Errorf("UNVERIFIED: %w; cannot tell whether the pull request was edited, so branch %s was left as pushed: check %s, or delete the branch and run again: %w", prErr, branch, open.url, readErr)
+			// Nothing confirms the new evidence, so the branch goes back.
+			prErr = r.restore(ctx, branch, pushed, tip, fmt.Errorf("UNVERIFIED: %w; cannot tell whether the pull request was edited: %w; check %s, as it may show evidence of the commit that is rolled back", prErr, readErr, open.url))
 		case applied:
 			res, prErr = FixPR{URL: open.url, Status: Updated}, nil
 		default:

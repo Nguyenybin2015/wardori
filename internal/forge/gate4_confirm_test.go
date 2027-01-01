@@ -11,10 +11,13 @@ import (
 
 // lostEdit applies pull request edits but answers them with 500, as when the
 // response is lost. With unreadable, the pull request cannot be read afterwards.
-func lostEdit(e *updateEnv, unreadable bool) func(Repo, string) (*Client, error) {
+func lostEdit(e *updateEnv, unreadable bool, before ...func()) func(Repo, string) (*Client, error) {
 	edited := false
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPatch || r.Method == http.MethodPut {
+			for _, f := range before {
+				f()
+			}
 			e.api.ServeHTTP(httptest.NewRecorder(), r)
 			edited = true
 			w.WriteHeader(http.StatusInternalServerError)
@@ -53,18 +56,39 @@ func TestGate4Confirm_AppliedEditKeepsTheBranch(t *testing.T) {
 	})
 }
 
-// Without reading the pull request back, nothing says which commit its evidence
-// is about, so the branch stays.
-func TestGate4Confirm_UnreadablePullRequestKeepsTheBranch(t *testing.T) {
+// When the pull request cannot be read back, nothing confirms that the new
+// evidence landed, so the branch goes back.
+func TestGate4Confirm_UnreadablePullRequestRestoresTheBranch(t *testing.T) {
 	eachProvider(t, func(e *updateEnv) {
 		e.opened(django("3.2.13"))
 		sha := e.sha(e.branch)
 		_, err := updateVerifiedFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, django("3.2.14"), "Body", lostEdit(e, true), passingGateOpts())
-		if err == nil || !strings.Contains(err.Error(), "UNVERIFIED") || !strings.Contains(err.Error(), "delete the branch") {
-			e.Fatalf("got %v", err)
+		if err == nil {
+			e.Fatal("no error")
 		}
-		if got := e.sha(e.branch); got == sha {
-			e.Errorf("branch was restored to %s", got)
+		for _, want := range []string{"UNVERIFIED", "500", "502", "was restored to"} {
+			if !strings.Contains(err.Error(), want) {
+				e.Errorf("error lacks %q: %v", want, err)
+			}
+		}
+		if got := e.sha(e.branch); got != sha {
+			e.Errorf("branch is at %s, want %s", got, sha)
 		}
 	})
+}
+
+// The lease keeps a branch that somebody else moved, and the error says so.
+func TestGate4Confirm_UnreadableAndMovedBranchIsReported(t *testing.T) {
+	e := newUpdateEnv(t, GitHub)
+	e.opened(django("3.2.13"))
+	theirs := e.commit(e.branch+"^{tree}", "theirs", e.sha(e.branch))
+	// Somebody else pushes between our push and the restore.
+	race := func() { writeFile(t, e.race, "refs/heads/"+e.branch+" "+theirs) }
+	_, err := updateVerifiedFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, django("3.2.14"), "Body", lostEdit(e, true, race), passingGateOpts())
+	if err == nil || !strings.Contains(err.Error(), "502") || !strings.Contains(err.Error(), "could not restore") {
+		t.Fatalf("got %v", err)
+	}
+	if got := e.sha(e.branch); got != theirs {
+		t.Errorf("their commit was lost: %s", got)
+	}
 }
