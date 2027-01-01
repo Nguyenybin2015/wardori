@@ -1,0 +1,12 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Static Analysis Results Format (SARIF) Version 2.1.0 JSON Schema (subset for Wardori offline validation)",
+  "version": "2.1.0",
+  "requiredRootFields": ["$schema", "version", "runs"],
+  "requiredRunFields": ["tool", "results", "invocations"],
+  "requiredInvocationFields": ["executionSuccessful", "toolExecutionNotifications"],
+  "notificationLevels": ["none", "note", "warning", "error"],
+  "resultLevels": ["none", "note", "warning", "error"],
+  "requiredResultFields": ["ruleId", "ruleIndex", "level", "message", "locations", "suppressions"],
+  "requiredVcsFields": ["repositoryUri"]
+}

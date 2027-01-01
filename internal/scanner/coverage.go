@@ -22,6 +22,8 @@ type Coverage struct {
 	Unreadable []string // files and directories the user may not read
 	Unlocked   []string // manifests whose dependency versions are not known
 	Excluded   int      // files hidden by Options.Exclude
+	Files      int      // regular readable files seen during the walk
+	Walked     bool     // true when Cover walked the target directory
 }
 
 // lockfiles maps a manifest to the files that pin its versions. Without one of
@@ -67,7 +69,7 @@ const maxManifest = 4 << 20
 
 // Cover walks a directory target.
 func Cover(ctx context.Context, opts Options) (Coverage, error) {
-	var c Coverage
+	c := Coverage{Walked: true}
 	root, err := os.OpenRoot(opts.Target)
 	if err != nil {
 		return c, err
@@ -108,6 +110,7 @@ func Cover(ctx context.Context, opts Options) (Coverage, error) {
 			return nil
 		}
 		f.Close()
+		c.Files++
 		if sca && unlocked(root, name) {
 			c.Unlocked = append(c.Unlocked, name)
 		}

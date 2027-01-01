@@ -3,7 +3,9 @@ package rules
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -62,6 +64,42 @@ func Materialize(dir string, languages ...string) (path string, err error) {
 func Count() int {
 	return count()
 }
+
+// Digest returns a deterministic SHA-256 hex digest over all embedded rule
+// files in sorted path order.
+func Digest() string {
+	return rulesDigest()
+}
+
+var rulesDigest = sync.OnceValue(func() string {
+	var names []string
+	err := fs.WalkDir(files, "rules", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			names = append(names, name)
+		}
+		return nil
+	})
+	if err != nil {
+		panic(err) // embedded data
+	}
+	slices.Sort(names)
+	h := sha256.New()
+	for _, name := range names {
+		data, err := files.ReadFile(name)
+		if err != nil {
+			panic(err)
+		}
+		sum := sha256.Sum256(data)
+		h.Write([]byte(name))
+		h.Write([]byte{0})
+		h.Write([]byte(hex.EncodeToString(sum[:])))
+		h.Write([]byte{'\n'})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+})
 
 var count = sync.OnceValue(func() int {
 	all, err := load()

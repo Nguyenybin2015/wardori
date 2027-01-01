@@ -129,20 +129,26 @@ type group struct {
 }
 
 type summary struct {
-	Active   []model.Finding // by score, highest first
-	Ignored  []model.Finding
-	Counts   map[model.Severity]int
-	KEV      int
-	Fixable  int
-	Upgrades int // packages to upgrade for all of Fixable
-	Failed   []model.ScannerRun
-	Skipped  []model.ScannerRun
-	NoneRan  bool               // no scanner completed
-	Partial  []model.ScannerRun // completed, but could not check everything
+	Active            []model.Finding // by score, highest first
+	Ignored           []model.Finding
+	Counts            map[model.Severity]int
+	KEV               int
+	Fixable           int
+	Upgrades          int // packages to upgrade for all of Fixable
+	Failed            []model.ScannerRun
+	Skipped           []model.ScannerRun
+	NoneRan           bool               // no scanner completed
+	Partial           []model.ScannerRun // completed, but could not check everything
+	ReceiptIncomplete bool               // attached coverage receipt marked incomplete
+	CoverageGap       bool               // coverage step reported gaps (e.g. unlocked manifests)
 }
 
 func summarize(r *model.Report) summary {
-	s := summary{Counts: map[model.Severity]int{}, NoneRan: true}
+	s := summary{
+		Counts:            map[model.Severity]int{},
+		NoneRan:           true,
+		ReceiptIncomplete: r.Receipt != nil && !r.Receipt.Complete,
+	}
 	upgrades := map[[3]string]bool{}
 	for _, f := range r.Findings {
 		if f.Ignored {
@@ -167,6 +173,9 @@ func summarize(r *model.Report) summary {
 			s.NoneRan = s.NoneRan && len(run.Kinds) == 0
 			if run.Error != "" {
 				s.Partial = append(s.Partial, run)
+				if run.Name == "coverage" {
+					s.CoverageGap = true
+				}
 			}
 		case "skipped":
 			s.Skipped = append(s.Skipped, run)
@@ -198,7 +207,9 @@ func (s summary) FixableText() string {
 	return fmt.Sprintf("%d fixable by upgrading %s", s.Fixable, plural(s.Upgrades, "package"))
 }
 
-func (s *summary) incomplete() bool { return len(s.Failed) > 0 || s.NoneRan }
+func (s *summary) incomplete() bool {
+	return len(s.Failed) > 0 || s.NoneRan || s.ReceiptIncomplete || s.CoverageGap
+}
 
 func (s *summary) groups() []group {
 	byKind := map[model.Kind][]model.Finding{}

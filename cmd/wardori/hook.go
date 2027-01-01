@@ -324,7 +324,7 @@ func gitPreCommitSnippetFor(verifyCmdStr, goos, exePath string) string {
 	if goos != "windows" {
 		return fmt.Sprintf(`%s
 if command -v wardori >/dev/null 2>&1; then
-  %s
+  %s || exit $?
 else
   echo "wardori: binary not found on PATH (fail-closed)" >&2
   exit 2
@@ -342,14 +342,14 @@ fi
 		}
 		if strings.EqualFold(slash, "wardori.exe") {
 			quoted := shellSingleQuote(gitBashPath(exePath))
-			fallback = fmt.Sprintf("elif [ -x %s ]; then\n  %s %s\n", quoted, quoted, args)
+			fallback = fmt.Sprintf("elif [ -x %s ]; then\n  %s %s || exit $?\n", quoted, quoted, args)
 		}
 	}
 	return fmt.Sprintf(`%s
 if command -v wardori >/dev/null 2>&1; then
-  %s
+  %s || exit $?
 elif command -v wardori.exe >/dev/null 2>&1; then
-  %s
+  %s || exit $?
 %selse
   echo "wardori: binary not found on PATH (fail-closed)" >&2
   exit 2

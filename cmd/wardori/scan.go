@@ -16,6 +16,7 @@ import (
 	"github.com/Nguyenybin2015/wardori/internal/engine"
 	"github.com/Nguyenybin2015/wardori/internal/model"
 	"github.com/Nguyenybin2015/wardori/internal/policy"
+	"github.com/Nguyenybin2015/wardori/internal/receipt"
 	"github.com/Nguyenybin2015/wardori/internal/report"
 	"github.com/Nguyenybin2015/wardori/internal/scanner"
 )
@@ -24,7 +25,7 @@ type scanFlags struct {
 	only, with, exclude, outputs []string
 	format, failOn, baseline     string
 	project, branch, config, env string
-	policyRef                    string
+	policyRef, receiptPath       string
 	offline, deep, partial, push bool
 	strict, untrusted, checkKeys bool
 	verbose, noColor, noFail     bool
@@ -75,6 +76,7 @@ func scanCmd() *cobra.Command {
 	c.Flags().StringSliceVar(&f.only, "only", nil, "limit to kinds: sca, code, iac, secret, license")
 	c.Flags().StringSliceVar(&f.exclude, "exclude", nil, "glob to skip, relative to the directory (repeatable)")
 	c.Flags().StringVar(&f.policyRef, "policy-ref", "", "read .wardori.yml from this git commit or branch, so that a change cannot relax its own check")
+	c.Flags().StringVar(&f.receiptPath, "receipt", "", "write a fail-closed in-toto coverage receipt JSON to this path (use '-' for stdout)")
 	c.Flags().BoolVar(&f.untrusted, "untrusted", false, "never contact hosts named by the scanned code (Maven repositories)")
 	c.Flags().BoolVar(&f.checkKeys, "check-keys", false, "ask GitHub, GitLab, Slack, Stripe and others whether the keys found still work; sends each key to the service that issued it")
 	c.MarkFlagsMutuallyExclusive("policy-dir", "policy-ref")
@@ -233,6 +235,11 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 			return err
 		}
 	}
+	if f.receiptPath != "" && f.receiptPath != "-" {
+		if err := checkWritable(f.receiptPath); err != nil {
+			return err
+		}
+	}
 
 	fmt.Fprintf(c.ErrOrStderr(), "Scanning %s...\n", cfg.Project)
 	r, err := engine.Scan(ctx, cfg)
@@ -256,13 +263,100 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 			return cfg.Policy.Passes(f)
 		}
 	}
-	opt := report.Options{Color: useColor(f), Verbose: f.verbose, Limit: f.limit, Passes: passes}
-	if err := report.Write(c.OutOrStdout(), f.format, r, opt); err != nil {
-		return err
+
+	violations := cfg.Policy.Violations(candidates)
+	failClosed := f.receiptPath != "" || os.Getenv("WARDORI_FAIL_CLOSED") == "1"
+
+	var (
+		decision  receipt.Decision
+		stmtBytes []byte
+		digestErr error
+	)
+	if failClosed {
+		var cov scanner.Coverage
+		var extraReasons []receipt.Reason
+		if targetType == "directory" {
+			var covErr error
+			cov, covErr = scanner.Cover(ctx, cfg.Options)
+			if covErr != nil {
+				extraReasons = append(extraReasons, receipt.Reason{
+					Code:   receipt.ReasonUnreadable,
+					Detail: "coverage walk failed",
+				})
+			}
+		}
+
+		var (
+			inputs   receipt.Inputs
+			inputErr error
+		)
+		if targetType == "directory" {
+			ignore := receiptIgnorePaths(target, f.receiptPath)
+			for _, o := range outputs {
+				ignore = append(ignore, receiptIgnorePaths(target, o.path)...)
+			}
+			inputs, inputErr = receipt.Compute(ctx, target, r, receipt.ComputeOptions{
+				PolicyDir:   policyDir,
+				PolicyRef:   f.policyRef,
+				IgnorePaths: ignore,
+			})
+			if inputErr != nil && f.receiptPath != "" {
+				code := receipt.ReasonDigestFailed
+				if errors.Is(inputErr, receipt.ErrNoCommit) {
+					code = receipt.ReasonNoCommit
+				}
+				extraReasons = append(extraReasons, receipt.Reason{
+					Code:   code,
+					Detail: inputErr.Error(),
+				})
+				digestErr = inputErr
+			}
+		}
+
+		decideOpts := receipt.DecideOptions{
+			Requested:     requestedKinds(cfg.Kinds, targetType),
+			Partial:       f.partial,
+			RequireCommit: f.receiptPath != "",
+			ExtraReasons:  extraReasons,
+		}
+		decision = receipt.Decide(r, cov, len(violations), decideOpts)
+
+		var predDigest string
+		if targetType == "directory" && inputErr == nil {
+			stmt, buildErr := receipt.Build(inputs, r, decision, cov)
+			if buildErr != nil {
+				digestErr = buildErr
+				decideOpts.ExtraReasons = append(decideOpts.ExtraReasons, receipt.Reason{
+					Code:   receipt.ReasonDigestFailed,
+					Detail: buildErr.Error(),
+				})
+				decision = receipt.Decide(r, cov, len(violations), decideOpts)
+			} else {
+				predDigest, _ = stmt.PredicateDigest()
+				stmtBytes, digestErr = stmt.MarshalCanonical()
+			}
+		}
+
+		r.Receipt = &model.ReceiptInfo{
+			Verdict:         string(decision.Verdict),
+			ExitCode:        decision.Verdict.ExitCode(),
+			Complete:        decision.Complete,
+			Reasons:         toModelReasons(decision.Reasons),
+			DiffHash:        inputs.DiffHash,
+			PredicateDigest: predDigest,
+		}
 	}
-	if f.format != "table" {
-		if nr := report.NoiseReductionLine(r.NoiseSummary); nr != "" {
-			fmt.Fprintf(c.ErrOrStderr(), "Noise reduction: %s\n", nr)
+
+	writeStdoutReport := f.receiptPath != "-" || c.Flags().Changed("format")
+	opt := report.Options{Color: useColor(f), Verbose: f.verbose, Limit: f.limit, Passes: passes}
+	if writeStdoutReport {
+		if err := report.Write(c.OutOrStdout(), f.format, r, opt); err != nil {
+			return err
+		}
+		if f.format != "table" {
+			if nr := report.NoiseReductionLine(r.NoiseSummary); nr != "" {
+				fmt.Fprintf(c.ErrOrStderr(), "Noise reduction: %s\n", nr)
+			}
 		}
 	}
 	for _, o := range outputs {
@@ -278,19 +372,59 @@ func runScan(c *cobra.Command, f scanFlags, target, targetType string) error {
 		fmt.Fprintf(c.ErrOrStderr(), "Pushed: %d new, %d fixed, %d open. %s\n", res.New, res.Fixed, res.Open, res.URL)
 	}
 
+	if f.receiptPath != "" {
+		if digestErr != nil || len(stmtBytes) == 0 {
+			if digestErr == nil {
+				digestErr = errors.New("coverage receipt could not be built")
+			}
+			return fmt.Errorf("%w: %v", errIncomplete, digestErr)
+		}
+		if f.receiptPath == "-" {
+			if _, err := c.OutOrStdout().Write(stmtBytes); err != nil {
+				return err
+			}
+		} else if err := writeReceiptFile(f.receiptPath, stmtBytes); err != nil {
+			return fmt.Errorf("write receipt: %w", err)
+		}
+	}
+
+	if failClosed {
+		fmt.Fprint(c.ErrOrStderr(), compared)
+		if line := report.PassingLine(candidates, passes); line != "" {
+			fmt.Fprintln(c.ErrOrStderr(), line)
+		}
+		switch decision.Verdict {
+		case receipt.FailFindings:
+			fmt.Fprintf(c.ErrOrStderr(), "%d finding(s) violate the policy\n", len(violations))
+			if !f.noFail {
+				return errViolations
+			}
+			if !decision.Complete {
+				return fmt.Errorf("%w: %s", errIncomplete, formatReceiptReasons(decision.Reasons))
+			}
+			return nil
+		case receipt.UnknownIncomplete:
+			return fmt.Errorf("%w: %s", errIncomplete, formatReceiptReasons(decision.Reasons))
+		case receipt.Pass:
+			return nil
+		default:
+			return fmt.Errorf("%w: unexpected verdict %q", errIncomplete, decision.Verdict)
+		}
+	}
+
 	failed := failedScanners(r)
 	if len(failed) > 0 && !f.partial {
-		return fmt.Errorf("scan incomplete, results cannot be trusted as clean: %s", strings.Join(failed, "; "))
+		return fmt.Errorf("%w: scan incomplete, results cannot be trusted as clean: %s", errIncomplete, strings.Join(failed, "; "))
 	}
 	if gaps := partialScanners(r); len(gaps) > 0 && f.strict {
-		return fmt.Errorf("not everything was checked (--strict): %s", strings.Join(gaps, "; "))
+		return fmt.Errorf("%w: not everything was checked (--strict): %s", errIncomplete, strings.Join(gaps, "; "))
 	}
 	fmt.Fprint(c.ErrOrStderr(), compared)
 	if line := report.PassingLine(candidates, passes); line != "" {
 		fmt.Fprintln(c.ErrOrStderr(), line)
 	}
-	if v := cfg.Policy.Violations(candidates); len(v) > 0 {
-		fmt.Fprintf(c.ErrOrStderr(), "%d finding(s) violate the policy\n", len(v))
+	if len(violations) > 0 {
+		fmt.Fprintf(c.ErrOrStderr(), "%d finding(s) violate the policy\n", len(violations))
 		if !f.noFail {
 			return errViolations
 		}

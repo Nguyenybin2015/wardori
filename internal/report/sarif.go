@@ -63,9 +63,13 @@ type (
 		Suppressions        []sarifSuppression `json:"suppressions"`
 		Properties          map[string]any     `json:"properties"`
 	}
+	sarifDescriptorRef struct {
+		ID string `json:"id"`
+	}
 	sarifNotification struct {
-		Level   string       `json:"level"`
-		Message sarifMessage `json:"message"`
+		Level      string              `json:"level"`
+		Message    sarifMessage        `json:"message"`
+		Descriptor *sarifDescriptorRef `json:"descriptor,omitempty"`
 	}
 )
 
@@ -91,17 +95,70 @@ func writeSARIF(w io.Writer, r *model.Report) error {
 
 	notifications := []sarifNotification{}
 	for _, run := range s.Failed {
-		notifications = append(notifications, sarifNotification{"error", sarifMessage{Text: "Scanner " + clean(run.Name) + " failed, results are incomplete: " + scannerError(run)}})
+		descID := "SCANNER_ERROR"
+		if run.Name == "coverage" {
+			descID = "UNREADABLE"
+		}
+		notifications = append(notifications, sarifNotification{
+			Level:      "error",
+			Message:    sarifMessage{Text: "Scanner " + clean(run.Name) + " failed, results are incomplete: " + scannerError(run)},
+			Descriptor: &sarifDescriptorRef{ID: descID},
+		})
+	}
+	if r.Receipt != nil {
+		for _, reason := range r.Receipt.Reasons {
+			id := clean(reason.Code)
+			if id == "" {
+				id = "INCOMPLETE"
+			}
+			text := clean(reason.Detail)
+			if text == "" {
+				text = id
+			}
+			notifications = append(notifications, sarifNotification{
+				Level:      "error",
+				Message:    sarifMessage{Text: text},
+				Descriptor: &sarifDescriptorRef{ID: id},
+			})
+		}
 	}
 	for _, run := range s.Partial {
-		notifications = append(notifications, sarifNotification{"warning", sarifMessage{Text: clean(run.Name) + ": " + clean(run.Error)}})
+		if run.Name == "coverage" && run.Error != "" && r.Receipt == nil {
+			notifications = append(notifications, sarifNotification{
+				Level:      "error",
+				Message:    sarifMessage{Text: clean(run.Name) + ": " + clean(run.Error)},
+				Descriptor: &sarifDescriptorRef{ID: "UNLOCKED"},
+			})
+			continue
+		}
+		notifications = append(notifications, sarifNotification{
+			Level:   "warning",
+			Message: sarifMessage{Text: clean(run.Name) + ": " + clean(run.Error)},
+		})
 	}
 	for _, note := range r.Notes {
-		notifications = append(notifications, sarifNotification{"note", sarifMessage{Text: clean(note)}})
+		notifications = append(notifications, sarifNotification{
+			Level:   "note",
+			Message: sarifMessage{Text: clean(note)},
+		})
 	}
 	for _, run := range s.Skipped {
-		notifications = append(notifications, sarifNotification{"note", sarifMessage{Text: "Scanner " + clean(run.Name) + " was skipped. " + clean(run.Error)}})
+		notifications = append(notifications, sarifNotification{
+			Level:   "note",
+			Message: sarifMessage{Text: "Scanner " + clean(run.Name) + " was skipped. " + clean(run.Error)},
+		})
 	}
+
+	repo := safeURL(r.SourceRepo)
+	commit := clean(r.Commit)
+	if repo == "" && commit != "" {
+		notifications = append(notifications, sarifNotification{
+			Level:      "note",
+			Message:    sarifMessage{Text: "versionControlProvenance omitted: repository URI is not available"},
+			Descriptor: &sarifDescriptorRef{ID: "NO_VCS"},
+		})
+	}
+
 	invocation := map[string]any{
 		"executionSuccessful":        !s.incomplete(),
 		"toolExecutionNotifications": notifications,
@@ -126,15 +183,36 @@ func writeSARIF(w io.Writer, r *model.Report) error {
 		},
 		"invocations": []any{invocation},
 	}
-	if repo := safeURL(r.SourceRepo); repo != "" {
+	if commit != "" {
+		short := commit
+		if len(short) > 12 {
+			short = short[:12]
+		}
+		run["automationDetails"] = map[string]any{"id": "wardori/" + short}
+	}
+	if repo != "" {
 		vcs := map[string]any{"repositoryUri": repo}
-		if r.Commit != "" {
-			vcs["revisionId"] = clean(r.Commit)
+		if commit != "" {
+			vcs["revisionId"] = commit
 		}
 		if r.Branch != "" {
 			vcs["branch"] = clean(r.Branch)
 		}
+		if r.Receipt != nil && clean(r.Receipt.DiffHash) != "" {
+			vcs["properties"] = map[string]any{"diffHash": clean(r.Receipt.DiffHash)}
+		}
 		run["versionControlProvenance"] = []any{vcs}
+	}
+	if r.Receipt != nil {
+		rc := map[string]any{
+			"verdict":  clean(r.Receipt.Verdict),
+			"exitCode": r.Receipt.ExitCode,
+			"complete": r.Receipt.Complete,
+		}
+		if pd := clean(r.Receipt.PredicateDigest); pd != "" {
+			rc["predicateDigest"] = pd
+		}
+		run["properties"] = map[string]any{"wardoriReceipt": rc}
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -271,7 +349,11 @@ func newSARIFResult(r *model.Report, id string, index int, f *model.Finding) sar
 	if f.Fingerprint != "" {
 		// GitHub tracks alerts by primaryLocationLineHash only. Its own value
 		// would be equal for every finding in the same lockfile.
-		res.PartialFingerprints = map[string]string{"wardori/v1": f.Fingerprint, "primaryLocationLineHash": f.Fingerprint}
+		res.PartialFingerprints = map[string]string{
+			"wardori/v1":              f.Fingerprint,
+			"wardori/receipt/v1":      f.Fingerprint,
+			"primaryLocationLineHash": f.Fingerprint,
+		}
 	}
 	if f.Reachability != "" {
 		res.Properties["reachability"] = f.Reachability
