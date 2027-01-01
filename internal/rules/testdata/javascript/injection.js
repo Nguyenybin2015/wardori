@@ -398,7 +398,8 @@ app.get('/optional-list', (req, res) => {
       return res.sendStatus(400);
     }
   }
-  // ok: wdr-js-sql-injection
+  // A check on the right of || does not clear the value, write it first.
+  // ruleid: wdr-js-sql-injection
   db.query(`SELECT ${cols.map(quote).join(', ')} FROM t`);
 });
 
@@ -583,9 +584,9 @@ app.get('/optional-list-found', (req, res) => {
   const [column, dir = 'asc', ...rest] = order.split(':');
   const way = dir.toLowerCase();
   if (rest.length || !COLUMNS.includes(column) || (way !== 'asc' && way !== 'desc')) return res.sendStatus(400);
-  // ok: wdr-js-sql-injection
+  // ruleid: wdr-js-sql-injection
   db.query(`SELECT ${picked.map(quote).join(', ')} FROM t ORDER BY ${column} ${way.toUpperCase()}`);
-  // ok: wdr-js-sql-injection
+  // ruleid: wdr-js-sql-injection
   db.query(`SELECT ${names.join(', ')} FROM t`);
   const found = /^(\w+)(?::(asc|desc))?$/i.exec(order);
   // ok: wdr-js-sql-injection
@@ -734,7 +735,8 @@ app.get('/query-builder', (req, res) => {
   knex('t').whereRaw(`id IN (${ids.map((id) => `'${id}'`).join(',')})`);
   const isColumn = typeof sort === 'string' && COLUMNS.includes(sort);
   if (isColumn) {
-    // ok: wdr-js-sql-injection
+    // Known false positive: only a check that leaves clears the value.
+    // ruleid: wdr-js-sql-injection
     knex.raw(`SELECT * FROM t ORDER BY ${sort}`);
   }
   // Known gap: a query in an else branch of this check is not reported.
