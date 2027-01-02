@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Nguyenybin2015/wardori",
   "title": "Wardori",
-  "description": "Self-hosted Apache-2.0 AppSec scanner & 7-tool local MCP server for CI and AI coding agents.",
+  "description": "Self-hosted Apache-2.0 AppSec scanner & 8-tool local MCP server for CI and AI coding agents.",
   "repository": {
     "url": "https://github.com/Nguyenybin2015/wardori",
     "source": "github"

@@ -1,0 +1,5 @@
+[data-section=faq] { padding-block: clamp(72px, 9vw, 130px); }
+[data-section=faq] h2 { margin-bottom: 32px; }
+[data-section=faq] details { border-top: 1px solid var(--stone-lit); }
+[data-section=faq] summary { padding-block: 18px; font-size: 19px; font-weight: 600; cursor: pointer; }
+[data-section=faq] p { padding-bottom: 20px; color: var(--mist); }
