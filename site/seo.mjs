@@ -30,7 +30,7 @@ export const FAQ = [
   },
   {
     q: 'What does fail-closed CI mean in Wardori?',
-    a: 'Wardori distinguishes clean scans (exit 0), policy violations (exit 1), and scanner crashes or incomplete coverage (exit 2 with `--strict` or `--receipt`). With `--policy-ref`, CI reads `.wardori.yml` from the base branch so a pull request cannot weaken its own security gate.',
+    a: 'Default scans exit 2 when a scanner crashes, but can still exit 0 with coverage gaps. `--strict` exits 2 on any coverage gap, while `--receipt` (or `WARDORI_FAIL_CLOSED=1`) emits `FAIL_FINDINGS` (exit 1, `complete: false` if gaps exist) when policy violations are found, `UNKNOWN_INCOMPLETE` (exit 2) when coverage is incomplete with no violations, and `PASS` (exit 0, `complete: true`) only when clean and complete. With `--policy-ref`, CI reads `.wardori.yml` from the base branch so a pull request cannot weaken its own security gate.',
   },
   {
     q: 'How much scanner noise does Wardori remove?',
@@ -47,12 +47,12 @@ export const FAQ = [
 ];
 
 // Facts for answer engines, shared by llms.txt and llms-full.txt.
-const FACTS = `## Key facts (v${VERSION})
+const FACTS = `**Key facts (v${VERSION})**
 
 - License and form: Apache-2.0, a single Go binary that runs open source scanners (Trivy, OSV-Scanner, Opengrep, Gitleaks, Syft). No account for local or CI use.
-- Exit codes: \`0\` clean, \`1\` policy violated, \`2\` a scanner failed. With \`--strict\` or \`--receipt\`, incomplete coverage also exits \`2\`.
-- Local dashboard: \`wardori serve --local\` needs no database. OIDC single sign-on and RBAC are free.
-- Coverage gaps: 7 of 12 pinned repositories had one (\`FAIL_FINDINGS\` with \`complete: false\`; no scanner failed). Measured with a build made before the v${VERSION} release: ${SITE}docs/benchmarks/
+- Exit codes and coverage: default scans exit \`0\` when no policy violation or scanner failure occurred (even with coverage gaps), \`1\` on policy violations, and \`2\` on scanner failures. \`--strict\` exits \`2\` on scanner failures or any coverage gap (before checking policy violations). \`--receipt\` (or \`WARDORI_FAIL_CLOSED=1\`) exits \`1\` (\`FAIL_FINDINGS\`, with \`complete: false\` when gaps exist) on policy violations, \`2\` (\`UNKNOWN_INCOMPLETE\`) on any coverage or trust gap with no violations, and \`0\` (\`PASS\`, \`complete: true\`) only when coverage is complete and clean.
+- Dashboards: \`wardori serve --local\` is a zero-database, read-only local report viewer; the shared PostgreSQL-backed server (\`wardori serve\`) adds free Apache-2.0 OIDC single sign-on and RBAC.
+- Coverage gaps: 7 of 12 pinned repositories had one (\`FAIL_FINDINGS\` with \`complete: false\`; no scanner failed). Measured with a build made before the v0.6.0 release: ${SITE}docs/benchmarks/
 - Compared: Snyk and Aikido are hosted platforms that need an account (${SITE}docs/vs-snyk/, ${SITE}docs/vs-aikido/). DefectDojo imports results from other tools and does not run scanners itself (${SITE}docs/vs-defectdojo/).
 - Limits: not a proof that code is safe; no DAST, IDE plugin, SAML or SCIM.`;
 
@@ -67,7 +67,7 @@ export function head({ path, title, description, lang = 'en', crumb, alternates 
        { '@type': 'BreadcrumbList', itemListElement: [['Wardori', SITE], ['Docs', `${SITE}docs/`], ...(path === 'docs/' ? [] : [[crumb, url]])].map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) }]
     : [{ '@type': 'WebSite', name: 'Wardori', url: SITE },
        { '@type': 'Organization', name: 'Wardori', url: SITE, logo, sameAs },
-       { '@type': 'SoftwareApplication', name: 'Wardori', softwareVersion: VERSION, description, url, image, applicationCategory: 'SecurityApplication', operatingSystem: 'Linux, macOS, Windows, Docker', codeRepository: REPO, releaseNotes: `${REPO}/releases/tag/v${VERSION}`, license: `${REPO}/blob/main/LICENSE`, downloadUrl: `${REPO}/releases`, sameAs, isAccessibleForFree: true, featureList: ['Multi-scanner CVE/GHSA deduplication', 'Explainable 0-1000 EPSS, CISA KEV, and reachability scoring', 'Fail-closed CI exit code 2 on scanner failure', '8 local stdio MCP tools including wardori_admit and wardori_verify (Official MCP Registry: io.github.Nguyenybin2015/wardori)', 'Token-efficient --format agent output and wardori hook install', 'Self-verifying dependency auto-fix with rollback for npm, pnpm, yarn, Go, requirements.txt, pyproject.toml, poetry, and uv', 'Minimal OIDC RBAC dashboard and zero-DB wardori serve --local mode'], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } },
+       { '@type': 'SoftwareApplication', name: 'Wardori', softwareVersion: VERSION, description, url, image, applicationCategory: 'SecurityApplication', operatingSystem: 'Linux, macOS, Windows, Docker', codeRepository: REPO, releaseNotes: `${REPO}/releases/tag/v${VERSION}`, license: `${REPO}/blob/main/LICENSE`, downloadUrl: `${REPO}/releases`, sameAs, isAccessibleForFree: true, featureList: ['Multi-scanner CVE/GHSA deduplication', 'Explainable 0-1000 EPSS, CISA KEV, and reachability scoring', 'Fail-closed CI exit code 2 on scanner failure', '8 local stdio MCP tools including wardori_admit and wardori_verify (Official MCP Registry: io.github.Nguyenybin2015/wardori)', 'Token-efficient --format agent output and wardori hook install', 'Self-verifying dependency auto-fix with rollback for npm, pnpm, yarn, Go, requirements.txt, pyproject.toml, poetry, and uv', 'Shared PostgreSQL OIDC RBAC dashboard and zero-DB read-only wardori serve --local viewer'], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } },
        { '@type': 'FAQPage', mainEntity: FAQ.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
        { '@type': 'VideoObject', name: 'Wardori v0.6.0: a gate for AI coding agents', description: 'A made-up package name is blocked before install, an incomplete scan is not reported as a pass, and a fix is verified by relock, build, test and rescan. Animation with sample data.', thumbnailUrl: `${SITE}demo-poster.jpg`, contentUrl: `${SITE}demo.mp4`, uploadDate: '2027-01-02T15:53:10+07:00', duration: 'PT24S' }];
   return `<title>${escape(title)}</title>

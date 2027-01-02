@@ -16,7 +16,7 @@ Block before disk: wardori admit blocks the made-up npm package and reqeusts, a 
 A green result that says Security Scan Passed is struck through.
 
 00:00:12.000 --> 00:00:15.100
-7 of 12 open source repositories had coverage gaps. The receipt says UNKNOWN_INCOMPLETE and the scan exits 2.
+7 of 12 benchmark repositories had coverage gaps (all 12 exited 1 with findings). In the staged incomplete scan, the receipt says UNKNOWN_INCOMPLETE and exits 2.
 
 00:00:15.100 --> 00:00:20.000
 wardori fix --pr relocks, builds, tests and rescans before it publishes. The dashboard shows sample data.
