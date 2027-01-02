@@ -9,14 +9,103 @@
 [![CI](https://github.com/Nguyenybin2015/wardori/actions/workflows/ci.yml/badge.svg)](https://github.com/Nguyenybin2015/wardori/actions/workflows/ci.yml)
 [![Licence: Apache-2.0](https://img.shields.io/github/license/Nguyenybin2015/wardori)](LICENSE)
 
-**AI-Native, Fail-Closed AppSec.**
-Cut scanner noise. Never let a crashed scanner pass as clean. Ship verified fixes inside your workflow.
+**A repo-owned mechanical brake, with an audit trail, for AI coding agents.**
 
-Self-hosted, Apache-2.0 application security. Wardori deduplicates open source scanners, ranks what is actually reachable and exploited, loops directly into AI coding agents over local stdio MCP, and verifies every auto-fix with automatic rollback. No account, no API key, no scan quota.
+Apache-2.0, one Go binary that runs open source scanners, on your machine or in any CI. Free, no account, and your
+source code is sent to no vendor. No language model decides a verdict.
 
-[Website and demo](https://nguyenybin2015.github.io/wardori/) | [Documentation](https://nguyenybin2015.github.io/wardori/docs/) | [AI coding agents](docs/ai-agents.md) | [Self-hosting](docs/self-hosting.md)
+[60-second demo](#60-second-demo) | [Install](#install) | [Compare](#how-it-compares) | [Honest limits](#honest-limits-and-reproducibility) | [Documentation](https://nguyenybin2015.github.io/wardori/docs/) | [AI coding agents](docs/ai-agents.md) | [Self-hosting](docs/self-hosting.md)
 
 </div>
+
+First, what it is not: a proof that your code is safe. It misses things, and it finds them only with rules and public
+vulnerability data. What it tries to do is say what it could not check. [Where it still stays silent](docs/coverage.md)
+is written down too.
+
+## 60-second demo
+
+```text
+$ wardori admit --eco npm react-codeshift-autofix-helper     # a name an agent could invent
+BLOCK    react-codeshift-autofix-helper  0.90   not_found
+exit 1
+
+$ wardori scan . --receipt receipt.json                      # the code scanner is missing
+No findings reported, but the scan is incomplete. Do not read this as a pass.
+verdict   UNKNOWN_INCOMPLETE  complete: false
+exit 2
+
+$ wardori fix . --pr --policy-ref HEAD                       # relock, build, test, rescan, then publish
+## Remediation Evidence Block
+- **Status:** `VERIFIED`
+- **Tests:** `node --test` — exit `0` (`1` discovered, `1` passed, `0` failed)
+```
+
+Shortened output of [`docs/demo/run-60s-demo.sh`](docs/demo/run-60s-demo.sh), which runs all three for real; the fix
+goes to a stand-in forge on your own machine. [`docs/demo/wardori-60s.tape`](docs/demo/wardori-60s.tape) records it with
+VHS. See [what the demo needs and what is staged](docs/demo/README.md). So far each beat has run on the build of its own
+gate only; all three from one binary need the integrated `v0.6.0`
+([details](docs/demo/README.md#which-build-each-beat-was-checked-on)).
+
+## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh   # binary and scanners
+wardori tools install                    # scanners, pinned versions, SHA-256 checked (the installer runs this)
+wardori doctor                           # are the scanners and the hook what they should be?
+wardori hook install --claude-code       # in your project
+```
+
+On Windows: `irm https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.ps1 | iex`. Update with
+`wardori update`. To build from source, run `make install` (Go 1.27 and Node 22).
+
+The Claude Code hook checks before `git commit` and `git push`, and when the agent stops. It does not see package
+installs: for those, agents call the MCP tool `wardori_admit`, or run `wardori admit`. A hook can be removed by whoever
+can edit the repository, so keep the same check in CI.
+
+> `wardori admit`, coverage receipts, `wardori doctor` and verified fix pull requests are new in `v0.6.0`. Earlier
+> releases do not have them.
+
+## How it compares
+
+Vendor prices and limits are from their own pages on 2027-01-02. They change, and differ by region and billing period.
+
+| | Price | Free tier | Worth knowing |
+|---|---|---|---|
+| **Wardori** | Free, Apache-2.0 | Everything; you pay for your own machine | No IDE plugin, DAST, cloud posture or private research feed |
+| [Snyk](https://snyk.io/plans/) | Team from $25/month, up to 10 developers | 100 Snyk Code tests a month | Hosted, needs an account; has IDE plugins, Agent Fix and its own vulnerability research |
+| [Aikido](https://www.aikido.dev/pricing) | Basic 300 and Pro 600 a month, in the currency of your region | 2 users, 10 repositories, rescan every 3 days | Hosted platform with cloud posture and DAST; on-premises scanning from Pro |
+| [Semgrep](https://semgrep.dev/pricing) | Per contributor and month: Code $30, Supply Chain $30, Secrets $15 | Up to 10 contributors | Semgrep's own rules have [their own licence](https://docs.semgrep.dev/licensing), for internal business use |
+| [GitHub](https://github.com/security/plans) | Per active committer and month: Code Security $30, Secret Protection $19 | Not compared here | Built into pull requests; [AI detections are advisory](https://docs.github.com/en/code-security/concepts/code-scanning/ai-powered-security-detections) and cannot block a merge |
+| Do it yourself: Trivy, OSV-Scanner, Opengrep, Gitleaks | Free | Everything | Four reports to merge; a check before installs, coverage receipts and verified fixes are yours to write |
+
+Longer comparisons: [vs Snyk](docs/vs-snyk.md), [vs Aikido](docs/vs-aikido.md), [vs DefectDojo](docs/vs-defectdojo.md).
+If you need what is in the last column and not in Wardori, use that tool.
+
+## Honest limits and reproducibility
+
+- **Code analysis is not whole-program analysis, and not sound.** Of the 156 rules, 82 are taint rules and the other 74
+  match the shape of the code where it stands. Taint rules do not stop at one function (intra-procedural): they follow
+  calls between functions in one file and, in a scan of the whole project, across the files that the engine can link
+  (inter-procedural, as far as its call graph goes). Across files, count on ES-module and Python imports only. CommonJS
+  `require` with destructuring is not followed, a file that is absent from the engine's call graph gets no cross-file
+  analysis, and neither does a `wardori verify` of a few changed files.
+- **Some limits are Tier-B:** known gaps, documented and still open, in the best-effort syntactic patterns that decide
+  whether a value was checked. Such a guard is judged by its shape, not by what it does at run time. In JavaScript and
+  TypeScript these miss findings:
+  - dynamic lookup before a request: a URL reassigned after the check (`nv48`), a check whose result is ignored
+    (`nv49`), a host name read another way (`nv50`);
+  - aliasing: `const p = u.pathname; res.redirect(p)` is not reported (`nv15`);
+  - control flow: not every path between the check and the use is followed, for example a `let` reassigned inside a
+    closure.
+
+  The full list per language, with these labels, is in [docs/coverage.md](docs/coverage.md) once Gate 1 is merged.
+- **On 12 pinned repositories, 7 scans had a coverage gap** (files not analysed, dependencies without a lockfile):
+  [docs/benchmarks.md](docs/benchmarks.md). Reproduce with one command: `scripts/benchmark-v060.sh`.
+- A partly checked scan exits `2` only with `--strict` or `--receipt`; without them only a failed scanner does.
+  With `--receipt`, a policy violation stays exit `1` and the receipt records the gap.
+- A receipt is an unsigned [in-toto](https://in-toto.io) statement. `wardori receipt verify` shows that it belongs to
+  these files, not who wrote it.
+- `wardori admit` judges a package by its name and registry facts. It does not read the package's code.
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -31,27 +120,13 @@ Self-hosted, Apache-2.0 application security. Wardori deduplicates open source s
 | Secrets | Gitleaks — values are always redacted in every output format |
 | Licences & SBOM | Trivy licence inventory + allow/deny policy; CycloneDX and SPDX SBOMs via Syft |
 | Explainable priority (0–1000) | Point-by-point score from CVSS, EPSS, CISA KEV, fix availability, and reachability (Go call graph; JS/TS and Python imports) |
-| Fail-closed CI | `exit 0` clean, `exit 1` policy violated, `exit 2` scanner crash or incomplete coverage (`--strict`), base-branch `--policy-ref`, `fail_on_reachable_only` |
-| AI Agent Loop | 8 local read-only stdio MCP tools (`wardori mcp`, including `wardori_verify`), token-efficient `--format agent`, `wardori verify`, and `wardori hook install` |
-| Self-verifying Auto-Fix | Fail-closed upgrades for `npm`, `pnpm`, `yarn` (v1 & Berry), Go modules, `requirements.txt`, `pyproject.toml`, `poetry`, and `uv` — plus `--verify` / `verify_cmd` automatic rollback on test failure |
+| Fail-closed CI | `exit 0` clean, `exit 1` policy violated, `exit 2` scanner crash or incomplete coverage (`--strict`, `--receipt`), base-branch `--policy-ref`, `fail_on_reachable_only` |
+| AI Agent Loop | 8 local read-only stdio MCP tools (`wardori mcp`, including `wardori_admit` and `wardori_verify`), token-efficient `--format agent`, `wardori verify`, and `wardori hook install` |
+| Self-verifying Auto-Fix | Fail-closed upgrades for `npm`, `pnpm`, `yarn` (v1 & Berry), Go modules, `requirements.txt`, `pyproject.toml`, `poetry`, and `uv` — plus `--verify` / `verify_cmd` automatic rollback on test failure; `--pr` publishes only after build, tests and a clean rescan |
 | Minimal governance dashboard | Zero-DB `wardori serve --local` in memory, or Docker Compose + PostgreSQL with OIDC SSO, per-project/env RBAC, audit logs, and MTTR / 30-day trends |
 | Supply-chain hygiene | Signed multi-arch GHCR images (Cosign + SLSA provenance), SHA-256-pinned scanner downloads, and `wardori update` |
 
 ## Command line
-
-Linux and macOS:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh
-```
-
-Windows (PowerShell):
-
-```powershell
-irm https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.ps1 | iex
-```
-
-Both installers download a prebuilt `wardori` binary and the pinned scanners, all SHA-256 verified. Update anytime with `wardori update` (or `wardori update --check`). To build from source, run `make install` (requires Go 1.27 and Node 22).
 
 ```bash
 wardori init                             # starter .wardori.yml policy
@@ -66,7 +141,10 @@ wardori sbom . -o sbom.json              # CycloneDX / SPDX SBOM
 wardori fix .                            # show upgrade plan (touches nothing)
 wardori fix . --apply --verify           # keep upgrades only if verify_cmd passes with them
 wardori verify                           # fail-closed verification of git-changed files
-wardori hook install                     # wire Wardori into local AI agent hooks
+wardori admit --eco npm left-pad         # check a package before it is installed
+wardori scan . --receipt receipt.json    # record what was and was not checked
+wardori fix . --pr                       # verified fix pull request; needs build_cmd and test_cmd
+wardori hook install                     # git, Claude Code and Cursor hooks
 ```
 
 `scan` exits with `0` when clean, `1` when the policy is violated, and `2` when a scanner failed, so a crashed scanner never passes as clean. Anything that could not be checked — such as a `package.json` without a lockfile — is emitted as a `WARNING` in every report; `--strict` turns those warnings into exit code `2`.
@@ -75,26 +153,11 @@ Other useful flags: `-o sarif=out.sarif`, `--baseline old.json` (fail only on ne
 
 ## AI coding agents
 
-Wardori ships a pure-stdlib local MCP server over stdio (`wardori mcp`) with **8 read-only tools** (`wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_admit`, `wardori_tools_status`), a compact `--format agent` renderer, `wardori hook install` for automatic agent loops, and the bundled [`skills/wardori-security-scan/SKILL.md`](skills/wardori-security-scan/SKILL.md). Works with Claude Code, Cursor, Codex, and Gemini CLI with no account, API key, or scan quota. See [Use Wardori from an AI coding agent](docs/ai-agents.md).
+Wardori ships a pure-stdlib local MCP server over stdio (`wardori mcp`) with **8 read-only tools** (`wardori_admit`, `wardori_scan`, `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`, `wardori_verify`, `wardori_tools_status`), a compact `--format agent` renderer, `wardori hook install` for automatic agent loops, and the bundled [`skills/wardori-security-scan/SKILL.md`](skills/wardori-security-scan/SKILL.md). Works with Claude Code, Cursor, Codex, and Gemini CLI with no account, API key, or scan quota. See [Use Wardori from an AI coding agent](docs/ai-agents.md).
 
 ## Benchmarks
 
-On 12 open source projects, 2,388 raw findings became 768 actionable ones. The [benchmarks](docs/benchmarks.md) show each project, how that compares with Trivy, and where Wardori does not help.
-
-## How it compares
-
-Checked against each vendor's own pages on 2026-12-26; details, sources, and Wardori's own limits are on the comparison pages.
-
-| | Wardori (`v0.6.0`) | [Snyk](docs/vs-snyk.md) | [DefectDojo](docs/vs-defectdojo.md) |
-|---|---|---|---|
-| What it is | AI-native, fail-closed scanner + self-hosted dashboard, Apache-2.0 | Hosted commercial scanning platform | Vulnerability management hub for 500+ tools; does not scan itself |
-| Hosting | Your machine or server (`--local` or Docker + Postgres) | Vendor cloud (Broker bridges private networks on Enterprise) | Self-hosted Community Edition; Pro cloud or on-premises |
-| Account / API key | None for CLI or local MCP | Required | Accounts in your instance |
-| Price | Free | Free with test limits; Team $25/developer/month (5–10 developers); Enterprise credits | Community free; Pro $100/month + $0.15 per finding |
-| AI agent & CI safety | 8 local stdio MCP tools (`wardori_verify`, `wardori_admit`), `--format agent`, `wardori hook install`, fail-closed `exit 2`, `--verify` rollback | Hosted Snyk Studio MCP (account + plan quotas) | No local scanner MCP (Pro adds Sensei AI triage) |
-| SSO & risk scoring | OIDC SSO, per-project RBAC, audit logs, and open EPSS/KEV/reachability 0–1000 score included | SSO/RBAC and SBOM on Enterprise; proprietary Priority Score | Community uses local accounts only; SSO, MFA, and EPSS/KEV prioritization are Pro-only |
-
-Also: [Wardori vs Aikido](docs/vs-aikido.md), a hosted code-to-cloud platform. Wardori has no IDE plugin, no DAST or cloud posture scanning, and no private vulnerability research feed; if you need those, the comparison pages say which tool to pick instead.
+With `v0.4.3`, 2,388 raw findings on 12 open source projects became 768 actionable ones. The [benchmarks](docs/benchmarks.md) show each project, how that compares with Trivy, where Wardori does not help, and what `v0.6.0` could not check on another 12.
 
 ## Server
 
@@ -135,7 +198,7 @@ environment. See [Sign-in and access](docs/sign-in.md).
 
 ## Limits
 
-See [what is checked per language](docs/coverage.md) for a table.
+More in [what is checked per language](docs/coverage.md).
 
 - Automatic fixes cover `package-lock.json` (npm), `pnpm-lock.yaml` (pnpm), `yarn.lock` (Classic v1 & Berry v2+), Go modules, pinned `requirements.txt`, `pyproject.toml`, `poetry.lock` (Poetry), and `uv.lock` (uv). Bun lockfiles (`bun.lock`/`bun.lockb`) and other ecosystems get a `Manual` recommendation only. Missing ecosystem CLIs fail closed to `Manual`.
 - Reachability: call graph for Go only (`--deep` via `govulncheck`); import-level analysis for JS/TS and Python, with a list of the names your code uses of the package (no advisory database says which npm or PyPI function is vulnerable); other languages report `unknown`.
@@ -155,7 +218,7 @@ See [what is checked per language](docs/coverage.md) for a table.
 
 ## Data that leaves your machine
 
-CVE ids go to api.first.org (EPSS). OSV-Scanner sends package names and versions
+`wardori admit` sends package names and versions to the npm, PyPI, crates.io or Go module registry. CVE ids go to api.first.org (EPSS). OSV-Scanner sends package names and versions
 to osv.dev. Trivy downloads its databases from container registries. The list of
 exploited vulnerabilities comes from cisa.gov, or a copy on GitHub. `--deep` may
 download Go modules. `--offline` prevents all of this.

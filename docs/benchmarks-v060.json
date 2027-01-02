@@ -1,0 +1,366 @@
+{
+  "date": "2027-01-01T22:44:57Z",
+  "host": "Linux 7.0.0-48-generic x86_64, 16 logical CPUs",
+  "wardori": "wardori version 0.6.0-measure+0fb0fdd.rules-dc48f2f",
+  "wardori_sha256": "8413cea1f960846beb565737482cd0d3cdb20cfc06880a0e829317693d6a095f",
+  "coverage_receipt": true,
+  "scanners": [
+    "NAME         PINNED   LICENCE     STATUS",
+    "trivy        0.77.0   Apache-2.0  ~/.local/share/wardori/tools/trivy-0.77.0/trivy",
+    "osv-scanner  2.8.1    Apache-2.0  ~/.local/share/wardori/tools/osv-scanner-2.8.1/osv-scanner",
+    "opengrep     2.2.0    LGPL-2.1    ~/.local/share/wardori/tools/opengrep-2.2.0/opengrep",
+    "gitleaks     8.30.1   MIT         ~/.local/share/wardori/tools/gitleaks-8.30.1/gitleaks",
+    "syft         1.58.0   Apache-2.0  ~/.local/share/wardori/tools/syft-1.58.0/syft",
+    "grype        0.124.0  Apache-2.0  ~/.local/share/wardori/tools/grype-0.124.0/grype",
+    "checkov      -        -           not installed (optional)",
+    "govulncheck  -        -           not installed (optional)"
+  ],
+  "trivy_db_updated_at": "2026-12-31T07:08:14.143578721Z",
+  "timeout_seconds": 900,
+  "command": "wardori scan <repo> --untrusted -f json --receipt <file>",
+  "targets": [
+    {
+      "name": "juice-shop",
+      "commit": "2ce4a9b3f6eabb27affe2cdb80cee71958142ac2",
+      "exit": 1,
+      "seconds": 22.8,
+      "peak_rss_mb": 677,
+      "findings": 444,
+      "actionable": 208,
+      "kinds": {
+        "code": 24,
+        "iac": 89,
+        "sca": 256,
+        "secret": 75
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": false,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [
+        "opengrep"
+      ],
+      "reasons": [
+        "SCANNER_ERROR",
+        "KIND_UNCOVERED"
+      ],
+      "gap_details": {
+        "opengrep": "4 file(s) not fully analysed: data/static/codefixes/restfulXssChallenge_2.ts, data/static/codefixes/restfulXssChallenge_4.ts, data/static/codefixes/restfulXssChallenge_3.ts, \u2026; SemgrepWarning:; 439 TypeScript targets under <target> absent from the interfile graph: <target>/test/cypress/support/setup.ts, <target>/test/cypress/support/e2e.ts, <target>/test/cypress/support/commands.ts, <target>/test/cypress/e2e/trackOrder.spec.ts, <target>/test/cypress/e2e/totpSetup.spec.ts, <target>/test/cypress/e2e/tokenSale.spec.ts, <target>/test/cypress/e2e/search.spec.ts, <target>/test/cypress/e2e/scoreBoard.spec.ts, <target>/test/cypress/e2e/restApi.spec.ts, <target>/test/cypress/e2e/register.spec.ts and 429 more; their interfile taint rules did not run on them; SemgrepWarning:; 10 JavaScript targets under <target> absent from the interfile graph: <target>/frontend/stylelint.config.mjs, <target>/frontend/stylelint-plugin-spacing-fixer.mjs, <target>/frontend/src/assets/private/\u2026"
+      },
+      "load_before": 2.89990234375,
+      "load_after": 3.03466796875
+    },
+    {
+      "name": "NodeGoat",
+      "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
+      "exit": 1,
+      "seconds": 4.9,
+      "peak_rss_mb": 301,
+      "findings": 410,
+      "actionable": 260,
+      "kinds": {
+        "code": 6,
+        "iac": 1,
+        "sca": 400,
+        "secret": 3
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": true,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [],
+      "reasons": [],
+      "gap_details": {},
+      "load_before": 3.03466796875,
+      "load_after": 3.5927734375
+    },
+    {
+      "name": "WebGoat",
+      "commit": "f72e175d0ae3243b8b8a4bb2ea5f52df8956c0e7",
+      "exit": 1,
+      "seconds": 50.7,
+      "peak_rss_mb": 1028,
+      "findings": 100,
+      "actionable": 73,
+      "kinds": {
+        "code": 37,
+        "sca": 36,
+        "secret": 27
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": false,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [
+        "opengrep",
+        "coverage"
+      ],
+      "reasons": [
+        "SCANNER_ERROR",
+        "KIND_UNCOVERED",
+        "KIND_UNCOVERED",
+        "KIND_UNCOVERED",
+        "UNLOCKED"
+      ],
+      "gap_details": {
+        "opengrep": "2 file(s) not fully analysed: src/main/java/org/owasp/webgoat/lessons/cryptography/postquantum/JcaEditor.java, src/main/java/org/owasp/webgoat/lessons/webauthn/Cbor.java",
+        "coverage": "dependencies not checked, versions are not pinned by a lockfile: pom.xml"
+      },
+      "load_before": 3.5927734375,
+      "load_after": 3.65673828125
+    },
+    {
+      "name": "Vulnerable-Flask-App",
+      "commit": "b6a4f97afd466e83e1f60781494252dec1c37039",
+      "exit": 1,
+      "seconds": 8.6,
+      "peak_rss_mb": 272,
+      "findings": 105,
+      "actionable": 52,
+      "kinds": {
+        "code": 12,
+        "iac": 2,
+        "sca": 91
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": true,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [],
+      "reasons": [],
+      "gap_details": {},
+      "load_before": 3.65673828125,
+      "load_after": 3.6904296875
+    },
+    {
+      "name": "BenchmarkJava",
+      "commit": "86d670ff5ef683a73ba81926c7ba69412e77d364",
+      "exit": 1,
+      "seconds": 68.2,
+      "peak_rss_mb": 2023,
+      "findings": 1604,
+      "actionable": 986,
+      "kinds": {
+        "code": 1558,
+        "iac": 6,
+        "sca": 30,
+        "secret": 10
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": false,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [
+        "coverage"
+      ],
+      "reasons": [
+        "KIND_UNCOVERED",
+        "KIND_UNCOVERED",
+        "UNLOCKED"
+      ],
+      "gap_details": {
+        "coverage": "dependencies not checked, versions are not pinned by a lockfile: pom.xml"
+      },
+      "load_before": 3.6904296875,
+      "load_after": 3.87060546875
+    },
+    {
+      "name": "BenchmarkPython",
+      "commit": "f1291485808b66e20ddb6b01b10dc71b3df8c8ba",
+      "exit": 1,
+      "seconds": 29.4,
+      "peak_rss_mb": 795,
+      "findings": 858,
+      "actionable": 704,
+      "kinds": {
+        "code": 727,
+        "sca": 131
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": true,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [],
+      "reasons": [],
+      "gap_details": {},
+      "load_before": 3.87060546875,
+      "load_after": 3.50830078125
+    },
+    {
+      "name": "jenkins",
+      "commit": "63cd463c05218855def21a9f9f18d4c0f62f25e3",
+      "exit": 1,
+      "seconds": 48.7,
+      "peak_rss_mb": 1679,
+      "findings": 45,
+      "actionable": 21,
+      "kinds": {
+        "code": 14,
+        "sca": 15,
+        "secret": 16
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": false,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [
+        "opengrep",
+        "coverage"
+      ],
+      "reasons": [
+        "SCANNER_ERROR",
+        "KIND_UNCOVERED",
+        "KIND_UNCOVERED",
+        "KIND_UNCOVERED",
+        "UNLOCKED"
+      ],
+      "gap_details": {
+        "opengrep": "12 file(s) not fully analysed: core/src/main/java/hudson/model/Queue.java, core/src/main/java/hudson/ExtensionFinder.java, core/src/main/java/jenkins/security/ApiTokenProperty.java, \u2026",
+        "coverage": "dependencies not checked, versions are not pinned by a lockfile: bom/pom.xml, cli/pom.xml, core/pom.xml and 6 more"
+      },
+      "load_before": 3.50830078125,
+      "load_after": 3.427734375
+    },
+    {
+      "name": "netbox",
+      "commit": "d0ccb7fe26ce1ce9397ea8c2a02857287a751dd1",
+      "exit": 1,
+      "seconds": 83.3,
+      "peak_rss_mb": 2024,
+      "findings": 19,
+      "actionable": 6,
+      "kinds": {
+        "code": 4,
+        "sca": 9,
+        "secret": 6
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": true,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [],
+      "reasons": [],
+      "gap_details": {},
+      "load_before": 3.427734375,
+      "load_after": 3.4296875
+    },
+    {
+      "name": "mealie",
+      "commit": "4d70309afc8af567aca1e629cd904669949195cb",
+      "exit": 1,
+      "seconds": 29.6,
+      "peak_rss_mb": 1029,
+      "findings": 142,
+      "actionable": 62,
+      "kinds": {
+        "code": 9,
+        "iac": 2,
+        "sca": 109,
+        "secret": 22
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": true,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [],
+      "reasons": [],
+      "gap_details": {},
+      "load_before": 3.4296875,
+      "load_after": 3.5498046875
+    },
+    {
+      "name": "umami",
+      "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+      "exit": 1,
+      "seconds": 34.0,
+      "peak_rss_mb": 941,
+      "findings": 27,
+      "actionable": 9,
+      "kinds": {
+        "code": 1,
+        "iac": 1,
+        "sca": 24,
+        "secret": 1
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": false,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [
+        "opengrep"
+      ],
+      "reasons": [
+        "SCANNER_ERROR",
+        "KIND_UNCOVERED"
+      ],
+      "gap_details": {
+        "opengrep": "SemgrepWarning:; 57 TypeScript targets under <target> absent from the interfile graph: <target>/tests/e2e/website.spec.ts, <target>/tests/e2e/user.spec.ts, <target>/tests/e2e/session-modal-dismiss.spec.ts, <target>/tests/e2e/login.spec.ts, <target>/tests/e2e/helpers.ts, <target>/tests/e2e/fixtures.ts, <target>/tests/e2e/api-website.spec.ts, <target>/tests/e2e/api-user.spec.ts, <target>/tests/e2e/api-team.spec.ts, <target>/tests/e2e/api-board.spec.ts and 47 more; their interfile taint rules did not run on them"
+      },
+      "load_before": 3.5498046875,
+      "load_after": 3.9287109375
+    },
+    {
+      "name": "uptime-kuma",
+      "commit": "45eaf9d33836029ea6376b68468a2e744824db23",
+      "exit": 1,
+      "seconds": 23.4,
+      "peak_rss_mb": 622,
+      "findings": 118,
+      "actionable": 58,
+      "kinds": {
+        "code": 16,
+        "iac": 10,
+        "sca": 71,
+        "secret": 21
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": false,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [
+        "coverage"
+      ],
+      "reasons": [
+        "KIND_UNCOVERED",
+        "KIND_UNCOVERED",
+        "UNLOCKED"
+      ],
+      "gap_details": {
+        "coverage": "dependencies not checked, versions are not pinned by a lockfile: extra/push-examples/typescript-fetch/package.json"
+      },
+      "load_before": 3.9287109375,
+      "load_after": 3.98095703125
+    },
+    {
+      "name": "healthchecks",
+      "commit": "5be35706cf0a054fab1aff4d52ec3aa1e9a97ebc",
+      "exit": 1,
+      "seconds": 18.8,
+      "peak_rss_mb": 688,
+      "findings": 59,
+      "actionable": 38,
+      "kinds": {
+        "code": 6,
+        "iac": 2,
+        "secret": 51
+      },
+      "verdict": "FAIL_FINDINGS",
+      "complete": false,
+      "failed_scanners": [],
+      "skipped_scanners": [],
+      "partial_scanners": [
+        "coverage"
+      ],
+      "reasons": [
+        "KIND_UNCOVERED",
+        "KIND_UNCOVERED",
+        "UNLOCKED"
+      ],
+      "gap_details": {
+        "coverage": "dependencies not checked, versions are not pinned by a lockfile: requirements-dev.txt"
+      },
+      "load_before": 3.98095703125,
+      "load_after": 4.22998046875
+    }
+  ]
+}
