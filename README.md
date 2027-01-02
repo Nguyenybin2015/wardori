@@ -24,6 +24,8 @@ is written down too.
 
 ## 60-second demo
 
+![Wardori 60-second demo](docs/demo/wardori-60s.gif)
+
 ```text
 $ wardori admit --eco npm react-codeshift-autofix-helper     # a name an agent could invent
 BLOCK    react-codeshift-autofix-helper  0.90   not_found
