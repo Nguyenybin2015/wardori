@@ -152,7 +152,7 @@ fix, run `wardori verify` (or `wardori_verify`) and the project's tests.
 
 ## What the agent gets
 
-- **Noise cut before the prompt**: deduplicated, ranked findings across dependencies, code, containers, IaC, and secrets — delivered via 7 MCP tools or `--format agent`.
+- **Noise cut before the prompt**: deduplicated, ranked findings across dependencies, code, containers, IaC, and secrets — delivered via 8 MCP tools or `--format agent`.
 - **Explainable 0–1000 priority**: exact points from CVSS, EPSS, CISA KEV, fix availability, and reachability so the agent patches reachable, exploited issues first.
 - **Closed verification loop**: `wardori_verify` / `wardori verify` and `--verify` rollback confirm fixes actually work instead of trusting unverified edits.
 - **Fail-closed honesty**: exit code `2` and `WARNING` lines whenever a scanner fails or a manifest lacks a lockfile, never a silent pass.

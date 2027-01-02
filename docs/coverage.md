@@ -13,9 +13,9 @@ find, what they leave alone and which upgrades are applied.
 |---:|---|
 | `0` | No finding broke the policy. |
 | `1` | The policy was violated. |
-| `2` | A scanner failed, or with `--strict` something could not be checked. |
+| `2` | A scanner failed, or with `--strict` or `--receipt` something could not be checked. |
 
-Without `--strict`, a gap such as a `package.json` without a lockfile is a
+Without those two flags, a gap such as a `package.json` without a lockfile is a
 `WARNING` in the report and does not change the exit code. `--no-fail` and
 `--allow-partial` turn off exit `1` and the scanner-failure exit.
 
@@ -58,7 +58,7 @@ Code rules run on [Opengrep](https://github.com/opengrep/opengrep). Inline
 - `*.min.js` and minified files are skipped.
 - A JavaScript file that is broken from line 1 is skipped without a message.
 - A file or rule that times out is reported as a gap, which is exit `2` only
-  with `--strict`.
+  with `--strict` or `--receipt`.
 - A path check compares text. A symbolic link changed between the check and the
   use gets past it.
 

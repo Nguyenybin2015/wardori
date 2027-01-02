@@ -98,7 +98,7 @@ If you need what is in the last column and not in Wardori, use that tool.
   - control flow: not every path between the check and the use is followed, for example a `let` reassigned inside a
     closure.
 
-  The full list per language, with these labels, is in [docs/coverage.md](docs/coverage.md) once Gate 1 is merged.
+  The full list per language, with these labels, is in [docs/coverage.md](docs/coverage.md).
 - **On 12 pinned repositories, 7 scans had a coverage gap** (files not analysed, dependencies without a lockfile):
   [docs/benchmarks.md](docs/benchmarks.md). Reproduce with one command: `scripts/benchmark-v060.sh`.
 - A partly checked scan exits `2` only with `--strict` or `--receipt`; without them only a failed scanner does.
