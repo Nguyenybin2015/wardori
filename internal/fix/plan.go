@@ -4,6 +4,7 @@ package fix
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"os/exec"
 	"path"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/mod/module"
 
@@ -277,8 +279,8 @@ func fixedBy(v version, fixes []version) bool {
 }
 
 var (
-	jsLockfiles        = map[string]bool{"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "yarn.lock": true}
-	unsupportedJSLocks = map[string]bool{"bun.lock": true, "bun.lockb": true}
+	jsLockfiles        = map[string]bool{"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true, "yarn.lock": true, "bun.lock": true}
+	unsupportedJSLocks = map[string]bool{"bun.lockb": true}
 	npmNameRE          = regexp.MustCompile(`^(@[A-Za-z0-9~_][A-Za-z0-9._~-]*/)?[A-Za-z0-9~_][A-Za-z0-9._~-]*$`)
 	pypiNameRE         = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`)
 	pypiSepRE          = regexp.MustCompile(`[-_.]+`)
@@ -302,6 +304,8 @@ func RequiredTool(u Upgrade) string {
 			return "pnpm"
 		case "yarn.lock":
 			return "yarn"
+		case "bun.lock":
+			return "bun"
 		}
 	case "go":
 		if base == "go.mod" {
@@ -319,7 +323,8 @@ func RequiredTool(u Upgrade) string {
 }
 
 // FilterAvailableTools fails closed for automatic upgrades whose ecosystem CLI
-// is not available on PATH, moving them to Manual with an explicit Reason.
+// is not available on PATH (or lacks safe lockfile-only --ignore-scripts
+// support for Bun), moving them to Manual with an explicit Reason.
 func FilterAvailableTools(p Plan) Plan {
 	var kept []Upgrade
 	manual := slices.Clone(p.Manual)
@@ -330,12 +335,33 @@ func FilterAvailableTools(p Plan) Plan {
 				manual = append(manual, u)
 				continue
 			}
+			if tool == "bun" {
+				if reason := checkBunCapability(); reason != "" {
+					u.Reason = reason
+					manual = append(manual, u)
+					continue
+				}
+			}
 		}
 		kept = append(kept, u)
 	}
 	slices.SortFunc(kept, compareUpgrades)
 	slices.SortFunc(manual, compareUpgrades)
 	return Plan{Upgrades: kept, Manual: manual}
+}
+
+func checkBunCapability() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := run(ctx, "", nil, "bun", "--version")
+	if err != nil {
+		return "bun version check failed; upgrade manually"
+	}
+	ver := strings.TrimSpace(string(out))
+	if !bunSupportsSafeRelockVersion(ver) {
+		return fmt.Sprintf("bun %s does not support lockfile-only --ignore-scripts", ver)
+	}
+	return ""
 }
 
 // automatic reports whether Apply supports u, and that every field of it,

@@ -167,7 +167,7 @@ func TestV20_OpenFixPRSmudgeAndCleanIsolation(t *testing.T) {
 		t.Setenv("GITHUB_TOKEN", envSecret)
 		_, newClient := newTokenFakeAPI(t, prTok)
 
-		prURL, err := openFixPR(context.Background(), filepath.Join(work, "app"), "main", prTok, plan, "Body", newClient)
+		prURL, err := openVerifiedFixPR(context.Background(), filepath.Join(work, "app"), "main", prTok, plan, "Body", newClient, passingGateOpts())
 		if err != nil || prURL != "https://new" {
 			t.Fatalf("openFixPR returned url=%q err=%v", prURL, err)
 		}
@@ -226,7 +226,7 @@ func TestV20_OpenFixPRSmudgeAndCleanIsolation(t *testing.T) {
 		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 		_, newClient := newTokenFakeAPI(t, prTok)
-		prURL, err := openFixPR(context.Background(), filepath.Join(work, "app"), "main", prTok, plan, "Body", newClient)
+		prURL, err := openVerifiedFixPR(context.Background(), filepath.Join(work, "app"), "main", prTok, plan, "Body", newClient, passingGateOpts())
 		if err != nil || prURL != "https://new" {
 			t.Fatalf("openFixPR returned url=%q err=%v", prURL, err)
 		}
@@ -386,10 +386,10 @@ func TestF28_OpenFixPRAndCreatePRScopedByBase(t *testing.T) {
 		plan := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13")}}
 		dir := filepath.Join(work, "app")
 
-		if url, err := openFixPR(context.Background(), dir, "main", token, plan, "Body", newClient); err != nil || url != "https://new" {
+		if url, err := openVerifiedFixPR(context.Background(), dir, "main", token, plan, "Body", newClient, passingGateOpts()); err != nil || url != "https://new" {
 			t.Fatalf("main PR: url=%q err=%v", url, err)
 		}
-		if url, err := openFixPR(context.Background(), dir, "release-1", token, plan, "Body", newClient); err != nil || url != "https://new" {
+		if url, err := openVerifiedFixPR(context.Background(), dir, "release-1", token, plan, "Body", newClient, passingGateOpts()); err != nil || url != "https://new" {
 			t.Fatalf("release-1 PR: url=%q err=%v", url, err)
 		}
 		if len(api.bodies) != 2 {

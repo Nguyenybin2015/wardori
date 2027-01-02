@@ -180,7 +180,7 @@ func applyYarn(ctx context.Context, dir, file string, ups []Upgrade) ([]string, 
 	if strings.HasPrefix(ver, "1.") {
 		_, err = run(ctx, stage, extraEnv, "yarn", "install", "--ignore-scripts", "--non-interactive", "--no-progress")
 	} else {
-		_, err = run(ctx, stage, extraEnv, "yarn", "install", "--mode=update-lockfile")
+		_, err = run(ctx, stage, extraEnv, "yarn", "install", "--mode=update-lockfile") // Yarn 2+ has no --ignore-scripts
 	}
 	if err != nil {
 		return nil, err
@@ -268,4 +268,103 @@ func addPNPMOverride(data []byte, u Upgrade) ([]byte, error) {
 		return nil, err
 	}
 	return append(out, '\n'), nil
+}
+
+// bunSupportsSafeRelockVersion reports whether a Bun version string supports
+// text bun.lock with --lockfile-only and --ignore-scripts (Bun >= 1.2.0).
+func bunSupportsSafeRelockVersion(ver string) bool {
+	v, ok := parseVersion("npm", strings.TrimSpace(strings.TrimPrefix(ver, "v")))
+	if !ok {
+		return false
+	}
+	return v.major > 1 || (v.major == 1 && v.minor >= 2)
+}
+
+// applyBun updates package.json (direct dependencies or overrides) and
+// refreshes text bun.lock inside an isolated staging directory using
+// `bun install --lockfile-only --ignore-scripts`. Unsupported Bun versions are
+// refused without invoking a mutating fallback.
+func applyBun(ctx context.Context, dir, file string, ups []Upgrade) ([]string, error) {
+	if path.Base(file) != "bun.lock" {
+		return nil, fmt.Errorf("%s is not supported automatically; upgrade manually", path.Base(file))
+	}
+	if _, err := resolveTool("bun"); err != nil {
+		return nil, errors.New("bun is not installed on PATH; upgrade manually")
+	}
+	base := path.Dir(file)
+	lockName := path.Base(file)
+	if stale := otherJSLock(dir, base, lockName); stale != "" {
+		return nil, fmt.Errorf("%s would become stale", stale)
+	}
+
+	manifestPath := path.Join(base, npmManifest)
+	manifestBefore, err := readFile(dir, manifestPath)
+	if err != nil {
+		return nil, err
+	}
+	lockBefore, err := readFile(dir, file)
+	if err != nil {
+		return nil, err
+	}
+	rc, err := readFile(dir, path.Join(base, ".npmrc"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	filteredRC := filterNPMRC(rc)
+
+	manifestAfter := slices.Clone(manifestBefore)
+	for _, u := range ups {
+		next, edited, err := editDirectInManifest(manifestAfter, npmManifest, u)
+		if err != nil {
+			return nil, err
+		}
+		manifestAfter = next
+		if !edited {
+			manifestAfter, err = setNested(manifestAfter, "overrides", u.Name, u.To)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", npmManifest, err)
+			}
+		}
+	}
+
+	stage, err := os.MkdirTemp("", "wardori-bun-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = removeAll(stage) }()
+
+	if err := os.WriteFile(filepath.Join(stage, npmManifest), manifestAfter, 0o600); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(stage, lockName), lockBefore, 0o600); err != nil {
+		return nil, err
+	}
+	if len(filteredRC) > 0 {
+		if err := os.WriteFile(filepath.Join(stage, ".npmrc"), filteredRC, 0o600); err != nil {
+			return nil, err
+		}
+	}
+
+	verOut, err := run(ctx, stage, nil, "bun", "--version")
+	if err != nil {
+		return nil, err
+	}
+	ver := strings.TrimSpace(string(verOut))
+	if !bunSupportsSafeRelockVersion(ver) {
+		return nil, fmt.Errorf("bun %s does not support safe lockfile-only relock with --ignore-scripts; upgrade manually", ver)
+	}
+	if _, err := run(ctx, stage, nil, "bun", "install", "--lockfile-only", "--ignore-scripts"); err != nil {
+		return nil, err
+	}
+	lockAfter, err := os.ReadFile(filepath.Join(stage, lockName))
+	if err != nil {
+		return nil, err
+	}
+	if len(lockAfter) == 0 {
+		return nil, fmt.Errorf("bun produced an empty %s", lockName)
+	}
+
+	before := map[string][]byte{manifestPath: manifestBefore, file: lockBefore}
+	after := map[string][]byte{manifestPath: manifestAfter, file: lockAfter}
+	return writeFiles(dir, before, after)
 }

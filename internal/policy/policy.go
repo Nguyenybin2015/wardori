@@ -45,12 +45,16 @@ type Policy struct {
 	FailOnTests bool `yaml:"fail_on_tests"`
 	// VerifyCmd is the build/test command run by `wardori fix --apply --verify`
 	// to validate dependency upgrades before keeping them.
-	VerifyCmd string       `yaml:"verify_cmd"`
-	Ignore    []IgnoreRule `yaml:"ignore"`
-	Licenses  Licenses     `yaml:"licenses"`
-	Exclude   []string     `yaml:"exclude"`
-	Scanners  []string     `yaml:"scanners"`
-	Admit     Admit        `yaml:"admit"`
+	VerifyCmd string `yaml:"verify_cmd"`
+	// BuildCmd and TestCmd are the separate build and test commands required by
+	// the Gate 4 verified fix PR gate (`wardori fix --pr` and `--update --pr`).
+	BuildCmd string       `yaml:"build_cmd"`
+	TestCmd  string       `yaml:"test_cmd"`
+	Ignore   []IgnoreRule `yaml:"ignore"`
+	Licenses Licenses     `yaml:"licenses"`
+	Exclude  []string     `yaml:"exclude"`
+	Scanners []string     `yaml:"scanners"`
+	Admit    Admit        `yaml:"admit"`
 }
 
 // Admit configures `wardori admit`. Allow and Deny hold "ecosystem:name";
@@ -186,6 +190,14 @@ func (p *Policy) validate() error {
 	p.VerifyCmd = strings.TrimSpace(p.VerifyCmd)
 	if strings.ContainsAny(p.VerifyCmd, "\x00\r\n") {
 		fail("verify_cmd: must be a single-line command without control characters")
+	}
+	p.BuildCmd = strings.TrimSpace(p.BuildCmd)
+	if strings.ContainsAny(p.BuildCmd, "\x00\r\n") {
+		fail("build_cmd: must be a single-line command without control characters")
+	}
+	p.TestCmd = strings.TrimSpace(p.TestCmd)
+	if strings.ContainsAny(p.TestCmd, "\x00\r\n") {
+		fail("test_cmd: must be a single-line command without control characters")
 	}
 	for _, e := range slices.Concat(p.Admit.Allow, p.Admit.Deny) {
 		eco, name, _ := strings.Cut(e, ":")

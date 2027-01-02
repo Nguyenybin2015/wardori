@@ -15,13 +15,13 @@ import (
 
 func (e *updateEnv) runAs(dir string, p fix.Plan) FixPR {
 	e.Helper()
-	pr, err := updateFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, p, "Body", func(r Repo, tok string) (*Client, error) {
+	pr, err := updateVerifiedFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, p, "Body", func(r Repo, tok string) (*Client, error) {
 		c, err := New(r, tok)
 		if err == nil {
 			c.BaseURL = e.api.URL
 		}
 		return c, err
-	}, dir)
+	}, passingGateOpts(), dir)
 	if err != nil {
 		e.Fatal(err)
 	}
@@ -43,18 +43,19 @@ func TestUpdateFixPRPerDirectory(t *testing.T) {
 	}
 }
 
-func TestUpdateFixPRFailedListIgnoresNewCVEs(t *testing.T) {
+// After a failed create, deleting the branch lets the next run verify again and
+// open a pull request with evidence from that run.
+func TestUpdateFixPRVerifiesAgainOnceBranchIsDeleted(t *testing.T) {
 	e := newUpdateEnv(t, GitHub)
-	u := pin("django", "3.2", "3.2.13")
 	e.api.fail = http.MethodPost
-	if r := e.run(fix.Plan{Upgrades: []fix.Upgrade{u}}); r.err == nil {
+	if r := e.run(django("3.2.13")); r.err == nil {
 		t.Fatal("no error")
 	}
 	e.api.fail = ""
-	u.Fixes = []string{"CVE-1", "CVE-2"}
-	r := e.run(fix.Plan{Upgrades: []fix.Upgrade{u}})
-	if r.err != nil || r.Status != Opened || strings.Contains(e.api.prs[0].body, "could not be applied") {
-		t.Errorf("%+v %v %q", r.FixPR, r.err, e.api.prs[0].body)
+	gitOut(t, e.bare, "update-ref", "-d", "refs/heads/"+e.branch)
+	e.opened(django("3.2.13"))
+	if body := e.api.prs[0].body; !strings.Contains(body, "Remediation Evidence Block") {
+		t.Errorf("body %q", body)
 	}
 }
 

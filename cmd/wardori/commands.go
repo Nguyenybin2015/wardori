@@ -165,8 +165,28 @@ func fixCmd() *cobra.Command {
 						return errors.New("cannot tell the base branch, pass --base")
 					}
 				}
+				gateOpts := forge.FixGateOptions{
+					Timeout: verifyTimeout,
+				}
+				var trustedPolicyDir string
+				if policyRef != "" {
+					pol, err := policy.Load(policyDir)
+					if err != nil {
+						return err
+					}
+					gateOpts.BuildCommand = pol.BuildCmd
+					gateOpts.TestCommand = pol.TestCmd
+					trustedPolicyDir = policyDir
+				}
+				gateOpts.Rescan = func(rctx context.Context, targetDir string) (*model.Report, error) {
+					pdir := trustedPolicyDir
+					if pdir == "" {
+						pdir = targetDir
+					}
+					return prRescanFunc(rctx, targetDir, pdir)
+				}
 				if update {
-					res, err := forge.UpdateFixPR(ctx, dir, base, token, plan, prBody(plan))
+					res, err := forge.UpdateVerifiedFixPR(ctx, dir, base, token, plan, prBody(plan), gateOpts)
 					switch {
 					case res.Status == forge.LeftAlone:
 						fmt.Fprintln(out, strings.TrimSpace("Pull request left alone: "+res.Reason+" "+res.URL))
@@ -175,8 +195,7 @@ func fixCmd() *cobra.Command {
 					}
 					return err
 				}
-				url, err := forge.OpenFixPR(ctx, dir, base, token, plan, prBody(plan))
-				// A URL with an error means the PR is open but some upgrades failed.
+				url, err := forge.OpenVerifiedFixPR(ctx, dir, base, token, plan, prBody(plan), gateOpts)
 				if url != "" {
 					fmt.Fprintln(out, "Pull request:", url)
 				}
@@ -287,6 +306,21 @@ func writeFixResult(w io.Writer, plan fix.Plan, changed []string, verified bool,
 	return enc.Encode(res)
 }
 
+var prRescanFunc = defaultPRRescan
+
+func defaultPRRescan(ctx context.Context, targetDir, policyDir string) (*model.Report, error) {
+	cfg, err := scanConfig(targetDir, "directory", policyDir)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Kinds = map[model.Kind]bool{}
+	for _, k := range fix.RequiredDirectoryKinds() {
+		cfg.Kinds[k] = true
+	}
+	describe(ctx, &cfg, scanFlags{})
+	return engine.Scan(ctx, cfg)
+}
+
 func reportForFix(ctx context.Context, dir, from string) (*model.Report, error) {
 	return reportForFixWithPolicy(ctx, dir, dir, from)
 }
@@ -355,7 +389,7 @@ func prBody(p fix.Plan) string {
 	esc := strings.NewReplacer("\\", "\\\\", "|", "\\|", "`", "", "@", "@\u200b", "#", "#\u200b", "[", "\\[", "]", "\\]", "!", "\\!", "<", "&lt;", ">", "&gt;")
 	clean := func(s string) string { return esc.Replace(cleanInline(s)) }
 	var b strings.Builder
-	b.WriteString("Upgrades vulnerable dependencies to the lowest version that fixes every issue found in the current one. The new version is not scanned here.\n\n| Package | From | To | Fixes |\n|---|---|---|---|\n")
+	b.WriteString("Upgrades vulnerable dependencies to the lowest version that fixes every issue found in the current one. Verified by Wardori Gate 4 (safe relock, build, tests, and post-fix rescan).\n\n| Package | From | To | Fixes |\n|---|---|---|---|\n")
 	for _, u := range p.Upgrades {
 		fixes := make([]string, len(u.Fixes))
 		for i, f := range u.Fixes {
@@ -363,7 +397,7 @@ func prBody(p fix.Plan) string {
 		}
 		fmt.Fprintf(&b, "| `%s` | `%s` | `%s` | %s |\n", clean(u.Name), clean(u.From), clean(u.To), strings.Join(fixes, ", "))
 	}
-	b.WriteString("\nRun your tests before merging: Wardori does not know how your code uses these packages.\n")
+	b.WriteString("\nReview the Remediation Evidence Block below before merging.\n")
 	return b.String()
 }
 
@@ -500,6 +534,9 @@ fail_on_reachable_only: false
 fail_on_tests: false
 # Optional shell command run by "wardori fix --apply --verify" (edits are kept only if it passes with the upgraded dependencies installed).
 # verify_cmd: "go test ./..."
+# Required build and test commands for "wardori fix --pr" / "--update --pr" (Gate 4 verified fix PR gate).
+# build_cmd: "go build ./..."
+# test_cmd: "go test -v ./..."
 
 # Accepted risks. Every entry needs a reason; expired entries stop applying.
 ignore: []

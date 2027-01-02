@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Nguyenybin2015/wardori/internal/fix"
 )
@@ -29,6 +30,7 @@ type statefulPR struct {
 	head, base  string
 	title, body string
 	fork        bool
+	createdAt   time.Time
 }
 
 // prAPI imitates the pull request endpoints of both providers, with state.
@@ -73,6 +75,11 @@ func (a *prAPI) add(pr statefulPR) *statefulPR {
 }
 
 func (a *prAPI) json(p *statefulPR) map[string]any {
+	created := p.createdAt
+	if created.IsZero() {
+		created = time.Now().UTC()
+	}
+	createdStr := created.UTC().Format(time.RFC3339)
 	if a.provider == GitLab {
 		state, source := p.state, 1
 		if state == "open" {
@@ -82,7 +89,7 @@ func (a *prAPI) json(p *statefulPR) map[string]any {
 			source = 2
 		}
 		return map[string]any{"id": 1000 + p.number, "iid": p.number, "web_url": a.url(p.number), "state": state, "title": p.title,
-			"description": p.body, "source_branch": p.head, "target_branch": p.base, "source_project_id": source, "target_project_id": 1}
+			"description": p.body, "source_branch": p.head, "target_branch": p.base, "source_project_id": source, "target_project_id": 1, "created_at": createdStr}
 	}
 	state, repo := p.state, "Own/R" // GitHub names ignore case
 	var mergedAt any
@@ -93,7 +100,7 @@ func (a *prAPI) json(p *statefulPR) map[string]any {
 		repo = "own/r-fork"
 	}
 	return map[string]any{"id": 1000 + p.number, "number": p.number, "html_url": a.url(p.number), "state": state, "merged_at": mergedAt,
-		"title": p.title, "body": p.body, "base": map[string]any{"ref": p.base},
+		"title": p.title, "body": p.body, "created_at": createdStr, "base": map[string]any{"ref": p.base},
 		"head": map[string]any{"ref": p.head, "repo": map[string]any{"full_name": repo}}}
 }
 
@@ -243,13 +250,13 @@ func (e *updateEnv) countPushes() int {
 func (e *updateEnv) runIn(clone, base string, p fix.Plan) result {
 	e.Helper()
 	pushes, writes := e.countPushes(), len(e.api.writes)
-	pr, err := updateFixPR(context.Background(), filepath.Join(clone, "app"), base, token, p, "Body", func(r Repo, tok string) (*Client, error) {
+	pr, err := updateVerifiedFixPR(context.Background(), filepath.Join(clone, "app"), base, token, p, "Body", func(r Repo, tok string) (*Client, error) {
 		c, err := New(r, tok)
 		if err == nil {
 			c.BaseURL = e.api.URL
 		}
 		return c, err
-	})
+	}, passingGateOpts())
 	if err != nil && strings.Contains(err.Error(), token) {
 		e.Errorf("token in error: %v", err)
 	}
@@ -294,6 +301,17 @@ func (e *updateEnv) pushBase(file, data string) {
 	gitOut(e.T, e.dev, "push", "-q", "origin", "main")
 }
 
+// refused checks a run that met a branch without evidence from that run.
+func (e *updateEnv) refused(r result) {
+	e.Helper()
+	if r.err == nil || !strings.Contains(r.err.Error(), "UNVERIFIED") || r.FixPR != (FixPR{}) {
+		e.Fatalf("got %+v, error %v; want UNVERIFIED", r.FixPR, r.err)
+	}
+	if r.pushes != 0 || len(r.writes) != 0 {
+		e.Fatalf("refused with %d pushes and writes %v", r.pushes, r.writes)
+	}
+}
+
 // commit creates a commit in the bare repository without moving a branch.
 func (e *updateEnv) commit(tree, message string, parents ...string) string {
 	args := []string{"-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", "-m", message}
@@ -334,13 +352,13 @@ func django(to string) fix.Plan {
 
 func TestF1_OpenFixPRUnchanged(t *testing.T) {
 	e := newUpdateEnv(t, GitHub)
-	url, err := openFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, django("3.2.13"), "Body", func(r Repo, tok string) (*Client, error) {
+	url, err := openVerifiedFixPR(context.Background(), filepath.Join(e.work, "app"), "main", token, django("3.2.13"), "Body", func(r Repo, tok string) (*Client, error) {
 		c, err := New(r, tok)
 		if err == nil {
 			c.BaseURL = e.api.URL
 		}
 		return c, err
-	})
+	}, passingGateOpts())
 	if err != nil || url != e.api.url(1) || !slices.Equal(e.api.writes, []string{e.api.create()}) {
 		t.Fatal(url, err, e.api.writes)
 	}
@@ -348,7 +366,9 @@ func TestF1_OpenFixPRUnchanged(t *testing.T) {
 	if !regexp.MustCompile(`^wardori/fix-[0-9a-f]{12}$`).MatchString(branch) {
 		t.Errorf("branch %q", branch)
 	}
-	if got := e.api.payloads[0]; got["body"] != "Body" || got["head"] != branch {
+	got := e.api.payloads[0]
+	body, _ := got["body"].(string)
+	if !strings.HasPrefix(body, "Body") || !strings.Contains(body, "Remediation Evidence Block") || got["head"] != branch {
 		t.Errorf("payload %v", got)
 	}
 	if msg := gitOut(t, e.bare, "log", "-1", "--format=%B", branch); strings.Contains(msg, "Wardori-Fix") {
@@ -414,7 +434,12 @@ func TestF3_TokenNotInErrors(t *testing.T) {
 				e.Errorf("create: %v", r.err)
 			}
 			e.api.fail = ""
-			e.want(e.run(django("3.2.13")), Opened, e.api.url(1), 0, e.api.create())
+			// The pushed branch has no evidence from a new run.
+			if r := e.run(django("3.2.13")); r.err == nil || len(r.writes) != 0 {
+				e.Errorf("recovery: %v %v", r.err, r.writes)
+			}
+			gitOut(e.T, e.bare, "update-ref", "-d", "refs/heads/"+e.branch)
+			e.opened(django("3.2.13"))
 			e.api.fail, _, _ = strings.Cut(e.api.update(1), " ")
 			if r := e.run(django("3.2.14")); r.err == nil || !strings.Contains(r.err.Error(), "***") {
 				e.Errorf("update: %v", r.err)
@@ -540,24 +565,6 @@ func TestF8_Unchanged(t *testing.T) {
 	})
 }
 
-func TestF8_OpensAfterFailedAttempt(t *testing.T) {
-	eachProvider(t, func(e *updateEnv) {
-		e.api.fail = "POST"
-		if r := e.run(django("3.2.13")); r.err == nil || r.pushes != 1 {
-			e.Fatalf("%d pushes, error %v", r.pushes, r.err)
-		}
-		sha := e.sha(e.branch)
-		e.api.fail = ""
-		e.want(e.run(django("3.2.13")), Opened, e.api.url(1), 0, e.api.create())
-		if e.sha(e.branch) != sha {
-			e.Error("branch moved")
-		}
-		if want := "<!-- wardori-fix: " + e.checkCommit() + " -->"; !strings.HasPrefix(e.api.prs[0].body, want) {
-			e.Errorf("body %q, want prefix %q", e.api.prs[0].body, want)
-		}
-	})
-}
-
 func TestF9_PlanChanged(t *testing.T) {
 	eachProvider(t, func(e *updateEnv) {
 		e.opened(django("3.2.13"))
@@ -656,7 +663,6 @@ func TestF10_OpensAgain(t *testing.T) {
 	}{
 		{"closed with another plan", "closed", "", other, false, 1},
 		{"closed with another plan, branch deleted", "closed", "", other, true, 1},
-		{"merged", "merged", "", same, false, 0},
 		{"merged, branch deleted", "merged", "", same, true, 1},
 		{"closed, then merged", "closed", "merged", same, true, 1},
 	} {
@@ -682,6 +688,16 @@ func TestF10_OpensAgain(t *testing.T) {
 	}
 }
 
+// The merged commit is still on the branch: opening it again would need no push,
+// and so would skip verification.
+func TestF10_MergedBranchKeptIsRefused(t *testing.T) {
+	eachProvider(t, func(e *updateEnv) {
+		e.opened(django("3.2.13"))
+		e.api.prs[0].state = "merged"
+		e.refused(e.run(django("3.2.13")))
+	})
+}
+
 func TestF10_LatestPullRequestDecides(t *testing.T) {
 	eachProvider(t, func(e *updateEnv) {
 		e.opened(django("3.2.13"))
@@ -702,7 +718,10 @@ func TestF10_ForksAndOtherBasesIgnored(t *testing.T) {
 			eachProvider(t, func(e *updateEnv) {
 				e.opened(django("3.2.13"))
 				change(e.api.prs[0])
-				e.want(e.run(django("3.2.13")), Opened, e.api.url(2), 0, e.api.create())
+				// That one is not ours, so the branch has no pull request.
+				e.refused(e.run(django("3.2.13")))
+				gitOut(e.T, e.bare, "update-ref", "-d", "refs/heads/"+e.branch)
+				e.want(e.run(django("3.2.13")), Opened, e.api.url(2), 1, e.api.create())
 				// A newer one that does not count must not hide ours either.
 				hidden := *e.api.prs[0]
 				e.api.add(hidden)
@@ -715,28 +734,19 @@ func TestF10_ForksAndOtherBasesIgnored(t *testing.T) {
 	}
 }
 
+// The gate is strict: one upgrade that fails stops all of them.
 func TestF11_PartialFailure(t *testing.T) {
 	eachProvider(t, func(e *updateEnv) {
 		p := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13"), pin("flask", "1.0", "1.1")}}
 		r := e.run(p)
-		if failed := fix.Failed(r.err); len(failed) != 1 || failed[0].Name != "flask" {
+		if failed := fix.Failed(r.err); len(failed) != 1 || failed[0].Name != "flask" || r.FixPR != (FixPR{}) {
 			e.Fatalf("got %+v, error %v; want only flask to fail", r.FixPR, r.err)
 		}
-		r.err = nil
-		e.want(r, Opened, e.api.url(1), 1, e.api.create())
-		e.checkCommit()
-		if pr := e.api.prs[0]; pr.title != "fix(deps): upgrade django to 3.2.13" || !strings.Contains(pr.body, "- flask 1.0 -> 1.1") {
-			e.Errorf("pull request %+v", pr)
+		if r.pushes != 0 || len(r.writes) != 0 {
+			e.Errorf("%d pushes, writes %v", r.pushes, r.writes)
 		}
-		if got := e.requirements(); got != "django==3.2.13 # web\nflask>=1.0" {
-			e.Errorf("content %q", got)
-		}
-		sha := e.sha(e.branch)
-		r = e.run(p)
-		r.err = nil // whether the failure is reported again is not specified
-		e.want(r, Unchanged, e.api.url(1), 0)
-		if e.sha(e.branch) != sha {
-			e.Error("branch moved")
+		if got := gitOut(e.T, e.bare, "for-each-ref", "--format=%(refname)"); got != "refs/heads/main" {
+			e.Errorf("refs %s", got)
 		}
 	})
 }

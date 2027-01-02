@@ -27,6 +27,11 @@ func jsProjectDirs(ups []Upgrade) []string {
 	return dirs
 }
 
+// inProjects reports whether the slash-separated path lies in one of dirs.
+func inProjects(dirs []string, slash string) bool {
+	return slices.ContainsFunc(dirs, func(p string) bool { return p == "." || strings.HasPrefix(slash, p+"/") })
+}
+
 // copyProject copies src to dst for a trial run, including files git ignores,
 // which tests may need. Installed dependencies are left out where they are
 // about to be replaced: node_modules of the staleJS projects and Python
@@ -58,7 +63,7 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 				return filepath.SkipDir
 			}
 			if d.Name() == "node_modules" {
-				if slices.ContainsFunc(staleJS, func(p string) bool { return p == "." || strings.HasPrefix(slash, p+"/") }) {
+				if inProjects(staleJS, slash) {
 					return filepath.SkipDir
 				}
 				if err := os.Symlink(name, to); err != nil {
@@ -106,7 +111,7 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 					}
 					if in, rerr := filepath.Rel(src, resolved); rerr == nil && filepath.IsLocal(in) {
 						if st, serr := os.Stat(resolved); serr == nil && st.Mode().IsRegular() {
-							return copyFile(resolved, to, st.Mode().Perm()|0o600)
+							return copyFile(resolved, to, st.Mode().Perm())
 						}
 					}
 				}
@@ -125,7 +130,7 @@ func copyProject(ctx context.Context, src, dst, skip string, staleJS []string) e
 					return nil
 				}
 			}
-			return copyFile(name, to, info.Mode().Perm()|0o600)
+			return copyFile(name, to, info.Mode().Perm())
 		}
 		return nil // sockets and the like
 	})
@@ -136,6 +141,7 @@ func isVenv(dir string) bool {
 	return err == nil
 }
 
+// copyFile copies src to the new file dst, which gets exactly mode.
 func copyFile(src, dst string, mode fs.FileMode) (err error) {
 	in, err := os.Open(src)
 	if err != nil {
@@ -147,8 +153,10 @@ func copyFile(src, dst string, mode fs.FileMode) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, out.Close()) }()
-	_, err = io.Copy(out, in)
-	return err
+	if _, err = io.Copy(out, in); err != nil {
+		return err
+	}
+	return out.Chmod(mode) // the umask took bits away when the file was created
 }
 
 func copyDirFallback(ctx context.Context, src, dst string) error {
@@ -172,7 +180,7 @@ func copyDirFallback(ctx context.Context, src, dst string) error {
 		case d.IsDir():
 			return os.MkdirAll(to, info.Mode().Perm()|0o700)
 		case info.Mode().IsRegular():
-			return copyFile(name, to, info.Mode().Perm()|0o600)
+			return copyFile(name, to, info.Mode().Perm())
 		}
 		return nil
 	})
@@ -243,10 +251,16 @@ func findPython(goos string, lookup func(string) (string, error)) string {
 // installUpgraded installs the dependencies of the projects that ups changed,
 // exactly as locked, so that the test runs with the new versions and not with
 // what happened to be installed before. It returns the environment to test in.
-// Go needs no step: the go command reads go.mod.
-func installUpgraded(ctx context.Context, stage, venv string, ups []Upgrade) ([]string, error) {
+// Go needs no step: the go command reads go.mod. With noScripts, JavaScript
+// packages cannot run lifecycle scripts while they are installed.
+func installUpgraded(ctx context.Context, stage, venv string, ups []Upgrade, noScripts bool) ([]string, error) {
 	in := func(dir string) string { return filepath.Join(stage, filepath.FromSlash(dir)) }
 	jsEnv := []string{"COREPACK_ENABLE_DOWNLOAD_PROMPT=0"}
+	var scriptFlags []string
+	if noScripts {
+		jsEnv = append(jsEnv, "YARN_ENABLE_SCRIPTS=false") // Yarn 2+ has no --ignore-scripts
+		scriptFlags = []string{"--ignore-scripts"}
+	}
 	var done, requirements, projects, managed []string // managed: "tool:directory"
 	add := func(list *[]string, s string) {
 		if !slices.Contains(*list, s) {
@@ -264,19 +278,26 @@ func installUpgraded(ctx context.Context, stage, venv string, ups []Upgrade) ([]
 			var err error
 			switch base {
 			case "pnpm-lock.yaml":
-				_, err = run(ctx, in(dir), jsEnv, "pnpm", "install", "--frozen-lockfile")
+				_, err = run(ctx, in(dir), jsEnv, "pnpm", append([]string{"install", "--frozen-lockfile"}, scriptFlags...)...)
 			case "yarn.lock":
 				var version []byte
 				if version, err = run(ctx, in(dir), jsEnv, "yarn", "--version"); err != nil {
 					break
 				}
 				if strings.HasPrefix(strings.TrimSpace(string(version)), "1.") {
-					_, err = run(ctx, in(dir), jsEnv, "yarn", "install", "--frozen-lockfile", "--non-interactive", "--no-progress")
+					_, err = run(ctx, in(dir), jsEnv, "yarn", append([]string{"install", "--frozen-lockfile", "--non-interactive", "--no-progress"}, scriptFlags...)...)
 				} else {
+					if noScripts {
+						if err = checkBerryScripts(stage, dir, base); err != nil {
+							break
+						}
+					}
 					_, err = run(ctx, in(dir), jsEnv, "yarn", "install", "--immutable")
 				}
+			case "bun.lock":
+				_, err = run(ctx, in(dir), jsEnv, "bun", "install", "--frozen-lockfile", "--ignore-scripts")
 			default:
-				_, err = run(ctx, in(dir), nil, "npm", "ci", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error")
+				_, err = run(ctx, in(dir), nil, "npm", append([]string{"ci", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error"}, scriptFlags...)...)
 			}
 			if err != nil {
 				return nil, err

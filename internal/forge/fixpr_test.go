@@ -16,7 +16,9 @@ import (
 
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", args...)
+	// The helpers read bare repositories, which a global
+	// safe.bareRepository=explicit would refuse.
+	cmd := exec.Command("git", append([]string{"-c", "safe.bareRepository=all"}, args...)...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -42,9 +44,11 @@ func newRepo(t *testing.T) (bare, work string) {
 		t.Skip(err)
 	}
 	clearForgeEnv(t)
+	installFakePython(t)
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // lock files
 	root := t.TempDir()
 	bare, work = filepath.Join(root, "bare.git"), filepath.Join(root, "work")
 	gitOut(t, root, "init", "-q", "--bare", "-b", "main", bare)
@@ -91,10 +95,17 @@ func TestOpenFixPR(t *testing.T) {
 	}
 	before := state()
 
-	plan := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13"), pin("flask", "1.0", "1.1")}}
 	dir := filepath.Join(work, "app")
-	url, err := openFixPR(context.Background(), dir, "main", token, plan, "Body", newClient)
-	if url != "https://new" || len(fix.Failed(err)) != 1 || fix.Failed(err)[0].Name != "flask" {
+	// One upgrade that fails stops all of them.
+	partial := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13"), pin("flask", "1.0", "1.1")}}
+	url, err := openVerifiedFixPR(context.Background(), dir, "main", token, partial, "Body", newClient, passingGateOpts())
+	if url != "" || len(fix.Failed(err)) != 1 || fix.Failed(err)[0].Name != "flask" || len(api.bodies) != 0 {
+		t.Fatal(url, err, api.bodies)
+	}
+
+	plan := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13")}}
+	url, err = openVerifiedFixPR(context.Background(), dir, "main", token, plan, "Body", newClient, passingGateOpts())
+	if url != "https://new" || err != nil {
 		t.Fatal(url, err)
 	}
 	if after := state(); after != before {
@@ -105,8 +116,7 @@ func TestOpenFixPR(t *testing.T) {
 	}
 
 	branch := branchName("main", plan)
-	if got := api.bodies[0]; got["head"] != branch || got["base"] != "main" || got["title"] != "fix(deps): upgrade django to 3.2.13" ||
-		!strings.Contains(got["body"].(string), "- flask 1.0 -> 1.1") {
+	if got := api.bodies[0]; got["head"] != branch || got["base"] != "main" || got["title"] != "fix(deps): upgrade django to 3.2.13" {
 		t.Errorf("PR %v", got)
 	}
 	wantMsg := "fix(deps): upgrade django to 3.2.13\n\n- django 3.2 -> 3.2.13 in requirements.txt (CVE-1)"
@@ -126,8 +136,12 @@ func TestOpenFixPR(t *testing.T) {
 	// Somebody pushes to the fix branch: a second run must keep their commit.
 	theirs := gitOut(t, bare, "-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", "-p", branch, "-m", "theirs", branch+"^{tree}")
 	gitOut(t, bare, "update-ref", "refs/heads/"+branch, theirs)
-	if url, err := openFixPR(context.Background(), dir, "main", token, plan, "Body", newClient); err != nil || url != "https://new" {
+	// The API lists no pull request for it, and nothing is verified for a new one.
+	if url, err := openVerifiedFixPR(context.Background(), dir, "main", token, plan, "Body", newClient, passingGateOpts()); url != "" || err == nil || !strings.Contains(err.Error(), "UNVERIFIED") {
 		t.Fatal(url, err)
+	}
+	if len(api.bodies) != 1 {
+		t.Errorf("opened another pull request: %v", api.bodies)
 	}
 	if got := gitOut(t, bare, "rev-parse", branch); got != theirs {
 		t.Error("overwrote somebody else's commit")
@@ -136,6 +150,14 @@ func TestOpenFixPR(t *testing.T) {
 
 func TestOpenFixPRErrors(t *testing.T) {
 	bare, work := newRepo(t)
+	api := newFakeAPI(t, GitHub)
+	newClient := func(r Repo, tok string) (*Client, error) {
+		c, err := New(r, tok)
+		if err == nil {
+			c.BaseURL = api.URL
+		}
+		return c, err
+	}
 	dir := filepath.Join(work, "app")
 	good := fix.Plan{Upgrades: []fix.Upgrade{pin("django", "3.2", "3.2.13")}}
 	for name, tc := range map[string]struct {
@@ -148,7 +170,7 @@ func TestOpenFixPRErrors(t *testing.T) {
 		"invalid base":  {"--upload-pack=x y", good, "invalid base"},
 		"nothing works": {"main", fix.Plan{Upgrades: []fix.Upgrade{pin("flask", "1.0", "1.1")}}, "no file changed"},
 	} {
-		if url, err := openFixPR(context.Background(), dir, tc.base, token, tc.plan, "", New); err == nil || url != "" || !strings.Contains(err.Error(), tc.want) {
+		if url, err := openVerifiedFixPR(context.Background(), dir, tc.base, token, tc.plan, "", newClient, passingGateOpts()); err == nil || url != "" || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %q %v", name, url, err)
 		}
 	}
@@ -213,4 +235,20 @@ func TestGitAuthentication(t *testing.T) {
 			t.Errorf("%s: token configured", remote)
 		}
 	}
+}
+
+// installFakePython makes virtual environments whose pip only records its
+// arguments, so that no test installs from the network.
+func installFakePython(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	script := `#!/bin/sh
+mkdir -p "$3/bin"
+printf '#!/bin/sh\necho "$@" > "%s/installed"\n' "$3" > "$3/bin/python"
+chmod +x "$3/bin/python"
+`
+	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
