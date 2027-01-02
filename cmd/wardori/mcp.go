@@ -12,7 +12,9 @@ import (
 	"github.com/Nguyenybin2015/wardori/internal/fix"
 	"github.com/Nguyenybin2015/wardori/internal/mcp"
 	"github.com/Nguyenybin2015/wardori/internal/model"
+	"github.com/Nguyenybin2015/wardori/internal/receipt"
 	"github.com/Nguyenybin2015/wardori/internal/report"
+	"github.com/Nguyenybin2015/wardori/internal/scanner"
 	"github.com/Nguyenybin2015/wardori/internal/tools"
 )
 
@@ -166,17 +168,18 @@ func buildMCPServer() *mcp.Server {
 }
 
 type mcpScanSummary struct {
-	Project         string          `json:"project"`
-	Target          string          `json:"target"`
-	TotalFindings   int             `json:"totalFindings"`
-	OpenFindings    int             `json:"openFindings"`
-	PolicyViolated  bool            `json:"policyViolated"`
-	ViolationsCount int             `json:"violationsCount"`
-	Incomplete      bool            `json:"incomplete"`
-	FailedScanners  []string        `json:"failedScanners,omitempty"`
-	Warnings        []string        `json:"warnings,omitempty"`
-	Truncated       bool            `json:"truncated,omitempty"`
-	Findings        []model.Finding `json:"findings"`
+	Project         string             `json:"project"`
+	Target          string             `json:"target"`
+	TotalFindings   int                `json:"totalFindings"`
+	OpenFindings    int                `json:"openFindings"`
+	PolicyViolated  bool               `json:"policyViolated"`
+	ViolationsCount int                `json:"violationsCount"`
+	Incomplete      bool               `json:"incomplete"`
+	Receipt         *model.ReceiptInfo `json:"receipt,omitempty"`
+	FailedScanners  []string           `json:"failedScanners,omitempty"`
+	Warnings        []string           `json:"warnings,omitempty"`
+	Truncated       bool               `json:"truncated,omitempty"`
+	Findings        []model.Finding    `json:"findings"`
 }
 
 func handleMCPScan(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -241,6 +244,19 @@ func handleMCPScan(ctx context.Context, raw json.RawMessage) (any, error) {
 	warnings := partialScanners(r)
 	violations := cfg.Policy.Violations(r.Findings)
 
+	cov, covErr := scanner.Cover(ctx, cfg.Options)
+	var extraReasons []receipt.Reason
+	if covErr != nil {
+		extraReasons = append(extraReasons, receipt.Reason{
+			Code:   receipt.ReasonUnreadable,
+			Detail: "coverage walk failed",
+		})
+	}
+	dec := receipt.Decide(r, cov, len(violations), receipt.DecideOptions{
+		Requested:    requestedKinds(cfg.Kinds, "directory"),
+		ExtraReasons: extraReasons,
+	})
+
 	return mcpScanSummary{
 		Project:         r.Project,
 		Target:          r.Target,
@@ -248,11 +264,17 @@ func handleMCPScan(ctx context.Context, raw json.RawMessage) (any, error) {
 		OpenFindings:    len(open),
 		PolicyViolated:  len(violations) > 0,
 		ViolationsCount: len(violations),
-		Incomplete:      len(failed) > 0,
-		FailedScanners:  failed,
-		Warnings:        warnings,
-		Truncated:       truncated,
-		Findings:        shown,
+		Incomplete:      !dec.Complete,
+		Receipt: &model.ReceiptInfo{
+			Verdict:  string(dec.Verdict),
+			ExitCode: dec.Verdict.ExitCode(),
+			Complete: dec.Complete,
+			Reasons:  toModelReasons(dec.Reasons),
+		},
+		FailedScanners: failed,
+		Warnings:       warnings,
+		Truncated:      truncated,
+		Findings:       shown,
 	}, nil
 }
 

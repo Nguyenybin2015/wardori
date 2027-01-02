@@ -174,6 +174,22 @@ type NoiseSummary struct {
 	Ignored      int `json:"ignored,omitempty"`
 }
 
+// ReceiptReason explains why a scan could not be certified complete.
+type ReceiptReason struct {
+	Code   string `json:"code"`
+	Detail string `json:"detail"`
+}
+
+// ReceiptInfo summarizes the coverage receipt decision attached to a report.
+type ReceiptInfo struct {
+	Verdict         string          `json:"verdict"`
+	ExitCode        int             `json:"exitCode"`
+	Complete        bool            `json:"complete"`
+	Reasons         []ReceiptReason `json:"reasons"`
+	DiffHash        string          `json:"diffHash,omitempty"`
+	PredicateDigest string          `json:"predicateDigest,omitempty"`
+}
+
 type Report struct {
 	SchemaVersion int           `json:"schemaVersion"` // 1
 	ToolVersion   string        `json:"toolVersion"`
@@ -191,6 +207,7 @@ type Report struct {
 	NoiseSummary  *NoiseSummary `json:"noiseSummary,omitempty"`
 	SourceRepo    string        `json:"sourceRepo,omitempty"`
 	Notes         []string      `json:"notes,omitempty"` // what the policy or a flag kept out of the scan
+	Receipt       *ReceiptInfo  `json:"receipt,omitempty"`
 }
 
 // Complete reports whether k was scanned and nothing covering it failed or

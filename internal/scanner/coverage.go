@@ -22,6 +22,8 @@ type Coverage struct {
 	Unreadable []string // files and directories the user may not read
 	Unlocked   []string // manifests whose dependency versions are not known
 	Excluded   int      // files hidden by Options.Exclude
+	Files      int      // regular readable files seen during the walk
+	Walked     bool     // true when Cover walked the target directory
 }
 
 // lockfiles maps a manifest to the files that pin its versions. Without one of
@@ -58,16 +60,20 @@ var lockfiles = []struct {
 
 var (
 	npmLocks        = []string{"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock"}
+	mavenLocks      = []string{"dependencies-lock.json", "dependency-lock.json", "pom.lock", "maven.lock"}
 	requirementFile = regexp.MustCompile(`^requirements.*\.txt$`)
 	// A requirement with a name but no exact version.
-	unpinned = regexp.MustCompile(`(?m)^\s*[A-Za-z0-9][\w.-]*\s*(\[[^\]]*\])?\s*([<>~!][^\n]*|;[^\n]*|#[^\n]*)?$`)
+	unpinned     = regexp.MustCompile(`(?m)^\s*[A-Za-z0-9][\w.-]*\s*(\[[^\]]*\])?\s*([<>~!][^\n]*|;[^\n]*|#[^\n]*)?$`)
+	xmlCommentRe = regexp.MustCompile(`<!--[\s\S]*?-->`)
+	pomDepRe     = regexp.MustCompile(`<dependency\b`)
+	pomModulesRe = regexp.MustCompile(`<modules\b`)
 )
 
 const maxManifest = 4 << 20
 
 // Cover walks a directory target.
 func Cover(ctx context.Context, opts Options) (Coverage, error) {
-	var c Coverage
+	c := Coverage{Walked: true}
 	root, err := os.OpenRoot(opts.Target)
 	if err != nil {
 		return c, err
@@ -108,6 +114,7 @@ func Cover(ctx context.Context, opts Options) (Coverage, error) {
 			return nil
 		}
 		f.Close()
+		c.Files++
 		if sca && unlocked(root, name) {
 			c.Unlocked = append(c.Unlocked, name)
 		}
@@ -163,6 +170,25 @@ func unlocked(root *os.Root, name string) bool {
 		}
 		return packages > 0 && !isFile(root, path.Join(dir, "composer.lock"))
 	}
+	if base == "go.mod" {
+		if !goModHasRequire(readManifest(root, name)) {
+			return false
+		}
+		if isFile(root, path.Join(dir, "go.sum")) {
+			return false
+		}
+		return !goWorkspaceLocked(root, dir)
+	}
+	if base == "pom.xml" {
+		cleaned := xmlCommentRe.ReplaceAll(readManifest(root, name), nil)
+		if !pomDepRe.Match(cleaned) {
+			return false
+		}
+		return !locked(root, dir, mavenLocks, func(parent string) bool {
+			parentClean := xmlCommentRe.ReplaceAll(readManifest(root, path.Join(parent, "pom.xml")), nil)
+			return pomModulesRe.Match(parentClean)
+		})
+	}
 	if requirementFile.MatchString(base) {
 		return unpinned.Match(readManifest(root, name))
 	}
@@ -179,6 +205,65 @@ func unlocked(root *os.Root, name string) bool {
 		})
 	}
 	return false
+}
+
+func goModHasRequire(data []byte) bool {
+	inBlock := false
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if inBlock {
+			if line == ")" {
+				inBlock = false
+				continue
+			}
+			return true
+		}
+		if !strings.HasPrefix(line, "require") {
+			continue
+		}
+		rest := line[len("require"):]
+		if rest != "" && rest[0] != ' ' && rest[0] != '\t' && rest[0] != '(' {
+			continue
+		}
+		rest = strings.TrimSpace(rest)
+		if rest == "" {
+			continue
+		}
+		if rest == "(" {
+			inBlock = true
+			continue
+		}
+		if strings.HasPrefix(rest, "(") {
+			inner := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(rest, "("), ")"))
+			if inner != "" {
+				return true
+			}
+			if !strings.HasSuffix(rest, ")") {
+				inBlock = true
+			}
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func goWorkspaceLocked(root *os.Root, dir string) bool {
+	for {
+		if isFile(root, path.Join(dir, "go.work")) && isFile(root, path.Join(dir, "go.work.sum")) {
+			return true
+		}
+		if dir == "." {
+			return false
+		}
+		dir = path.Dir(dir)
+	}
 }
 
 // locked looks for a lockfile in dir, and in the parents that share theirs.

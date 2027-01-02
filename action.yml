@@ -63,6 +63,7 @@ runs:
         EVENT: ${{ github.event_name }}
         CHECK_KEYS: ${{ inputs.check-keys }}
         STRICT: ${{ inputs.strict }}
+        WARDORI_FAIL_CLOSED: "1"
         REPO: ${{ github.server_url }}/${{ github.repository }}
       run: |
         ws="$RUNNER_TEMP/wardori"; [ "${RUNNER_OS:-}" = "Windows" ] && ws="$RUNNER_TEMP/wardori.exe"

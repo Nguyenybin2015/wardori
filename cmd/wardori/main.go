@@ -22,7 +22,11 @@ const (
 	exitError      = 2
 )
 
-var errViolations = errors.New("policy violations found")
+var (
+	errViolations      = errors.New("policy violations found")
+	errIncomplete      = errors.New("coverage incomplete")
+	errReceiptMismatch = errors.New("receipt digest mismatch")
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -32,6 +36,12 @@ func main() {
 	case err == nil:
 	case errors.Is(err, errViolations):
 		os.Exit(exitViolations)
+	case errors.Is(err, errReceiptMismatch):
+		fmt.Fprintln(os.Stderr, "wardori: "+err.Error())
+		os.Exit(exitViolations)
+	case errors.Is(err, errIncomplete):
+		fmt.Fprintln(os.Stderr, "wardori: "+err.Error())
+		os.Exit(exitError)
 	default:
 		fmt.Fprintln(os.Stderr, "wardori: "+err.Error())
 		os.Exit(exitError)
@@ -46,7 +56,7 @@ func rootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	c.AddCommand(scanCmd(), verifyCmd(), hookCmd(), containerCmd(), sbomCmd(), fixCmd(), diffCmd(), commentCmd(),
+	c.AddCommand(scanCmd(), verifyCmd(), receiptCmd(), hookCmd(), containerCmd(), sbomCmd(), fixCmd(), diffCmd(), commentCmd(),
 		initCmd(), toolsCmd(), serveCmd(), userCmd(), licensesCmd(), mcpCmd(), updateCmd())
 	return c
 }

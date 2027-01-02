@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -50,6 +51,35 @@ func All() []Tool {
 		panic("corrupt embedded tool manifest: " + err.Error())
 	}
 	return ts
+}
+
+// ManifestDigests returns a map of "name@version" to pinned lowercase hex
+// SHA-256 from the embedded tool manifest for the current platform (or a
+// deterministic digest over all platform assets when none matches).
+func ManifestDigests() map[string]string {
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	out := make(map[string]string)
+	for _, t := range All() {
+		key := t.Name + "@" + t.Version
+		if a, ok := t.Assets[platform]; ok && a.SHA256 != "" {
+			out[key] = strings.ToLower(a.SHA256)
+			continue
+		}
+		platforms := make([]string, 0, len(t.Assets))
+		for p := range t.Assets {
+			platforms = append(platforms, p)
+		}
+		slices.Sort(platforms)
+		h := sha256.New()
+		for _, p := range platforms {
+			h.Write([]byte(p))
+			h.Write([]byte{0})
+			h.Write([]byte(strings.ToLower(t.Assets[p].SHA256)))
+			h.Write([]byte{'\n'})
+		}
+		out[key] = hex.EncodeToString(h.Sum(nil))
+	}
+	return out
 }
 
 // Dir is where pinned tools live. WARDORI_HOME overrides the default.
