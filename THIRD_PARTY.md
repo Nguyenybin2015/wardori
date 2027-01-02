@@ -17,6 +17,12 @@ texts, and those of the scanners, in
 [THIRD_PARTY_NOTICES.txt](internal/notices/THIRD_PARTY_NOTICES.txt). `wardori licenses`
 prints the same text, so every copy of the program carries it.
 
+`wardori admit` embeds lists of package names: PyPI from
+[top-pypi-packages](https://github.com/hugovk/top-pypi-packages) (MIT), npm from
+[npm-high-impact](https://github.com/wooorm/npm-high-impact) (MIT), crates from the crates.io API. The Go list is
+our own. Its test data holds names from
+[ossf/malicious-packages](https://github.com/ossf/malicious-packages) (Apache-2.0).
+
 The website in `site/` uses GSAP under its
 [standard licence](https://gsap.com/standard-license); it is not part of the program.
 

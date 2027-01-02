@@ -164,6 +164,36 @@ func buildMCPServer() *mcp.Server {
 		},
 	}, handleMCPVerify)
 
+	srv.Register(mcp.Tool{
+		Name: "wardori_admit",
+		Description: "Check packages BEFORE installing them (npm, pip, go get, cargo add). Returns ALLOW, WARN, " +
+			"BLOCK or UNKNOWN for each: invented names, lookalikes of popular packages, very new or unused " +
+			"packages and install scripts. Do not install on BLOCK or UNKNOWN; ask the user on WARN. The " +
+			"result holds no text written by package authors. Installs nothing.",
+		InputSchema: map[string]any{
+			"type":     "object",
+			"required": []string{"ecosystem", "packages"},
+			"properties": map[string]any{
+				"ecosystem": map[string]any{"type": "string", "enum": []string{"npm", "pypi", "go", "cargo"}},
+				"packages": map[string]any{
+					"type":     "array",
+					"minItems": 1,
+					"maxItems": maxAdmitPackages,
+					"items": map[string]any{
+						"type":     "object",
+						"required": []string{"name"},
+						"properties": map[string]any{
+							"name":    map[string]any{"type": "string", "description": "Package or module name"},
+							"version": map[string]any{"type": "string", "description": "Exact version, if one will be installed"},
+						},
+					},
+				},
+				"strict":  map[string]any{"type": "boolean", "description": "Block what would only be warned about"},
+				"offline": map[string]any{"type": "boolean", "description": "Use only cached answers"},
+			},
+		},
+	}, handleMCPAdmit)
+
 	return srv
 }
 

@@ -111,7 +111,7 @@ an approved fix.
 ## Local MCP server (`wardori mcp`)
 
 If your agent supports Model Context Protocol (MCP) over stdio, configure
-`wardori mcp` (read-only, local, no account or quota) to call **7 tools**
+`wardori mcp` (read-only, local, no account or quota) to call **8 tools**
 directly:
 
 - `wardori_scan` — scan a directory (`only`, `offline`, `untrusted`, `deep`, `limit`).
@@ -120,6 +120,7 @@ directly:
 - `wardori_explain` — inspect a finding by `rule_id` or `fingerprint`.
 - `wardori_fix_plan` — compute a read-only dependency upgrade plan (fails closed when ecosystem CLI is missing).
 - `wardori_verify` — re-scan patched code/dependencies to verify findings are resolved without regressions or scanner errors.
+- `wardori_admit` — check new packages **before** installing them; do not install on `BLOCK` or `UNKNOWN`, ask the user on `WARN`.
 - `wardori_tools_status` — check installed and SHA-256-pinned scanners.
 
 ## Safety rules

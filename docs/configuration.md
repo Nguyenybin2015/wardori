@@ -78,3 +78,21 @@ user settings. Manifests and lockfiles are written to the project only if the co
 project changed in the meantime; files that git ignores do not count. Install the
 dependencies there afterwards, for example with `npm ci`. The copy protects your files, not your machine: the
 command and the upgraded packages run as you.
+
+### `admit`
+
+Settings of [`wardori admit`](ai-agents.md#check-packages-before-installing-them). Entries are `ecosystem:name` with
+`npm`, `pypi`, `go` or `cargo`; only a policy can override a `BLOCK`, and `deny` wins over `allow`.
+
+```yaml
+version: 1
+admit:
+  allow: ["pypi:our-internal-package"]
+  deny: ["npm:left-pad"]
+  min_age_days: 30
+  min_weekly_downloads: 100
+  strict: false # true blocks what would be warned about
+```
+
+The command reads the working tree, or a commit with `--policy-ref`. The MCP tool reads only the committed file
+(`HEAD`), so an agent cannot allow a package by editing it.

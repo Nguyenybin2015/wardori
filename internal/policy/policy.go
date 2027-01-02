@@ -50,6 +50,17 @@ type Policy struct {
 	Licenses  Licenses     `yaml:"licenses"`
 	Exclude   []string     `yaml:"exclude"`
 	Scanners  []string     `yaml:"scanners"`
+	Admit     Admit        `yaml:"admit"`
+}
+
+// Admit configures `wardori admit`. Allow and Deny hold "ecosystem:name";
+// Deny wins.
+type Admit struct {
+	Allow              []string `yaml:"allow"`
+	Deny               []string `yaml:"deny"`
+	MinAgeDays         int      `yaml:"min_age_days"`
+	MinWeeklyDownloads int64    `yaml:"min_weekly_downloads"`
+	Strict             bool     `yaml:"strict"`
 }
 
 // IgnoreRule ignores the findings that match every matcher that is set.
@@ -175,6 +186,15 @@ func (p *Policy) validate() error {
 	p.VerifyCmd = strings.TrimSpace(p.VerifyCmd)
 	if strings.ContainsAny(p.VerifyCmd, "\x00\r\n") {
 		fail("verify_cmd: must be a single-line command without control characters")
+	}
+	for _, e := range slices.Concat(p.Admit.Allow, p.Admit.Deny) {
+		eco, name, _ := strings.Cut(e, ":")
+		if !slices.Contains([]string{"npm", "pypi", "go", "cargo"}, eco) || name == "" {
+			fail("admit: %q is not npm:, pypi:, go: or cargo: followed by a name", e)
+		}
+	}
+	if p.Admit.MinAgeDays < 0 || p.Admit.MinWeeklyDownloads < 0 {
+		fail("admit: thresholds cannot be negative")
 	}
 	return errors.Join(errs...)
 }
