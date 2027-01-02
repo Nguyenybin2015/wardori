@@ -14,9 +14,9 @@ npm cache already downloaded. A run that first has to refresh the vulnerability 
 
 ## Which build the beats were checked on
 
-All three beats were run end to end on 2027-01-02 with one binary, built from commit `391e8b5`, which merges Gates 1–6,
-with no uncommitted changes. That commit is on a local integration branch: it is not a tag or a release, and no
-published `v0.6.0` binary has been checked.
+All three beats were run end to end on 2027-01-02 on Linux x86_64 with the published
+[`v0.6.0`](https://github.com/Nguyenybin2015/wardori/releases/tag/v0.6.0) binary (`wardori_linux_amd64.tar.gz`, checked
+against the release's `checksums.txt`) and the scanners of its `wardori tools install`.
 
 | Beat | Command | Exit |
 |---|---|---:|
@@ -48,8 +48,8 @@ With [VHS](https://github.com/charmbracelet/vhs) installed, from the repository 
 vhs docs/demo/wardori-60s.tape          # writes docs/demo/wardori-60s.gif
 ```
 
-No rendered file is in the repository yet. The tape was written without VHS on the machine, so it has not been
-rendered: check the first render before you publish it.
+The `wardori-60s.gif` in the repository is not a render of this tape: it is the promo animation that the README shows.
+Rendering the tape overwrites it. The tape has not been rendered: check the first render before you publish it.
 
 ## What is staged
 

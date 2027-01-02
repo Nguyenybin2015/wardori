@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 
 ## Unreleased
 
+## 0.6.0 - 2027-01-02
+
+### Security
+- A scanner installed by `wardori tools install` is checked against its pinned SHA-256 before each use. A changed
+  or removed one fails the scan and is not replaced by a copy on `PATH`. `WARDORI_STRICT_TOOLS=1` refuses copies
+  on `PATH` altogether. An install without its cached archive has to be installed again
+- `wardori verify` could run a command chosen by a stranger: a cloned repository may contain the files of another, bare
+  repository, and git obeyed its config for whoever ran `verify` inside that directory. Such directories
+  are now refused, also by `fix --pr` and by the search for secrets in earlier commits
+
 ### Added
 - `wardori admit` and the MCP tool `wardori_admit` check packages before they are installed: invented names,
   lookalikes of popular packages, very new or unused ones, npm install scripts. A new `admit` section of
@@ -20,36 +30,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
   `--claude-code` installs the Claude Code hooks only
 - `wardori hook uninstall --claude-code`
 - `wardori doctor` checks the binary, the SHA-256 of the installed scanners and the hooks, and says how to repair them
-
-### Security
-- A scanner installed by `wardori tools install` is checked against its pinned SHA-256 before each use. A changed
-  or removed one fails the scan and is not replaced by a copy on `PATH`. `WARDORI_STRICT_TOOLS=1` refuses copies
-  on `PATH` altogether. An install without its cached archive has to be installed again
-
-### Changed
-- `wardori hook install` sets up Claude Code only where a `.claude` directory exists, unless you ask for it with
-  `--claude-code` or `--target claude`
-- The `PreToolUse` hook checks the repository that `git -C`, `cd` or `bash -c` point at
-- `.claude/settings.json` is copied to `settings.json.wardori-backup-<time>` before it is changed, and keeps its permissions
-- `wardori tools install` refuses a scanner without a pinned SHA-256 before it downloads anything
-- `wardori fix --pr` and `--update --pr` need `build_cmd` and `test_cmd`, and publish only after a stable relock, a
-  passing build and tests, and a complete rescan
-- The GitHub Action fails closed: incomplete coverage ends the job with exit `2`, and `--no-fail` is ignored
-- In `wardori_scan`, `incomplete` is also true when a part of the project was not covered, not only when a scanner failed
-
-### Fixed
-- JavaScript, TypeScript and Python code rules no longer treat a value as checked after a check that does not stop it,
-  such as one that only logs. What they still miss is listed in [docs/coverage.md](docs/coverage.md)
-- The git pre-commit hook passes on a failing exit code of `wardori`
-
-## 0.6.0 - 2026-12-31
-
-### Security
-- `wardori verify` could run a command chosen by a stranger: a cloned repository may contain the files of another, bare
-  repository, and git obeyed its config for whoever ran `verify` inside that directory. Such directories
-  are now refused, also by `fix --pr` and by the search for secrets in earlier commits
-
-### Added
 - `wardori fix --format json` tells programs what was changed or, if nothing was, which step failed and the end of its output
 - `wardori fix --verify-timeout`, for tests that need more than 5 minutes
 - `wardori verify --fast` and `wardori hook install --fast` check the code of each changed file by itself, in seconds instead of
@@ -61,9 +41,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
   projects with known flaws, with the real scanners and package managers
 
 ### Changed
+- `wardori hook install` sets up Claude Code only where a `.claude` directory exists, unless you ask for it with
+  `--claude-code` or `--target claude`
+- The `PreToolUse` hook checks the repository that `git -C`, `cd` or `bash -c` point at
+- `.claude/settings.json` is copied to `settings.json.wardori-backup-<time>` before it is changed, and keeps its permissions
+- `wardori tools install` refuses a scanner without a pinned SHA-256 before it downloads anything
+- `wardori fix --pr` and `--update --pr` need `build_cmd` and `test_cmd`, and publish only after a stable relock, a
+  passing build and tests, and a complete rescan
+- The GitHub Action fails closed: incomplete coverage ends the job with exit `2`, and `--no-fail` is ignored
+- In `wardori_scan`, `incomplete` is also true when a part of the project was not covered, not only when a scanner failed
 - `wardori verify` runs only the code rules for the languages that a change touches
 
 ### Fixed
+- JavaScript, TypeScript and Python code rules no longer treat a value as checked after a check that does not stop it,
+  such as one that only logs. What they still miss is listed in [docs/coverage.md](docs/coverage.md)
+- The git pre-commit hook passes on a failing exit code of `wardori`
 - `wardori verify` left out secrets in files with a backslash in their name
 - `wardori fix --apply --verify` showed only what the tests wrote to stderr. The reason is often on stdout, as with `go test`
 - `wardori fix --apply --verify` no longer applies upgrades when the project was edited while the tests ran: they tested other code

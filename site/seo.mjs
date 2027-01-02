@@ -19,7 +19,7 @@ export const HOME = {
   description: 'AI-native, fail-closed application security (Apache-2.0). Cut scanner noise with deduplication and reachability, never pass a crashed scanner, connect 8 local MCP tools to AI coding agents, and run self-verifying auto-fixes with rollback.',
 };
 
-const FAQ = [
+export const FAQ = [
   {
     q: 'Is Wardori a free, open-source alternative to Snyk for AI coding agents?',
     a: 'Yes. Wardori is Apache-2.0 with no account, API key, or scan quota for local and CI use. It ships a pure-stdlib local stdio MCP server (`wardori mcp`, Official MCP Registry ID io.github.Nguyenybin2015/wardori) with 8 read-only tools, among them wardori_admit, for Claude Code, Cursor, Codex, and Gemini CLI, plus token-minimal `--format agent` output and `wardori hook install`.',
@@ -36,7 +36,25 @@ const FAQ = [
     q: 'How much scanner noise does Wardori remove?',
     a: 'On 12 open source projects, Wardori v0.4.3 turned 2,388 raw findings into 768 actionable ones: 598 were duplicates, 794 were low severity or had no fix, and 228 were in test code. Reachability removed none. `--format agent` was 94% smaller than `--format json`.',
   },
+  {
+    q: 'Does a passing security scan mean everything was checked?',
+    a: 'No. In the v0.6.0 benchmark, 7 of 12 pinned open source repositories had a coverage gap, such as files only partly analysed or dependencies of a `pom.xml` that were not checked. All 12 reported `FAIL_FINDINGS`, and the 7 carried `complete: false` in the coverage receipt. No scanner failed. The build measured was made before the v0.6.0 release.',
+  },
+  {
+    q: 'How is Wardori different from Snyk and Aikido?',
+    a: 'Snyk and Aikido are hosted commercial platforms that need an account. Wardori is a narrower, Apache-2.0 tool that runs on your own machine or server, with free OIDC SSO in its dashboard. Snyk and Aikido are the better choice if you need DAST, and Wardori has no IDE plugin or vendor support.',
+  },
 ];
+
+// Facts for answer engines, shared by llms.txt and llms-full.txt.
+const FACTS = `## Key facts (v${VERSION})
+
+- License and form: Apache-2.0, a single Go binary that runs open source scanners (Trivy, OSV-Scanner, Opengrep, Gitleaks, Syft). No account for local or CI use.
+- Exit codes: \`0\` clean, \`1\` policy violated, \`2\` a scanner failed. With \`--strict\` or \`--receipt\`, incomplete coverage also exits \`2\`.
+- Local dashboard: \`wardori serve --local\` needs no database. OIDC single sign-on and RBAC are free.
+- Coverage gaps: 7 of 12 pinned repositories had one (\`FAIL_FINDINGS\` with \`complete: false\`; no scanner failed). Measured with a build made before the v${VERSION} release: ${SITE}docs/benchmarks/
+- Compared: Snyk and Aikido are hosted platforms that need an account (${SITE}docs/vs-snyk/, ${SITE}docs/vs-aikido/). DefectDojo imports results from other tools and does not run scanners itself (${SITE}docs/vs-defectdojo/).
+- Limits: not a proof that code is safe; no DAST, IDE plugin, SAML or SCIM.`;
 
 export function head({ path, title, description, lang = 'en', crumb, alternates }) {
   const url = SITE + path, image = `${SITE}og.png`, logo = `${SITE}icon-192.png`;
@@ -49,9 +67,9 @@ export function head({ path, title, description, lang = 'en', crumb, alternates 
        { '@type': 'BreadcrumbList', itemListElement: [['Wardori', SITE], ['Docs', `${SITE}docs/`], ...(path === 'docs/' ? [] : [[crumb, url]])].map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) }]
     : [{ '@type': 'WebSite', name: 'Wardori', url: SITE },
        { '@type': 'Organization', name: 'Wardori', url: SITE, logo, sameAs },
-       { '@type': 'SoftwareApplication', name: 'Wardori', softwareVersion: VERSION, description, url, image, applicationCategory: 'SecurityApplication', operatingSystem: 'Linux, macOS, Docker', license: `${REPO}/blob/main/LICENSE`, downloadUrl: `${REPO}/releases`, sameAs, isAccessibleForFree: true, featureList: ['Multi-scanner CVE/GHSA deduplication', 'Explainable 0-1000 EPSS, CISA KEV, and reachability scoring', 'Fail-closed CI exit code 2 on scanner failure', '8 local stdio MCP tools including wardori_admit and wardori_verify (Official MCP Registry: io.github.Nguyenybin2015/wardori)', 'Token-efficient --format agent output and wardori hook install', 'Self-verifying dependency auto-fix with rollback for npm, pnpm, yarn, Go, requirements.txt, pyproject.toml, poetry, and uv', 'Minimal OIDC RBAC dashboard and zero-DB wardori serve --local mode'], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } },
+       { '@type': 'SoftwareApplication', name: 'Wardori', softwareVersion: VERSION, description, url, image, applicationCategory: 'SecurityApplication', operatingSystem: 'Linux, macOS, Windows, Docker', codeRepository: REPO, releaseNotes: `${REPO}/releases/tag/v${VERSION}`, license: `${REPO}/blob/main/LICENSE`, downloadUrl: `${REPO}/releases`, sameAs, isAccessibleForFree: true, featureList: ['Multi-scanner CVE/GHSA deduplication', 'Explainable 0-1000 EPSS, CISA KEV, and reachability scoring', 'Fail-closed CI exit code 2 on scanner failure', '8 local stdio MCP tools including wardori_admit and wardori_verify (Official MCP Registry: io.github.Nguyenybin2015/wardori)', 'Token-efficient --format agent output and wardori hook install', 'Self-verifying dependency auto-fix with rollback for npm, pnpm, yarn, Go, requirements.txt, pyproject.toml, poetry, and uv', 'Minimal OIDC RBAC dashboard and zero-DB wardori serve --local mode'], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } },
        { '@type': 'FAQPage', mainEntity: FAQ.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
-       { '@type': 'VideoObject', name: 'Wardori demo: from noisy scanners to verified fixes', description: 'A scan in the terminal, findings ranked in the dashboard, one CVE explained point by point, and a verified upgrade plan. Sample data.', thumbnailUrl: `${SITE}demo-poster.jpg`, contentUrl: `${SITE}demo.mp4`, uploadDate: '2026-12-25T00:00:00+07:00', duration: 'PT50S' }];
+       { '@type': 'VideoObject', name: 'Wardori v0.6.0: a gate for AI coding agents', description: 'A made-up package name is blocked before install, an incomplete scan is not reported as a pass, and a fix is verified by relock, build, test and rescan. Animation with sample data.', thumbnailUrl: `${SITE}demo-poster.jpg`, contentUrl: `${SITE}demo.mp4`, uploadDate: '2027-01-02T15:53:10+07:00', duration: 'PT24S' }];
   return `<title>${escape(title)}</title>
   <meta name="description" content="${escape(description)}">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
@@ -80,7 +98,7 @@ export function writeIndexes(pages, dir, docsDir) {
   writeFileSync(new URL('sitemap.xml', dir), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   writeFileSync(new URL('robots.txt', dir), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
   // The short index that language models look for: https://llmstxt.org
-  writeFileSync(new URL('llms.txt', dir), `# Wardori\n\n> ${HOME.description}\n\nVersion: v${VERSION} (Apache-2.0)\nSource: ${REPO}\nContainer image: ghcr.io/nguyenybin2015/wardori:v${VERSION} (linux/amd64, linux/arm64, Cosign-signed)\nOfficial MCP Registry: io.github.Nguyenybin2015/wardori (${MCP_REGISTRY})\nMCP server: \`wardori mcp\` (8 local read-only stdio tools: wardori_admit, wardori_scan, wardori_diff, wardori_container_scan, wardori_explain, wardori_fix_plan, wardori_verify, wardori_tools_status)\nAgent skill: ${REPO}/blob/main/skills/wardori-security-scan/SKILL.md\nQuickstart: \`curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh && wardori tools install && wardori scan . --strict\`\nLocal dashboard (no DB/Docker): \`wardori serve --local\`\nMeasured benchmark (12 open source projects, v0.4.3): 2,388 raw findings -> 768 actionable (598 duplicates, 794 low severity or no fix, 228 in test code; reachability removed none). \`--format agent\` was 94% smaller than \`--format json\`.
+  writeFileSync(new URL('llms.txt', dir), `# Wardori\n\n> ${HOME.description}\n\nVersion: v${VERSION} (Apache-2.0)\nSource: ${REPO}\nContainer image: ghcr.io/nguyenybin2015/wardori:v${VERSION} (linux/amd64, linux/arm64, Cosign-signed)\nOfficial MCP Registry: io.github.Nguyenybin2015/wardori (${MCP_REGISTRY})\n\n${FACTS}\n\nMCP server: \`wardori mcp\` (8 local read-only stdio tools: wardori_admit, wardori_scan, wardori_diff, wardori_container_scan, wardori_explain, wardori_fix_plan, wardori_verify, wardori_tools_status)\nAgent skill: ${REPO}/blob/main/skills/wardori-security-scan/SKILL.md\nQuickstart: \`curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh && wardori tools install && wardori scan . --strict\`\nLocal dashboard (no DB/Docker): \`wardori serve --local\`\nMeasured benchmark (12 open source projects, v0.4.3): 2,388 raw findings -> 768 actionable (598 duplicates, 794 low severity or no fix, 228 in test code; reachability removed none). \`--format agent\` was 94% smaller than \`--format json\`.
 Benchmarks page: ${SITE}docs/benchmarks/\nFull text of the documentation: ${SITE}llms-full.txt\n\n## Docs\n\n${pages.map((p) => `- [${p.name}](${SITE}${p.path}): ${p.description}`).join('\n')}\n`);
   // The full documentation in one file, generated from the same ../docs/*.md
   // sources as the HTML pages, so the two can never disagree.
@@ -88,5 +106,5 @@ Benchmarks page: ${SITE}docs/benchmarks/\nFull text of the documentation: ${SITE
     const text = readFileSync(new URL(p.file, docsDir), 'utf8').trim();
     return `---\n\n# ${p.name}\n\nSource: ${SITE}${p.path}\nRepository file: ${REPO}/blob/main/docs/${p.file}\n\n${text}\n`;
   }).join('\n');
-  writeFileSync(new URL('llms-full.txt', dir), `# Wardori documentation (full text)\n\n> ${HOME.description}\n\nVersion: v${VERSION} (Apache-2.0)\nSource: ${REPO}\nContainer image: ghcr.io/nguyenybin2015/wardori:v${VERSION} (linux/amd64, linux/arm64, Cosign-signed)\nOfficial MCP Registry: io.github.Nguyenybin2015/wardori (${MCP_REGISTRY})\n\n${full}`);
+  writeFileSync(new URL('llms-full.txt', dir), `# Wardori documentation (full text)\n\n> ${HOME.description}\n\nVersion: v${VERSION} (Apache-2.0)\nSource: ${REPO}\nContainer image: ghcr.io/nguyenybin2015/wardori:v${VERSION} (linux/amd64, linux/arm64, Cosign-signed)\nOfficial MCP Registry: io.github.Nguyenybin2015/wardori (${MCP_REGISTRY})\n\n${FACTS}\n\n${full}`);
 }

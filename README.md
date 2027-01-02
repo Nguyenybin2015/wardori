@@ -24,7 +24,7 @@ is written down too.
 
 ## 60-second demo
 
-![Wardori 60-second demo](docs/demo/wardori-60s.gif)
+![Animation: Wardori blocks a made-up package, refuses to pass an incomplete scan and verifies a fix](docs/demo/wardori-60s.gif)
 
 ```text
 $ wardori admit --eco npm react-codeshift-autofix-helper     # a name an agent could invent
@@ -44,9 +44,9 @@ $ wardori fix . --pr --policy-ref HEAD                       # relock, build, te
 
 Shortened output of [`docs/demo/run-60s-demo.sh`](docs/demo/run-60s-demo.sh), which runs all three for real; the fix
 goes to a stand-in forge on your own machine. [`docs/demo/wardori-60s.tape`](docs/demo/wardori-60s.tape) records it with
-VHS. See [what the demo needs and what is staged](docs/demo/README.md). All three beats have run from one binary built
-from the integrated source, not yet from a published release
-([details](docs/demo/README.md#which-build-the-beats-were-checked-on)).
+VHS. See [what the demo needs and what is staged](docs/demo/README.md). All three beats have run with the published
+`v0.6.0` release binary ([details](docs/demo/README.md#which-build-the-beats-were-checked-on)). The animation above is
+a separate promo, not a recording of the script.
 
 ## Install
 
