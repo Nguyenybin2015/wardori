@@ -1,5 +1,6 @@
-name: Wardori
-description: Scan dependencies, code, infrastructure and secrets
+name: Wardori AppSec Scan
+author: Nguyenybin2015
+description: Fail-closed AppSec scan for SCA, SAST, IaC, and secrets with SARIF output, PR comments, and dependency fix PRs
 branding: {icon: shield, color: green}
 inputs:
   path: {description: Directory to scan, default: "."}
