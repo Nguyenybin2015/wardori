@@ -612,8 +612,10 @@ func toolsCmd() *cobra.Command {
 			for _, t := range tools.All() {
 				path, pinned, err := tools.Find(t.Name)
 				status := path
-				if err != nil {
+				if errors.Is(err, tools.ErrNotInstalled) {
 					status = "not installed"
+				} else if err != nil {
+					status = err.Error()
 				} else if !pinned {
 					status += " (from PATH, version not pinned)"
 				}

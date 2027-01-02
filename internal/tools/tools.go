@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -43,7 +44,53 @@ type Tool struct {
 	Assets   map[string]Asset `json:"assets"`
 }
 
-var ErrNotInstalled = errors.New("not installed")
+var (
+	ErrNotInstalled = errors.New("not installed")
+	// ErrNoChecksum means that there is nothing to compare a download with.
+	ErrNoChecksum = errors.New("no pinned SHA-256 checksum")
+	// ErrIntegrity means that an installed file is not the pinned one.
+	ErrIntegrity = errors.New("integrity check failed")
+	ErrNoBuild   = errors.New("no build for this platform")
+	// ErrUnpinned means that only an unchecked copy on PATH is there.
+	ErrUnpinned = errors.New("no pinned install")
+)
+
+var validSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// asset returns the download for this platform, which has to have a checksum.
+func (t Tool) asset() (Asset, error) {
+	a, ok := t.Assets[runtime.GOOS+"/"+runtime.GOARCH]
+	if !ok {
+		return a, fmt.Errorf("%s has %w (%s/%s)", t.Name, ErrNoBuild, runtime.GOOS, runtime.GOARCH)
+	}
+	if !validSHA256.MatchString(a.SHA256) {
+		return a, fmt.Errorf("%s: %w", t.Name, ErrNoChecksum)
+	}
+	return a, nil
+}
+
+// Verify reports whether the installed copy of t still matches its pinned
+// SHA-256. It changes nothing.
+func Verify(t Tool) error {
+	a, err := t.asset()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(t.path()); errors.Is(err, fs.ErrNotExist) {
+		managed, err := t.managed()
+		switch {
+		case err != nil:
+			return fmt.Errorf("%s: %w", t.Name, err)
+		case managed:
+			return fmt.Errorf("%s: %w: %s is missing", t.Name, ErrIntegrity, t.path())
+		}
+		return fmt.Errorf("%s: %w", t.Name, ErrNotInstalled)
+	}
+	if !verifyInstalled(t, a, filepath.Dir(t.path()), false) {
+		return fmt.Errorf("%s: %w: %s is not the pinned %s", t.Name, ErrIntegrity, t.path(), t.Version)
+	}
+	return nil
+}
 
 func All() []Tool {
 	var ts []Tool
@@ -127,6 +174,31 @@ func (t Tool) path() string {
 	return filepath.Join(Dir(), t.Name+"-"+t.Version, t.binName())
 }
 
+// recordPath marks that t was installed here. It is outside the version
+// directory, so it outlives a deleted one, and it names no version, so that a
+// new pinned version does not open the way to PATH.
+func (t Tool) recordPath() string {
+	return filepath.Join(Dir(), t.Name+".installed")
+}
+
+func (t Tool) record() error {
+	return os.WriteFile(t.recordPath(), []byte(t.Version+"\n"), 0o644)
+}
+
+// managed reports whether t has ever been installed here. A version directory
+// counts without a record: an earlier release or a broken install left it.
+func (t Tool) managed() (bool, error) {
+	for _, p := range []string{t.recordPath(), filepath.Dir(t.path())} {
+		switch _, err := os.Lstat(p); {
+		case err == nil:
+			return true, nil
+		case !errors.Is(err, fs.ErrNotExist):
+			return false, err
+		}
+	}
+	return false, nil
+}
+
 func (t Tool) archivePath() string {
 	dir := filepath.Dir(t.path())
 	if a, ok := t.Assets[runtime.GOOS+"/"+runtime.GOARCH]; ok && archiveKind(a.URL) == "zip" {
@@ -167,7 +239,17 @@ func sha256Reader(r io.Reader) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func verifyAndRepair(t Tool, a Asset, dir string) bool {
+// executable checks the mode of an open binary and, with repair, corrects it.
+func executable(f *os.File, info fs.FileInfo, repair bool) bool {
+	if repair {
+		return ensureExecutable(f, info) == nil
+	}
+	return runtime.GOOS == "windows" || info.Mode().Perm() == 0o755
+}
+
+// verifyInstalled reports whether the installed files match the pinned
+// checksum. With repair, files that can be restored from a verified archive are.
+func verifyInstalled(t Tool, a Asset, dir string, repair bool) bool {
 	kind := archiveKind(a.URL)
 	if kind == "" {
 		bf, info, err := openRegularRead(t.path())
@@ -179,7 +261,7 @@ func verifyAndRepair(t Tool, a Asset, dir string) bool {
 		if err != nil || sum != a.SHA256 {
 			return false
 		}
-		return ensureExecutable(bf, info) == nil
+		return executable(bf, info, repair)
 	}
 
 	// Open the cached archive once (no symlink following, non-blocking) so
@@ -206,19 +288,19 @@ func verifyAndRepair(t Tool, a Asset, dir string) bool {
 		if err != nil {
 			return false
 		}
-		allOK := verifyZipEntry(t.path(), exe, true)
+		allOK := verifyZipEntry(t.path(), exe, true, repair)
 		for _, dll := range dlls {
 			if !allOK {
 				break
 			}
 			dllName, ok := safeZipBaseName(dll.Name)
-			if !ok || !verifyZipEntry(filepath.Join(dir, dllName), dll, false) {
+			if !ok || !verifyZipEntry(filepath.Join(dir, dllName), dll, false, repair) {
 				allOK = false
 				break
 			}
 		}
-		if allOK {
-			return true
+		if allOK || !repair {
+			return allOK
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return false
@@ -236,15 +318,18 @@ func verifyAndRepair(t Tool, a Asset, dir string) bool {
 		if berr == nil {
 			gotBinSum, serr := sha256Reader(bf)
 			if serr == nil && gotBinSum == wantBinSum {
-				cerr := ensureExecutable(bf, info)
+				ok := executable(bf, info, repair)
 				bf.Close()
-				if cerr == nil {
+				if ok {
 					return true
 				}
 			} else {
 				bf.Close()
 			}
 		}
+	}
+	if !repair {
+		return false
 	}
 	if _, err := af.Seek(0, io.SeekStart); err != nil {
 		return false
@@ -255,7 +340,7 @@ func verifyAndRepair(t Tool, a Asset, dir string) bool {
 	return extractTo(dir, t.path(), t.binName(), af) == nil
 }
 
-func verifyZipEntry(dst string, zf *zip.File, exec bool) bool {
+func verifyZipEntry(dst string, zf *zip.File, exec, repair bool) bool {
 	rc, err := zf.Open()
 	if err != nil {
 		return false
@@ -275,7 +360,7 @@ func verifyZipEntry(dst string, zf *zip.File, exec bool) bool {
 		return false
 	}
 	if exec {
-		return ensureExecutable(bf, info) == nil
+		return executable(bf, info, repair)
 	}
 	return true
 }
@@ -461,31 +546,67 @@ func removeDLLs(dir string) error {
 	return nil
 }
 
-// Find returns the pinned binary, falling back to PATH.
+// Find returns the pinned binary, checked against its SHA-256, or else the one
+// on PATH. PATH is used only for a scanner that was never installed here: a
+// damaged or changed install is an error. With WARDORI_STRICT_TOOLS=1 the
+// scanners in the manifest never come from PATH.
 func Find(name string) (path string, pinned bool, err error) {
-	for _, t := range All() {
-		if t.Name == name {
-			if st, e := os.Stat(t.path()); e == nil && st.Mode().IsRegular() {
-				return t.path(), true, nil
+	return find(All(), name)
+}
+
+func find(ts []Tool, name string) (string, bool, error) {
+	var strict bool
+	for _, t := range ts {
+		if t.Name != name {
+			continue
+		}
+		managed, err := t.managed()
+		if err != nil {
+			return "", false, fmt.Errorf("%s: %w", name, err)
+		}
+		if managed {
+			if err := Verify(t); err != nil {
+				fix := "wardori tools install"
+				if t.Optional {
+					fix += " --all"
+				}
+				return "", false, fmt.Errorf("%w (run `%s`)", err, fix)
 			}
+			return t.path(), true, nil
+		}
+		switch v := os.Getenv("WARDORI_STRICT_TOOLS"); v {
+		case "", "0", "false":
+		default:
+			strict = true
 		}
 	}
-	if p, e := exec.LookPath(name); e == nil {
-		return p, false, nil
+	p, err := exec.LookPath(name)
+	switch {
+	case err != nil:
+		return "", false, fmt.Errorf("%s: %w (run `wardori tools install`)", name, ErrNotInstalled)
+	case strict:
+		return "", false, fmt.Errorf("%s: %w: WARDORI_STRICT_TOOLS is set, so %s is not used (run `wardori tools install`)", name, ErrUnpinned, p)
 	}
-	return "", false, fmt.Errorf("%s: %w (run `wardori tools install`)", name, ErrNotInstalled)
+	return p, false, nil
 }
 
 // Install downloads one tool and verifies its checksum before it is made executable.
 // Cached binaries (and cached archives for .tar.gz/.zip tools) are verified against the
 // pinned SHA-256 before reuse; tampered entries are removed before re-downloading.
 func Install(ctx context.Context, t Tool) error {
-	a, ok := t.Assets[runtime.GOOS+"/"+runtime.GOARCH]
-	if !ok {
-		return fmt.Errorf("%s has no build for %s/%s", t.Name, runtime.GOOS, runtime.GOARCH)
+	if err := install(ctx, t); err != nil {
+		return err
+	}
+	return t.record()
+}
+
+func install(ctx context.Context, t Tool) error {
+	a, err := t.asset()
+	if err != nil {
+		return err
 	}
 	dir := filepath.Dir(t.path())
-	if verifyAndRepair(t, a, dir) {
+	if verifyInstalled(t, a, dir, true) {
 		return nil
 	}
 	kind := archiveKind(a.URL)

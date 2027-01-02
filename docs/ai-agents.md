@@ -92,7 +92,29 @@ To run Wardori automatically inside your agent loop without relying on the model
 wardori hook install
 ```
 
+Claude Code is set up only when a `.claude` directory exists in the project or in your home, or when you ask with `--claude-code` or `--target claude`.
+
 `wardori hook install` configures local security hooks for supported coding agents (such as Claude Code and Cursor) so secret checks, targeted scans, or post-edit verification run automatically and fail closed when a scanner crashes. The Claude Code hook sends Claude back with the findings once per turn. If the check still fails after that, it lets Claude finish and warns you. See [how well this works](benchmarks.md#the-claude-code-hook). The Cursor rule is an instruction to the agent and cannot block it. The git hook checks the staged files. Local hooks can be skipped (`git commit --no-verify`), so keep the same check in CI. Preview changes with `wardori hook install --dry-run`, or inspect and remove installed hooks directly in the generated files (`.git/hooks/pre-commit`, `.claude/settings.json`, `.cursor/rules/wardori-verify.mdc`).
+
+### Before a commit or push (Claude Code)
+
+`wardori hook install --claude-code` installs only the Claude Code hooks. Besides the `Stop` hook this is a `PreToolUse` hook: when a shell command mentions `git` together with `commit` or `push`, it runs `wardori verify` on the repository that is committed or pushed, and stops the command if there are findings that fail the policy, the check is incomplete, or Wardori cannot run. The reason goes to Claude on stderr with exit code 2. Other commands pass, so the agent can still repair what was found.
+
+- The hook holds the absolute path of the binary that installed it. Do not commit that entry for other machines. After the binary moves, for example after `brew upgrade`, the hook blocks every shell command until you run `wardori hook install --claude-code` again, in your own terminal. `wardori doctor` detects this and prints the command.
+- It sets `onFailure: "block"`, which Claude Code 2.1.295 and later use for timeouts. Every other failure becomes exit code 2 in the command itself.
+- The repository is found through chains (`&&`, `||`, `;`, `|`), wrappers such as `env`, `sudo`, `command` and `VAR=value`, `git -C <dir>`, `--work-tree`, `cd <dir>`, `bash -c`/`sh -c`, `eval` and `$(...)`. A `-C`, `--work-tree` or `--git-dir` that holds a variable, names a directory that does not exist yet, or points at a bare repository blocks the command.
+- It is a check against mistakes, not a sandbox. It reads the command and expands nothing, so these are **not seen**: a git alias (`git ci`), a script, `Makefile` target or shell function that commits, a command or subcommand held in a variable set elsewhere, and other tools that commit or push (`gh`, `jj`, libraries). A `cd` to a variable is not followed: the directory before it is checked.
+- It does not check packages before they are installed. A vulnerable or denied dependency is found in the changed files at commit time.
+
+Remove the Claude Code hooks with `wardori hook uninstall --claude-code`; your own hooks and settings stay.
+
+### Check the setup (`wardori doctor`)
+
+`wardori doctor` checks the binary, the SHA-256 of the installed scanners and the hooks of the project, without changing anything. It exits 0 when healthy (warnings, such as a hook that is not installed, included) and 2 when something has to be fixed, with the command that fixes it.
+
+### Which scanner binaries run
+
+A scanner that `wardori tools install` put in place is checked against its pinned SHA-256 each time before it is used. If it was changed or removed, the scan fails; a copy on `PATH` does not replace it. The same holds if its directory is deleted, and after an upgrade that pins a new version: run `wardori tools install` again. A scanner that was never installed is taken from `PATH` without a check. Set `WARDORI_STRICT_TOOLS=1` to refuse that too.
 
 ## 4. Install the Agent Skill
 

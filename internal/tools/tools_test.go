@@ -141,8 +141,9 @@ func TestFind(t *testing.T) {
 		if err := os.WriteFile(tool.path(), []byte("x"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if p, pinned, err := Find("trivy"); p != tool.path() || !pinned || err != nil {
-			t.Error(p, pinned, err)
+		// A file that is not the pinned one is neither run nor replaced from PATH.
+		if p, _, err := Find("trivy"); p != "" || !errors.Is(err, ErrIntegrity) {
+			t.Error(p, err)
 		}
 	}
 }
