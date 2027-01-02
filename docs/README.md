@@ -15,6 +15,7 @@ verifies auto-fixes with automatic rollback.
 | See what is checked per language, and what is only a suggestion | [Coverage](coverage.md) |
 | Host the minimal governance dashboard for your team | [Self-hosting](self-hosting.md) |
 | Sign in with Google, Entra ID, Okta or Keycloak, and limit who sees what | [Sign-in and access](sign-in.md) |
+| Know what is checked and what is missed | [Coverage and limits](coverage.md) |
 | See what is planned and what Wardori refuses to build | [Roadmap and Anti-Roadmap](roadmap.md) |
 | Compare with Snyk, Aikido or DefectDojo | [vs Snyk](vs-snyk.md), [vs Aikido](vs-aikido.md), [vs DefectDojo](vs-defectdojo.md) |
 

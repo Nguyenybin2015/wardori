@@ -171,6 +171,135 @@ rules:
                       ...
                       abort(...)
                   ...
+          # A test that refuses has to leave or replace the value.
+          - &py-guard-1
+            pattern-either:
+              - pattern-inside: |
+                  if <... $X ...>:
+                      ...
+              - pattern-inside: '$OTHER if <... $X ...> else $ELSE'
+              - pattern-inside: |
+                  if <... $X ...>:
+                      ...
+                      return ...
+                  ...
+              - pattern-inside: |
+                  if <... $X ...>:
+                      ...
+                      raise ...
+                  ...
+              - pattern-inside: |
+                  if <... $X ...>:
+                      ...
+                      abort(...)
+                  ...
+              - pattern-inside: |
+                  if <... $X ...>:
+                      ...
+                      flask.abort(...)
+                  ...
+              - pattern-inside: |
+                  if <... $X ...>:
+                      ...
+                      sys.exit(...)
+                  ...
+              - pattern-inside: |
+                  if <... $X ...>:
+                      ...
+                      continue
+                  ...
+              - pattern-inside: |
+                  if <... $X ...>:
+                      ...
+                      $X = ...
+                  ...
+              - pattern-inside: |
+                  if <... $X ...>:
+                      ...
+                  else:
+                      ...
+                      $X = ...
+                  ...
+              - pattern-inside: |
+                  $X.relative_to($ROOT)
+                  ...
+              - pattern-inside: |
+                  $REL = $X.relative_to($ROOT)
+                  ...
+          # The other branch, and the body of a refusal, are not checked.
+          - &py-guard-2
+            pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if <... $X ...>:
+                        ...
+                    else:
+                        <... $SINK(..., <... $X ...>, ...) ...>
+          - &py-guard-3
+            pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if $C:
+                        <... $SINK(..., <... $X ...>, ...) ...>
+                        ...
+                - metavariable-regex:
+                    metavariable: $C
+                    regex: '(?s)^(?!.*\sand\s)\(?\s*(not\b|[\w.\[\]]+\s+not in\b|[\x22\x27]/[\x22\x27] in\b|.*\sor\s+not\b|.*\bnot in\b.*\sor\s|.*\.parent\s*!=)'
+          # The request cannot choose what the value is compared with.
+          - &py-guard-4
+            pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if <... $X not in $L ...>:
+                        ...
+                    ...
+                - metavariable-regex:
+                    metavariable: $L
+                    regex: '(?s).*\brequest\b'
+          - &py-guard-5
+            pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if <... $X in $L ...>:
+                        ...
+                - metavariable-regex:
+                    metavariable: $L
+                    regex: '(?s).*\brequest\b'
+          - &py-guard-6
+            pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if <... $X.startswith($L) ...>:
+                        ...
+                    ...
+                - metavariable-regex:
+                    metavariable: $L
+                    regex: '(?s).*\brequest\b'
+          # A new value from the request was never checked.
+          - &py-guard-7
+            pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if <... $X ...>:
+                        ...
+                    ...
+                    $X = $NEW
+                    $SINK(..., <... $X ...>, ...)
+                - metavariable-regex:
+                    metavariable: $NEW
+                    regex: '(?s).*\brequest\b'
+          - &py-guard-8
+            pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if <... $X ...>:
+                        ...
+                        $X = $NEW
+                        $SINK(..., <... $X ...>, ...)
+                        ...
+                - metavariable-regex:
+                    metavariable: $NEW
+                    regex: '(?s).*\brequest\b'
       # Every entry of a list was compared with the allowed names.
       - patterns:
           - pattern: $X
@@ -306,7 +435,8 @@ rules:
               - pattern-inside: |
                   for $KEY in $DATA:
                       ...
-          - pattern-either:
+          - &py-guard-9
+            pattern-either:
               - pattern-inside: |
                   $BAD = <... set($DATA) - $ALLOWED ...>
                   ...
@@ -376,70 +506,7 @@ rules:
               - pattern: sorted($DATA)
               - pattern: tuple($DATA)
               - pattern: $DATA.keys()
-          - pattern-either:
-              - pattern-inside: |
-                  $BAD = <... set($DATA) - $ALLOWED ...>
-                  ...
-                  if $BAD:
-                      ...
-                      return ...
-                  ...
-              - pattern-inside: |
-                  $BAD = <... set($DATA) - $ALLOWED ...>
-                  ...
-                  if $BAD:
-                      ...
-                      raise ...
-                  ...
-              - pattern-inside: |
-                  $BAD = <... set($DATA) - $ALLOWED ...>
-                  ...
-                  if $BAD:
-                      ...
-                      abort(...)
-                  ...
-              - pattern-inside: |
-                  $BAD = <... [$K for $K in $DATA if $K not in $ALLOWED] ...>
-                  ...
-                  if $BAD:
-                      ...
-                      return ...
-                  ...
-              - pattern-inside: |
-                  $BAD = <... [$K for $K in $DATA if $K not in $ALLOWED] ...>
-                  ...
-                  if $BAD:
-                      ...
-                      raise ...
-                  ...
-              - pattern-inside: |
-                  $BAD = <... [$K for $K in $DATA if $K not in $ALLOWED] ...>
-                  ...
-                  if $BAD:
-                      ...
-                      abort(...)
-                  ...
-              - pattern-inside: |
-                  $BAD = <... ($K for $K in $DATA if $K not in $ALLOWED) ...>
-                  ...
-                  if $BAD:
-                      ...
-                      return ...
-                  ...
-              - pattern-inside: |
-                  $BAD = <... ($K for $K in $DATA if $K not in $ALLOWED) ...>
-                  ...
-                  if $BAD:
-                      ...
-                      raise ...
-                  ...
-              - pattern-inside: |
-                  $BAD = <... ($K for $K in $DATA if $K not in $ALLOWED) ...>
-                  ...
-                  if $BAD:
-                      ...
-                      abort(...)
-                  ...
+          - *py-guard-9
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -554,6 +621,21 @@ rules:
       # Compared with the folder it has to stay in. A test for a fixed text, like a leading slash, is not that.
       - patterns:
           - pattern: $X
+          - *py-guard-1
+          - *py-guard-2
+          - *py-guard-3
+          - *py-guard-4
+          - *py-guard-5
+          - *py-guard-6
+          - *py-guard-7
+          - *py-guard-8
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    $X = os.path.join(...)
+                    if <... $X.startswith($R) ...>:
+                        ...
+                    ...
           - pattern-either:
               - pattern-inside: |
                   if <... $X.$CHECK($ROOT) ...>:
@@ -567,10 +649,18 @@ rules:
           - metavariable-regex: {metavariable: $ROOT, regex: '^(?![rR]?["''](.|\.\.[/\\]*|//|https?:.*)?["''])(?!\()'}
       - patterns:
           - pattern: $X
+          - *py-guard-2
+          - *py-guard-3
+          - *py-guard-4
+          - *py-guard-5
+          - *py-guard-6
+          - *py-guard-7
+          - *py-guard-8
           - pattern-inside: |
               $OK = <... $X.$CHECK($ROOT) ...>
               ...
-          - pattern-either:
+          - &py-guard-10
+            pattern-either:
               - pattern-inside: '$X if <... $OK ...> else $OTHER'
               - pattern-inside: |
                   if $OK:
@@ -578,11 +668,35 @@ rules:
               - pattern-inside: |
                   if <... not $OK ...>:
                       ...
+                      return ...
+                  ...
+              - pattern-inside: |
+                  if <... not $OK ...>:
+                      ...
+                      raise ...
+                  ...
+              - pattern-inside: |
+                  if <... not $OK ...>:
+                      ...
+                      abort(...)
+                  ...
+              - pattern-inside: |
+                  if <... not $OK ...>:
+                      ...
+                      $X = ...
                   ...
           - metavariable-regex: {metavariable: $CHECK, regex: '^(startswith|is_relative_to)$'}
           - metavariable-regex: {metavariable: $ROOT, regex: '^(?![rR]?["''](.|\.\.[/\\]*|//|https?:.*)?["''])(?!\()'}
       - patterns:
           - pattern: $X
+          - *py-guard-1
+          - *py-guard-2
+          - *py-guard-3
+          - *py-guard-4
+          - *py-guard-5
+          - *py-guard-6
+          - *py-guard-7
+          - *py-guard-8
           - pattern-either:
               - pattern-inside: |
                   if <... os.path.commonpath([..., <... $X ...>, ...]) == $ROOT ...>:
@@ -606,6 +720,14 @@ rules:
       # Rejected when it leaves the folder, or when a file name contains a slash.
       - patterns:
           - pattern: $X
+          - *py-guard-1
+          - *py-guard-2
+          - *py-guard-3
+          - *py-guard-4
+          - *py-guard-5
+          - *py-guard-6
+          - *py-guard-7
+          - *py-guard-8
           - pattern-either:
               - pattern-inside: |
                   if <... $X.parent != $ROOT ...>:
@@ -669,6 +791,45 @@ rules:
                   ...
       - patterns:
           - pattern: $X
+          - *py-guard-1
+          - *py-guard-2
+          - *py-guard-3
+          - *py-guard-4
+          - *py-guard-5
+          - *py-guard-6
+          - *py-guard-7
+          - *py-guard-8
+          # A test named for a good value does not refuse it, nor the other way round.
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if $C:
+                        ...
+                        return ...
+                    ...
+                - metavariable-regex:
+                    metavariable: $C
+                    regex: '(?i)^\(?\s*((\w+\.)?_*(is_|has_)?(safe|valid|allowed)_|not\s+(\w+\.)?_*(is_|has_)?(bad|unsafe|invalid)_)'
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if $C:
+                        ...
+                        raise ...
+                    ...
+                - metavariable-regex:
+                    metavariable: $C
+                    regex: '(?i)^\(?\s*((\w+\.)?_*(is_|has_)?(safe|valid|allowed)_|not\s+(\w+\.)?_*(is_|has_)?(bad|unsafe|invalid)_)'
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    if $C:
+                        ...
+                        abort(...)
+                    ...
+                - metavariable-regex:
+                    metavariable: $C
+                    regex: '(?i)^\(?\s*((\w+\.)?_*(is_|has_)?(safe|valid|allowed)_|not\s+(\w+\.)?_*(is_|has_)?(bad|unsafe|invalid)_)'
           - pattern-either:
               - pattern-inside: |
                   if not $CHECK($X):
@@ -933,6 +1094,14 @@ rules:
           - metavariable-regex: {metavariable: $URL, regex: '^[fF]?["'']+/[^/\\"''{%]'}
       - patterns:
           - pattern: $X
+          - *py-guard-1
+          - *py-guard-2
+          - *py-guard-3
+          - *py-guard-4
+          - *py-guard-5
+          - *py-guard-6
+          - *py-guard-7
+          - *py-guard-8
           - pattern-either:
               - pattern-inside: |
                   if <... $CHECK($X, ...) ...>:
@@ -987,6 +1156,14 @@ rules:
       # Which way a test goes is looked at once, for the first slash, and not again for the others.
       - patterns:
           - pattern: $X
+          - *py-guard-1
+          - *py-guard-2
+          - *py-guard-3
+          - *py-guard-4
+          - *py-guard-5
+          - *py-guard-6
+          - *py-guard-7
+          - *py-guard-8
           - pattern-either:
               - pattern-inside: |
                   if <... $X.startswith("/") ...>:
@@ -1239,6 +1416,13 @@ rules:
       # The same with the result in a variable.
       - patterns:
           - pattern: $X
+          - *py-guard-2
+          - *py-guard-3
+          - *py-guard-4
+          - *py-guard-5
+          - *py-guard-6
+          - *py-guard-7
+          - *py-guard-8
           - pattern-either:
               - pattern-inside: |
                   $OK = <... $X.startswith("/") ...>
@@ -1357,18 +1541,18 @@ rules:
                           $OK = <... re.$FN($RE, $X) ...>
                           ...
                   - metavariable-regex: {metavariable: $RE, regex: '(?s).*(\bord\(|\\x|\\t|\\s|isspace|isprintable|\\0).*'}
-          - pattern-either:
-              - pattern-inside: '$X if <... $OK ...> else $OTHER'
-              - pattern-inside: |
-                  if $OK:
-                      ...
-              - pattern-inside: |
-                  if <... not $OK ...>:
-                      ...
-                  ...
+          - *py-guard-10
       # One pattern, compiled at the top of the file, that asks for all of it.
       - patterns:
           - pattern: $X
+          - *py-guard-1
+          - *py-guard-2
+          - *py-guard-3
+          - *py-guard-4
+          - *py-guard-5
+          - *py-guard-6
+          - *py-guard-7
+          - *py-guard-8
           - pattern-either:
               - pattern-inside: |
                   if <... $NAME.$MATCH($X) ...>:
