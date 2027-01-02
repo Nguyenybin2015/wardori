@@ -42,9 +42,9 @@ $ wardori fix . --pr --policy-ref HEAD                       # relock, build, te
 
 Shortened output of [`docs/demo/run-60s-demo.sh`](docs/demo/run-60s-demo.sh), which runs all three for real; the fix
 goes to a stand-in forge on your own machine. [`docs/demo/wardori-60s.tape`](docs/demo/wardori-60s.tape) records it with
-VHS. See [what the demo needs and what is staged](docs/demo/README.md). So far each beat has run on the build of its own
-gate only; all three from one binary need the integrated `v0.6.0`
-([details](docs/demo/README.md#which-build-each-beat-was-checked-on)).
+VHS. See [what the demo needs and what is staged](docs/demo/README.md). All three beats have run from one binary built
+from the integrated source, not yet from a published release
+([details](docs/demo/README.md#which-build-the-beats-were-checked-on)).
 
 ## Install
 

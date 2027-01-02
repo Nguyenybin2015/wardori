@@ -8,24 +8,21 @@ Three things, run for real: no recorded output and no canned answers.
 | 20–40 s | A scanner is missing, so the answer is `UNKNOWN_INCOMPLETE`, not a pass | `wardori scan . --receipt …` | `2` |
 | 40–60 s | A fix is published only after relock, build, tests and a clean rescan | `wardori fix . --pr --policy-ref HEAD` | `0` |
 
-The script holds each beat for 20 seconds so that it can be read. The commands are faster: without the pauses the three
-beats took 1.4 s, 1.5 s and 5.7 s on the machine of the [benchmarks](../benchmarks.md), with databases and npm cache
-already downloaded.
+The script holds each beat for 20 seconds so that it can be read. The commands are faster: without the pauses, the
+script took 0.4 s, 3.0 s and 8.3 s for the three beats, each run alone with its setup, on 2027-01-02 with databases and
+npm cache already downloaded. A run that first has to refresh the vulnerability database takes longer.
 
-## Which build each beat was checked on
+## Which build the beats were checked on
 
-This was done on 2027-01-02, before Gates 1–5 were integrated. Each beat was run alone, with a binary built from the
-commit named here:
+All three beats were run end to end on 2027-01-02 with one binary, built from commit `391e8b5`, which merges Gates 1–6,
+with no uncommitted changes. That commit is on a local integration branch: it is not a tag or a release, and no
+published `v0.6.0` binary has been checked.
 
-| Beat | Command | Gate | Commit | Exit |
-|---|---|---|---|---:|
-| 1 | `wardori admit` | 3 | `704862b` | `1` |
-| 2 | `wardori scan --receipt` | 2 | `0fb0fdd` | `2` |
-| 3 | `wardori fix --pr` | 4 | `4261e93` | `0` |
-
-No one of these commits is the release. **To run all three beats from a single binary you need the integrated `v0.6.0`
-build, with Gates 1–5 merged.** A binary built from this demo's own branch alone has no `admit`, so the script stops at
-its first check, before any beat.
+| Beat | Command | Exit |
+|---|---|---:|
+| 1 | `wardori admit` | `1` |
+| 2 | `wardori scan --receipt` | `2` |
+| 3 | `wardori fix --pr` | `0` |
 
 ## Run it in a terminal
 
