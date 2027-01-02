@@ -5,9 +5,15 @@ capability — multi-scanner deduplication, explainable EPSS/KEV/reachability
 scoring, fail-closed CI, local AI agent MCP/hooks, self-verifying auto-fix,
 and OIDC SSO/RBAC — stays open source without feature paywalls.
 
+## In `v0.6.0`
+
+- **Proof for agent changes**: `wardori admit` checks a package before it is installed, `wardori scan --receipt`
+  records what was and was not checked, and `wardori fix --pr` publishes only after build, tests and a clean rescan.
+- **8 local read-only stdio MCP tools**: the 7 of `v0.4.0` and `wardori_admit`.
+
 ## Shipped in `v0.4.0`
 
-- **AI Agent Verification Loop**: 7 local read-only stdio MCP tools (`wardori_scan`,
+- **AI Agent Verification Loop**: local read-only stdio MCP tools (`wardori_scan`,
   `wardori_diff`, `wardori_container_scan`, `wardori_explain`, `wardori_fix_plan`,
   `wardori_verify`, `wardori_tools_status`), compact `--format agent` output,
   `wardori verify`, and `wardori hook install`.

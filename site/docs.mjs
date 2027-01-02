@@ -7,7 +7,7 @@ import { head, writeIndexes } from './seo.mjs';
 const REPO = 'https://github.com/Nguyenybin2015/wardori';
 const PAGES = [
   { file: 'README.md', title: 'Wardori documentation: AI-native, fail-closed AppSec',
-    description: 'Install Wardori, connect 7 local MCP tools to AI coding agents, run fail-closed CI checks, verify auto-fixes with rollback, and self-host the minimal OIDC dashboard.',
+    description: 'Install Wardori, connect 8 local MCP tools to AI coding agents, run fail-closed CI checks, verify auto-fixes with rollback, and self-host the minimal OIDC dashboard.',
     path: '', name: 'Overview', group: 'Start' },
   { file: 'install.md', title: 'Install the Wardori CLI on Linux and macOS',
     description: 'Install Wardori v0.6.0 with one line, run local scans, start wardori serve --local, install AI agent hooks, and verify self-verifying auto-fixes.',
@@ -29,7 +29,7 @@ const PAGES = [
     description: 'Dependencies, reachability, automatic upgrades and code rules per language, and which of them CI proves on projects with known flaws.',
     path: 'coverage/', name: 'Coverage', group: 'Use it' },
   { file: 'ai-agents.md', title: 'Use Wardori from an AI coding agent (MCP, hooks, --format agent)',
-    description: 'Connect Claude Code, Cursor, Codex, or Gemini CLI to Wardori via 7 local stdio MCP tools including wardori_verify, --format agent, and wardori hook install.',
+    description: 'Connect Claude Code, Cursor, Codex, or Gemini CLI to Wardori via 8 local stdio MCP tools including wardori_admit and wardori_verify, --format agent, and wardori hook install.',
     path: 'ai-agents/', name: 'AI coding agents', group: 'Use it' },
   { file: 'roadmap.md', title: 'Wardori roadmap and anti-roadmap',
     description: 'What Wardori builds next for AI-native, fail-closed AppSec — and the anti-roadmap of bloated SaaS features Wardori deliberately refuses to build.',

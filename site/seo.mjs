@@ -16,13 +16,13 @@ const jsonLd = (data) => `<script type="application/ld+json">${JSON.stringify({ 
 export const HOME = {
   path: '',
   title: 'Wardori: AI-native, fail-closed open source AppSec',
-  description: 'AI-native, fail-closed application security (Apache-2.0). Cut scanner noise with deduplication and reachability, never pass a crashed scanner, connect 7 local MCP tools to AI coding agents, and run self-verifying auto-fixes with rollback.',
+  description: 'AI-native, fail-closed application security (Apache-2.0). Cut scanner noise with deduplication and reachability, never pass a crashed scanner, connect 8 local MCP tools to AI coding agents, and run self-verifying auto-fixes with rollback.',
 };
 
 const FAQ = [
   {
     q: 'Is Wardori a free, open-source alternative to Snyk for AI coding agents?',
-    a: 'Yes. Wardori is Apache-2.0 with no account, API key, or scan quota for local and CI use. It ships a pure-stdlib local stdio MCP server (`wardori mcp`, Official MCP Registry ID io.github.Nguyenybin2015/wardori) with 7 read-only tools for Claude Code, Cursor, Codex, and Gemini CLI, plus token-minimal `--format agent` output and `wardori hook install`.',
+    a: 'Yes. Wardori is Apache-2.0 with no account, API key, or scan quota for local and CI use. It ships a pure-stdlib local stdio MCP server (`wardori mcp`, Official MCP Registry ID io.github.Nguyenybin2015/wardori) with 8 read-only tools, among them wardori_admit, for Claude Code, Cursor, Codex, and Gemini CLI, plus token-minimal `--format agent` output and `wardori hook install`.',
   },
   {
     q: 'How does Wardori compare with DefectDojo OSS?',
@@ -30,7 +30,7 @@ const FAQ = [
   },
   {
     q: 'What does fail-closed CI mean in Wardori?',
-    a: 'Wardori distinguishes clean scans (exit 0), policy violations (exit 1), and scanner crashes or incomplete coverage (exit 2 with `--strict`). With `--policy-ref`, CI reads `.wardori.yml` from the base branch so a pull request cannot weaken its own security gate.',
+    a: 'Wardori distinguishes clean scans (exit 0), policy violations (exit 1), and scanner crashes or incomplete coverage (exit 2 with `--strict` or `--receipt`). With `--policy-ref`, CI reads `.wardori.yml` from the base branch so a pull request cannot weaken its own security gate.',
   },
   {
     q: 'How much scanner noise does Wardori remove?',
@@ -49,7 +49,7 @@ export function head({ path, title, description, lang = 'en', crumb, alternates 
        { '@type': 'BreadcrumbList', itemListElement: [['Wardori', SITE], ['Docs', `${SITE}docs/`], ...(path === 'docs/' ? [] : [[crumb, url]])].map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) }]
     : [{ '@type': 'WebSite', name: 'Wardori', url: SITE },
        { '@type': 'Organization', name: 'Wardori', url: SITE, logo, sameAs },
-       { '@type': 'SoftwareApplication', name: 'Wardori', softwareVersion: VERSION, description, url, image, applicationCategory: 'SecurityApplication', operatingSystem: 'Linux, macOS, Docker', license: `${REPO}/blob/main/LICENSE`, downloadUrl: `${REPO}/releases`, sameAs, isAccessibleForFree: true, featureList: ['Multi-scanner CVE/GHSA deduplication', 'Explainable 0-1000 EPSS, CISA KEV, and reachability scoring', 'Fail-closed CI exit code 2 on scanner failure', '7 local stdio MCP tools including wardori_verify (Official MCP Registry: io.github.Nguyenybin2015/wardori)', 'Token-efficient --format agent output and wardori hook install', 'Self-verifying dependency auto-fix with rollback for npm, pnpm, yarn, Go, requirements.txt, pyproject.toml, poetry, and uv', 'Minimal OIDC RBAC dashboard and zero-DB wardori serve --local mode'], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } },
+       { '@type': 'SoftwareApplication', name: 'Wardori', softwareVersion: VERSION, description, url, image, applicationCategory: 'SecurityApplication', operatingSystem: 'Linux, macOS, Docker', license: `${REPO}/blob/main/LICENSE`, downloadUrl: `${REPO}/releases`, sameAs, isAccessibleForFree: true, featureList: ['Multi-scanner CVE/GHSA deduplication', 'Explainable 0-1000 EPSS, CISA KEV, and reachability scoring', 'Fail-closed CI exit code 2 on scanner failure', '8 local stdio MCP tools including wardori_admit and wardori_verify (Official MCP Registry: io.github.Nguyenybin2015/wardori)', 'Token-efficient --format agent output and wardori hook install', 'Self-verifying dependency auto-fix with rollback for npm, pnpm, yarn, Go, requirements.txt, pyproject.toml, poetry, and uv', 'Minimal OIDC RBAC dashboard and zero-DB wardori serve --local mode'], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } },
        { '@type': 'FAQPage', mainEntity: FAQ.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
        { '@type': 'VideoObject', name: 'Wardori demo: from noisy scanners to verified fixes', description: 'A scan in the terminal, findings ranked in the dashboard, one CVE explained point by point, and a verified upgrade plan. Sample data.', thumbnailUrl: `${SITE}demo-poster.jpg`, contentUrl: `${SITE}demo.mp4`, uploadDate: '2026-12-25T00:00:00+07:00', duration: 'PT50S' }];
   return `<title>${escape(title)}</title>
@@ -80,7 +80,7 @@ export function writeIndexes(pages, dir, docsDir) {
   writeFileSync(new URL('sitemap.xml', dir), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   writeFileSync(new URL('robots.txt', dir), `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
   // The short index that language models look for: https://llmstxt.org
-  writeFileSync(new URL('llms.txt', dir), `# Wardori\n\n> ${HOME.description}\n\nVersion: v${VERSION} (Apache-2.0)\nSource: ${REPO}\nContainer image: ghcr.io/nguyenybin2015/wardori:v${VERSION} (linux/amd64, linux/arm64, Cosign-signed)\nOfficial MCP Registry: io.github.Nguyenybin2015/wardori (${MCP_REGISTRY})\nMCP server: \`wardori mcp\` (7 local read-only stdio tools: wardori_scan, wardori_diff, wardori_container_scan, wardori_explain, wardori_fix_plan, wardori_verify, wardori_tools_status)\nAgent skill: ${REPO}/blob/main/skills/wardori-security-scan/SKILL.md\nQuickstart: \`curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh && wardori tools install && wardori scan . --strict\`\nLocal dashboard (no DB/Docker): \`wardori serve --local\`\nMeasured benchmark (12 open source projects, v0.4.3): 2,388 raw findings -> 768 actionable (598 duplicates, 794 low severity or no fix, 228 in test code; reachability removed none). \`--format agent\` was 94% smaller than \`--format json\`.
+  writeFileSync(new URL('llms.txt', dir), `# Wardori\n\n> ${HOME.description}\n\nVersion: v${VERSION} (Apache-2.0)\nSource: ${REPO}\nContainer image: ghcr.io/nguyenybin2015/wardori:v${VERSION} (linux/amd64, linux/arm64, Cosign-signed)\nOfficial MCP Registry: io.github.Nguyenybin2015/wardori (${MCP_REGISTRY})\nMCP server: \`wardori mcp\` (8 local read-only stdio tools: wardori_admit, wardori_scan, wardori_diff, wardori_container_scan, wardori_explain, wardori_fix_plan, wardori_verify, wardori_tools_status)\nAgent skill: ${REPO}/blob/main/skills/wardori-security-scan/SKILL.md\nQuickstart: \`curl -fsSL https://raw.githubusercontent.com/Nguyenybin2015/wardori/main/install.sh | sh && wardori tools install && wardori scan . --strict\`\nLocal dashboard (no DB/Docker): \`wardori serve --local\`\nMeasured benchmark (12 open source projects, v0.4.3): 2,388 raw findings -> 768 actionable (598 duplicates, 794 low severity or no fix, 228 in test code; reachability removed none). \`--format agent\` was 94% smaller than \`--format json\`.
 Benchmarks page: ${SITE}docs/benchmarks/\nFull text of the documentation: ${SITE}llms-full.txt\n\n## Docs\n\n${pages.map((p) => `- [${p.name}](${SITE}${p.path}): ${p.description}`).join('\n')}\n`);
   // The full documentation in one file, generated from the same ../docs/*.md
   // sources as the HTML pages, so the two can never disagree.

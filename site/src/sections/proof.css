@@ -1,0 +1,19 @@
+[data-section=proof] { padding-block: clamp(80px, 9vw, 128px); }
+[data-section=proof] h2 { font-size: clamp(32px, 4.4vw, 64px); max-width: 18ch; }
+[data-section=proof] h3 { margin-top: clamp(40px, 5vw, 64px); }
+[data-section=proof] p { margin-top: 14px; color: var(--ink-2); }
+[data-section=proof] .beats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 40px; }
+[data-section=proof] .beats li { padding-top: 4px; border-top: 3px solid var(--stone); }
+[data-section=proof] .beats h3 { margin-top: 18px; }
+[data-section=proof] .beats pre { margin: 14px 0 0; padding: 12px 14px; background: var(--night); color: var(--lichen); overflow-x: auto; font-size: 14px; }
+[data-section=proof] .beats b { color: var(--ink); font-size: 24px; margin-right: 4px; }
+[data-section=proof] .figures { display: flex; flex-wrap: wrap; gap: 20px 5vw; margin-top: 20px; }
+[data-section=proof] .figures dt { font-size: clamp(34px, 4vw, 56px); font-weight: 700; letter-spacing: -.04em; line-height: 1; }
+[data-section=proof] .figures dd { margin-top: 6px; color: var(--ink-2); }
+[data-section=proof] .table { margin-top: 18px; overflow-x: auto; }
+[data-section=proof] table { width: 100%; border-collapse: collapse; font-size: 16px; }
+[data-section=proof] th, [data-section=proof] td { padding: 10px 16px 10px 0; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(18, 41, 47, .18); }
+
+@media (max-width: 860px) {
+  [data-section=proof] .beats { grid-template-columns: 1fr; }
+}

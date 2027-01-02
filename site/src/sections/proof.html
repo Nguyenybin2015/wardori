@@ -1,0 +1,56 @@
+<section data-section="proof" id="proof" class="on-light" aria-labelledby="proof-title">
+  <div class="wrap">
+    <h2 id="proof-title">v0.6.0: proof for what an agent changes</h2>
+    <p class="lead">Three commands, run for real from one binary built from source on 2027-01-02. Times are for each step of the <a href="https://github.com/Nguyenybin2015/wardori/blob/main/docs/demo/README.md">demo script</a>, run alone on one machine with databases already downloaded.</p>
+
+    <ol class="beats">
+      <li>
+        <h3>A made-up package is stopped</h3>
+        <pre tabindex="0"><code>wardori admit</code></pre>
+        <p><b>exit 1</b> in 0.4 s</p>
+        <p>It judges the name and registry facts, not the package's code.</p>
+      </li>
+      <li>
+        <h3>A missing scanner is not a pass</h3>
+        <pre tabindex="0"><code>wardori scan . --receipt</code></pre>
+        <p><b>exit 2</b> in 3.0 s</p>
+        <p>The in-toto v1 coverage receipt says <code>UNKNOWN_INCOMPLETE</code>. It is unsigned.</p>
+      </li>
+      <li>
+        <h3>A fix has to prove itself</h3>
+        <pre tabindex="0"><code>wardori fix . --pr</code></pre>
+        <p><b>exit 0</b> in 8.3 s</p>
+        <p>Relock, build, tests and a clean rescan, then the pull request. The demo's forge is a stand-in on your own machine.</p>
+      </li>
+    </ol>
+
+    <h3>12 pinned repositories</h3>
+    <dl class="figures">
+      <div><dt>3,931</dt><dd>findings</dd></div>
+      <div><dt>2,477</dt><dd>actionable</dd></div>
+      <div><dt>422 s</dt><dd>all 12 scans</dd></div>
+      <div><dt>0</dt><dd><code>UNKNOWN_INCOMPLETE</code></dd></div>
+      <div><dt>7 of 12</dt><dd>had a coverage gap</dd></div>
+    </dl>
+    <p>All 12 reached a verdict, <code>FAIL_FINDINGS</code>, but 7 did not look at everything. Nobody has reviewed the findings, so they say nothing about precision or recall, and other tools were not run. The build measured was made before the release. <a href="./docs/benchmarks/">Method and one command to reproduce it</a></p>
+
+    <h3>What still gets through</h3>
+    <p>Code rules judge a check by its shape, not by what it does at run time. These Tier-B limits are known and open: in JavaScript and TypeScript, a URL reassigned after its check, a check whose result is ignored, or an aliased redirect path is not reported. <a href="./docs/coverage/">Every known gap</a></p>
+    <p>The Claude Code <code>PreToolUse</code> hook checks before <code>git commit</code> and <code>git push</code>. It does not check before <code>npm install</code> yet.</p>
+
+    <h3>Price</h3>
+    <div class="table" tabindex="0">
+      <table>
+        <thead><tr><th>Tool</th><th>Price on the vendor's page, 2027-01-02</th></tr></thead>
+        <tbody>
+          <tr><td>Wardori</td><td>Free, Apache-2.0; you pay for your own machine</td></tr>
+          <tr><td><a href="https://snyk.io/plans/">Snyk</a></td><td>Team from $25 a month, up to 10 developers</td></tr>
+          <tr><td><a href="https://www.aikido.dev/pricing">Aikido</a></td><td>Basic 300 and Pro 600 a month, in the currency of your region</td></tr>
+          <tr><td><a href="https://semgrep.dev/pricing">Semgrep</a></td><td>Per contributor and month: Code $30, Supply Chain $30, Secrets $15; free up to 10 contributors</td></tr>
+          <tr><td><a href="https://github.com/security/plans">GitHub</a></td><td>Per active committer and month: Code Security $30, Secret Protection $19</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Hosted tools offer things Wardori does not have, such as IDE plugins and private vulnerability research.</p>
+  </div>
+</section>

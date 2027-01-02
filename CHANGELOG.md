@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 - `wardori admit` and the MCP tool `wardori_admit` check packages before they are installed: invented names,
   lookalikes of popular packages, very new or unused ones, npm install scripts. A new `admit` section of
   `.wardori.yml` allows or denies names
+- `wardori scan --receipt` writes an unsigned in-toto v1 coverage receipt of what was and was not checked, with the verdict
+  `PASS`, `FAIL_FINDINGS` or `UNKNOWN_INCOMPLETE`. `wardori receipt verify` checks that it belongs to the files at hand.
+  `wardori_scan` returns the verdict too, and SARIF output records where the scanned code came from
+- `build_cmd` and `test_cmd` in `.wardori.yml`. The description of a fix pull request has a Remediation Evidence Block:
+  the upgrades, the relock, the build, the tests and the rescan
+- `scripts/benchmark-v060.sh` scans 12 pinned repositories and records what could not be checked, and
+  `docs/demo/run-60s-demo.sh` runs a demo of the new checks
 - `wardori hook install` also installs a Claude Code `PreToolUse` hook, which runs `wardori verify` before a
   `git commit` or `git push` and blocks it on findings, on an incomplete check and on its own failure.
   `--claude-code` installs the Claude Code hooks only
@@ -25,6 +32,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com). Versions foll
 - The `PreToolUse` hook checks the repository that `git -C`, `cd` or `bash -c` point at
 - `.claude/settings.json` is copied to `settings.json.wardori-backup-<time>` before it is changed, and keeps its permissions
 - `wardori tools install` refuses a scanner without a pinned SHA-256 before it downloads anything
+- `wardori fix --pr` and `--update --pr` need `build_cmd` and `test_cmd`, and publish only after a stable relock, a
+  passing build and tests, and a complete rescan
+- The GitHub Action fails closed: incomplete coverage ends the job with exit `2`, and `--no-fail` is ignored
+- In `wardori_scan`, `incomplete` is also true when a part of the project was not covered, not only when a scanner failed
+
+### Fixed
+- JavaScript, TypeScript and Python code rules no longer treat a value as checked after a check that does not stop it,
+  such as one that only logs. What they still miss is listed in [docs/coverage.md](docs/coverage.md)
+- The git pre-commit hook passes on a failing exit code of `wardori`
 
 ## 0.6.0 - 2026-12-31
 

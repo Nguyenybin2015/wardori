@@ -10,7 +10,7 @@ is a vulnerability management and ASPM hub: it imports results from more than
 one place to triage, track SLAs, and manage risk acceptance. **Wardori
 (`v0.6.0`) is an AI-native, fail-closed AppSec engine** — it runs Trivy,
 OSV-Scanner, Opengrep, Gitleaks, and Syft directly, deduplicates and scores
-findings, plugs into AI coding agents over local stdio MCP (7 tools including
+findings, plugs into AI coding agents over local stdio MCP (8 tools including
 `wardori_verify`), verifies auto-fixes with automatic rollback, and includes a
 minimal governance dashboard (`--local` or PostgreSQL with OIDC RBAC). The
 honest comparison is "developer-and-agent-first fail-closed scanner + minimal
@@ -24,7 +24,7 @@ two can complement each other.
 | Account / API key | None for the CLI or local MCP; dashboard accounts are yours | Accounts in your instance; API tokens for importing from CI |
 | Price model | Free; you pay for your own machine | Community Edition free; Pro pay-as-you-go is $100/month plus $0.15 per finding processed, with annual agreements sized by findings volume |
 | Scan scope | Dependencies, code (SAST), containers, IaC, secrets, licences, SBOM — from its bundled fail-closed scanners | Whatever your imported tools cover: SAST, DAST, SCA, secrets, container, cloud, pentest reports and more, across 500+ parsers |
-| AI coding agents & CI safety | 7 local stdio MCP tools (`wardori mcp`, including `wardori_verify`), `--format agent`, `wardori hook install`, fail-closed `exit 2`, `fail_on_reachable_only`, base-branch `--policy-ref` | No local scanner MCP or fail-closed scanner runner; Pro adds Sensei AI triage/PRs inside the hub |
+| AI coding agents & CI safety | 8 local stdio MCP tools (`wardori mcp`, including `wardori_verify` and `wardori_admit`), `--format agent`, `wardori hook install`, fail-closed `exit 2`, `fail_on_reachable_only`, base-branch `--policy-ref` | No local scanner MCP or fail-closed scanner runner; Pro adds Sensei AI triage/PRs inside the hub |
 | SSO & governance | OIDC SSO, group sync, per-project/env RBAC, audit logs, and MTTR / 30-day trends included in Apache-2.0 OSS | Community Edition uses local accounts only; OIDC/SAML/LDAP SSO and MFA require commercial Pro |
 | Prioritisation & reachability | Transparent 0–1000 score combining CVSS, EPSS, CISA KEV, fix availability and reachability (Go call graph; JS/TS and Python imports) included in OSS | No reachability of its own; EPSS/KEV enrichment and risk-based prioritisation require commercial Pro |
 | Self-verifying fixes | Fail-closed upgrades across `npm`, `pnpm`, `yarn`, Go modules, `requirements.txt`, `pyproject.toml`, `poetry`, and `uv` + `--verify` / `verify_cmd` automatic rollback | Tracks remediation; does not run or verify local lockfile fixes (Pro adds Sensei AI PRs) |

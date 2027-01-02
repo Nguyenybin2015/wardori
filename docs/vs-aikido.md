@@ -11,7 +11,7 @@ Wardori (`v0.6.0`, Apache-2.0) takes the opposite, focused path: **AI-native,
 fail-closed AppSec** that runs locally or on your own server with zero account
 or telemetry. Instead of a broad cloud platform, Wardori focuses on cutting
 scanner noise, giving local AI coding agents a verified scan-fix-verify loop
-(7 stdio MCP tools, `--format agent`, `wardori hook install`), failing closed
+(8 stdio MCP tools, `--format agent`, `wardori hook install`), failing closed
 on scanner crashes (`exit 2`), and rolling back broken dependency upgrades
 automatically (`--verify` / `verify_cmd`).
 
@@ -21,7 +21,7 @@ automatically (`--verify` / `verify_cmd`).
 | Account / API key | None for the CLI or local MCP; dashboard accounts are yours | Account required; repositories and cloud accounts are connected to the platform |
 | Price model | Free, Apache-2.0; you pay for your own machine | Free Developer plan for 2 users and 10 repositories; paid plans are flat monthly bundles that include 10 users, starting at $300/month, with repository and asset limits per tier; Enterprise is custom |
 | Scan scope | Dependencies, code (SAST), containers, IaC, secrets, licences, SBOM (Trivy, OSV-Scanner, Opengrep, Gitleaks, Syft) | SCA, SAST and AI SAST, secrets, IaC, containers, cloud posture, VMs, DAST and runtime protection, depending on plan |
-| AI coding agents | 7 local stdio MCP tools (`wardori mcp`, including `wardori_verify`), `--format agent`, `wardori hook install`, and `SKILL.md` — runs on your laptop with no account or quota | Hosted AI AutoFix and PR review on paid plans |
+| AI coding agents | 8 local stdio MCP tools (`wardori mcp`, including `wardori_verify` and `wardori_admit`), `--format agent`, `wardori hook install`, and `SKILL.md` — runs on your laptop with no account or quota | Hosted AI AutoFix and PR review on paid plans |
 | Prioritisation & fail-closed CI | Transparent, point-by-point 0–1000 score (CVSS, EPSS, CISA KEV, fixability, reachability), `fail_on_reachable_only`, base-branch `--policy-ref`, and fail-closed `exit 2` | Reachability engine and production-vs-tooling noise suppression; proprietary scoring layer |
 | Self-verifying fixes | Fail-closed lockfile upgrades (`npm`, `pnpm`, `yarn`, Go, `requirements.txt`, `pyproject.toml`, `poetry`, `uv`) + `--verify` / `verify_cmd` automatic rollback on test failure | AI AutoFix suggestions and pull request security review on paid plans |
 | Dashboard & governance | Minimal self-hosted dashboard (`--local` or Postgres) with OIDC SSO, group sync, per-project/env RBAC, audit logs, and MTTR / 30-day trends — no user or repo cap | Hosted platform, with issue sync to Jira and Linear on paid plans; paid tiers bundle 10 users with repository caps |

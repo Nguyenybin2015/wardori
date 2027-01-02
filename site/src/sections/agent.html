@@ -8,9 +8,10 @@
 
     <div class="grid">
       <div class="tools">
-        <h3>7 local MCP tools over stdio</h3>
+        <h3>8 local MCP tools over stdio</h3>
         <p class="sub">Start <code>wardori mcp</code> in Claude Code, Cursor, Codex, or Gemini CLI. Pure Go stdlib, read-only by default, no API key or scan limit.</p>
         <ol class="tool-list">
+          <li><code>wardori_admit</code><span>Check a package name before it is installed</span></li>
           <li><code>wardori_scan</code><span>Deduplicated 0&ndash;1000 ranked scan with completeness warnings</span></li>
           <li><code>wardori_diff</code><span>Compare baseline vs head so agents fix only PR regressions</span></li>
           <li><code>wardori_container_scan</code><span>Scan container images directly with fix versions</span></li>
@@ -30,7 +31,7 @@
 
         <div class="card">
           <h3>One-command hook setup</h3>
-          <p>Wire Wardori directly into local agent hooks so every turn or pre-commit check runs automatically and blocks silent failures.</p>
+          <p>In Claude Code the <code>PreToolUse</code> hook checks before <code>git commit</code> and <code>git push</code>. It does not check before <code>npm install</code> yet: for that, the agent calls <code>wardori_admit</code>.</p>
           <pre tabindex="0"><code>wardori hook install</code></pre>
         </div>
 
